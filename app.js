@@ -2201,9 +2201,276 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       return ["ok", zh ? "WebRTC \u5931\u8D25,\u5DF2\u901A\u8FC7 Carrier \u53D1\u9001" : "WebRTC failed \u2014 sent via Carrier"];
     return ["ok", successFlash(done, lang)];
   }
+  var VOID = /* @__PURE__ */ new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
+  var DROP = /* @__PURE__ */ new Set(["script", "style", "head", "title", "template", "noscript", "svg", "math", "iframe", "object", "canvas", "video", "audio", "select", "button", "textarea"]);
+  var PARA = /* @__PURE__ */ new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "pre", "blockquote", "table", "hr", "figure", "section", "article", "header", "footer", "main", "aside", "nav", "dl"]);
+  var LINE = /* @__PURE__ */ new Set(["div", "li", "tr", "dt", "dd", "figcaption", "address", "details", "summary", "caption"]);
+  var SEMANTIC = /<(h[1-6]|b|strong|i|em|a\s|ul|ol|li|code|pre|table|blockquote)\b|font-weight:\s*(bold|[6-9]00)|font-style:\s*italic/i;
+  var ENT = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ensp: " ", emsp: " ", thinsp: " ", hellip: "\u2026", mdash: "\u2014", ndash: "\u2013", lsquo: "\u2018", rsquo: "\u2019", ldquo: "\u201C", rdquo: "\u201D", bull: "\u2022", middot: "\xB7", copy: "\xA9", reg: "\xAE", trade: "\u2122", times: "\xD7" };
+  function decodeEntities(s) {
+    return String(s).replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => {
+      if (e[0] === "#") {
+        const n = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+        try {
+          return n > 0 && n < 1114112 ? String.fromCodePoint(n) : m;
+        } catch (x) {
+          return m;
+        }
+      }
+      const v = ENT[e.toLowerCase()];
+      return v != null ? v : m;
+    });
+  }
+  function attrsOf(src) {
+    const out = {};
+    const re = /([^\s=/>]+)(?:\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
+    let m;
+    while (m = re.exec(src))
+      out[m[1].toLowerCase()] = decodeEntities(m[3] != null ? m[3] : m[4] != null ? m[4] : m[5] != null ? m[5] : "");
+    return out;
+  }
+  function parseHtml(html) {
+    const root = { tag: "#root", attrs: {}, children: [] };
+    const stack = [root];
+    const top = () => stack[stack.length - 1];
+    const src = String(html || "");
+    const re = /<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[[\s\S]*?\]\]>|<![^>]*>|<\?[^>]*>|<\/\s*([a-zA-Z][\w:-]*)\s*>|<([a-zA-Z][\w:-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
+    let last = 0;
+    let m;
+    const text = (s) => {
+      if (s)
+        top().children.push({ text: decodeEntities(s) });
+    };
+    const closeTo = (tag) => {
+      for (let i = stack.length - 1; i > 0; i--) {
+        if (stack[i].tag === tag) {
+          stack.length = i;
+          return true;
+        }
+      }
+      return false;
+    };
+    while (m = re.exec(src)) {
+      text(src.slice(last, m.index));
+      last = re.lastIndex;
+      if (m[1]) {
+        closeTo(m[1].toLowerCase());
+        continue;
+      }
+      if (!m[2])
+        continue;
+      const tag = m[2].toLowerCase();
+      const raw = m[3] || "";
+      if (DROP.has(tag) && !/\/\s*$/.test(raw)) {
+        const end = new RegExp("</\\s*" + tag + "\\s*>", "ig");
+        end.lastIndex = last;
+        const e = end.exec(src);
+        last = re.lastIndex = e ? end.lastIndex : src.length;
+        continue;
+      }
+      if (PARA.has(tag) || tag === "li" || LINE.has(tag)) {
+        if (top().tag === "p")
+          stack.pop();
+      }
+      if (tag === "li") {
+        for (let i = stack.length - 1; i > 0; i--) {
+          if (stack[i].tag === "ul" || stack[i].tag === "ol")
+            break;
+          if (stack[i].tag === "li") {
+            stack.length = i;
+            break;
+          }
+        }
+      }
+      const node = { tag, attrs: attrsOf(raw), children: [] };
+      top().children.push(node);
+      if (!VOID.has(tag) && !/\/\s*$/.test(raw))
+        stack.push(node);
+    }
+    text(src.slice(last));
+    return root;
+  }
+  var styleOf = (n) => String(n.attrs && n.attrs.style || "").toLowerCase();
+  var isBoldStyle = (s) => /font-weight:\s*(bold|bolder|[6-9]00)\b/.test(s);
+  var isPlainWeight = (s) => /font-weight:\s*(normal|[1-4]00)\b/.test(s);
+  function safeHref(h) {
+    const v = String(h || "").trim();
+    return /^(https?:|mailto:)/i.test(v) ? v : "";
+  }
+  function wrap(s, mark) {
+    const mm = /^(\s*)([\s\S]*?)(\s*)$/.exec(s);
+    if (!mm[2])
+      return s;
+    return mm[1] + mm[2].split("\n").map((l) => l.trim() ? mark + l.trim() + mark : l).join("\n") + mm[3];
+  }
+  function inline(n, ctx) {
+    if (n.text != null)
+      return ctx.pre ? n.text : n.text.replace(/[ \t\r\n\f ]+/g, " ");
+    const tag = n.tag;
+    if (tag === "br")
+      return "\n";
+    if (tag === "img" || VOID.has(tag))
+      return "";
+    const st = styleOf(n);
+    let bold = tag === "b" || tag === "strong" || isBoldStyle(st);
+    if ((tag === "b" || tag === "strong") && isPlainWeight(st))
+      bold = false;
+    const italic = tag === "i" || tag === "em" || /font-style:\s*italic/.test(st);
+    if (tag === "code" && !ctx.pre) {
+      const t = n.children.map((c) => inline(c, { ...ctx, code: true })).join("");
+      return t.trim() ? "`" + t.replace(/`/g, "'").replace(/\n/g, " ") + "`" : t;
+    }
+    const inner = n.children.map((c) => inline(c, { ...ctx, bold: ctx.bold || bold, italic: ctx.italic || italic })).join("");
+    if (tag === "a") {
+      const href = safeHref(n.attrs.href);
+      const label = inner.replace(/\s+/g, " ").trim();
+      if (!href)
+        return inner;
+      if (!label || label === href || label === href.replace(/^mailto:/i, ""))
+        return " " + href + " ";
+      return "[" + label.replace(/[[\]]/g, "") + "](" + href.replace(/\(/g, "%28").replace(/\)/g, "%29").replace(/\s/g, "%20") + ")";
+    }
+    let out = inner;
+    if (bold && !ctx.bold && !ctx.code)
+      out = wrap(out, "**");
+    if (italic && !ctx.italic && !ctx.code && !(bold && !ctx.bold))
+      out = wrap(out, "*");
+    return out;
+  }
+  function rawText(n) {
+    if (n.text != null)
+      return n.text;
+    if (n.tag === "br")
+      return "\n";
+    return n.children.map(rawText).join("");
+  }
+  function hasBlock(n) {
+    return (n.children || []).some((c) => c.text == null && (PARA.has(c.tag) || LINE.has(c.tag) || hasBlock(c)));
+  }
+  function blocks(n, ctx, out) {
+    let buf = "";
+    const flush = (gap) => {
+      const t = buf.split("\n").map((l) => l.replace(/[ \t]+/g, " ").trim()).join("\n").replace(/^\n+|\n+$/g, "");
+      if (t)
+        out.push({ text: (ctx.prefix || "") + t.split("\n").join("\n" + (ctx.cont || ctx.prefix || "")), gap });
+      buf = "";
+    };
+    for (const c of n.children) {
+      if (c.text == null && !(PARA.has(c.tag) || LINE.has(c.tag)) && hasBlock(c)) {
+        flush(out.length ? 1 : 0);
+        blocks(c, ctx, out);
+        continue;
+      }
+      if (c.text != null || !(PARA.has(c.tag) || LINE.has(c.tag))) {
+        buf += inline(c, ctx);
+        continue;
+      }
+      flush(out.length ? 1 : 0);
+      const tag = c.tag;
+      const h = /^h([1-6])$/.exec(tag);
+      if (h) {
+        const t = c.children.map((x) => inline(x, { ...ctx, bold: true })).join("").replace(/\s+/g, " ").trim();
+        if (t)
+          out.push({ text: "#".repeat(Number(h[1])) + " " + t, gap: 2 });
+      } else if (tag === "pre") {
+        const code = rawText(c).replace(/\n+$/, "");
+        if (code.trim())
+          out.push({ text: "```\n" + code + "\n```", gap: 2 });
+      } else if (tag === "hr") {
+      } else if (tag === "ul" || tag === "ol") {
+        listLines(c, 0, ctx).forEach((t, i) => out.push({ text: t, gap: i === 0 ? 2 : 1 }));
+      } else if (tag === "blockquote") {
+        const sub = [];
+        blocks(c, { ...ctx, prefix: "", cont: "" }, sub);
+        const t = joinBlocks(sub);
+        if (t)
+          out.push({ text: t.split("\n").map((l) => "> " + l).join("\n"), gap: 2 });
+      } else if (tag === "table") {
+        const rows = [];
+        const walk = (x) => {
+          for (const y of x.children || []) {
+            if (y.tag === "tr")
+              rows.push(y);
+            else if (y.children)
+              walk(y);
+          }
+        };
+        walk(c);
+        const lines = rows.map((r) => r.children.filter((d) => d.tag === "td" || d.tag === "th").map((d) => d.children.map((x) => inline(x, ctx)).join("").replace(/\s+/g, " ").trim()).join(" | ")).filter(Boolean);
+        if (lines.length)
+          out.push({ text: lines.join("\n"), gap: 2 });
+      } else {
+        const sub = [];
+        blocks(c, ctx, sub);
+        const gap = PARA.has(tag) ? 2 : 1;
+        sub.forEach((s, i) => out.push({ text: s.text, gap: i === 0 ? gap : s.gap }));
+      }
+    }
+    flush(out.length ? 1 : 0);
+    return out;
+  }
+  function listLines(list, depth, ctx) {
+    const lines = [];
+    let k = Number(list.attrs && list.attrs.start) || 1;
+    const isList = (x) => x.tag === "ul" || x.tag === "ol";
+    for (const li of list.children) {
+      if (isList(li)) {
+        lines.push(...listLines(li, depth + 1, ctx));
+        continue;
+      }
+      if (li.tag !== "li")
+        continue;
+      const own = { tag: "li", attrs: {}, children: li.children.filter((x) => !isList(x)) };
+      const text = joinBlocks(blocks(own, ctx, [])).replace(/\s*\n\s*/g, " ").trim();
+      lines.push("  ".repeat(depth) + (list.tag === "ol" ? k++ + ". " : "- ") + text);
+      for (const sub of li.children)
+        if (isList(sub))
+          lines.push(...listLines(sub, depth + 1, ctx));
+    }
+    return lines;
+  }
+  function joinBlocks(list) {
+    let s = "";
+    for (const b of list) {
+      if (!b.text)
+        continue;
+      s += s ? (b.gap >= 2 ? "\n\n" : "\n") + b.text : b.text;
+    }
+    return s;
+  }
+  function hasFormatting(html) {
+    return SEMANTIC.test(String(html || ""));
+  }
+  function htmlToMarkdown(html) {
+    let src = String(html || "");
+    const fs = src.indexOf("<!--StartFragment-->");
+    const fe = src.indexOf("<!--EndFragment-->");
+    if (fs >= 0 && fe > fs)
+      src = src.slice(fs + 20, fe);
+    const tree = parseHtml(src);
+    const md = joinBlocks(blocks(tree, {}, [])).replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").replace(/\*\*\*\*/g, "").trim();
+    return md;
+  }
+  function pasteText(html, plain) {
+    if (!html || !hasFormatting(html))
+      return null;
+    const md = htmlToMarkdown(html);
+    if (!md)
+      return null;
+    return md;
+  }
+  function pastedFileName(file, i = 0, now = /* @__PURE__ */ new Date()) {
+    const ext = (/\/(png|jpe?g|gif|webp|bmp|heic|avif)$/i.exec(file && file.type || "") || [])[1] || "png";
+    const p = (n) => String(n).padStart(2, "0");
+    const stamp = now.getFullYear() + p(now.getMonth() + 1) + p(now.getDate()) + "-" + p(now.getHours()) + p(now.getMinutes()) + p(now.getSeconds());
+    const generic = !file || !file.name || /^image\.(png|jpe?g|gif|webp|bmp)$/i.test(file.name);
+    if (!generic)
+      return file.name;
+    return "pasted-" + stamp + (i ? "-" + (i + 1) : "") + "." + ext.toLowerCase().replace("jpeg", "jpg");
+  }
   var PROOF_KEY = { eth: "proof.eth", sol: "proof.sol" };
   var HEAD = "Beagle wallet binding";
-  var LINE = "I bind this wallet to my Beagle identity.";
+  var LINE2 = "I bind this wallet to my Beagle identity.";
   var ADDRESS_RE = { eth: /^0x[0-9a-fA-F]{40}$/, sol: /^[1-9A-HJ-NP-Za-km-z]{32,44}$/ };
   var USERID_RE = /^[1-9A-HJ-NP-Za-km-z]{32,48}$/;
   var ISSUED_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
@@ -2221,7 +2488,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       throw new Error("wallet proof: bad chain or address");
     if (!ISSUED_RE.test(String(issued || "")))
       throw new Error("wallet proof: bad issued time");
-    return [HEAD, "", LINE, "", `userid: ${userid}`, `chain: ${chain}`, `address: ${address}`, `issued: ${issued}`].join("\n");
+    return [HEAD, "", LINE2, "", `userid: ${userid}`, `chain: ${chain}`, `address: ${address}`, `issued: ${issued}`].join("\n");
   }
   var B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
   function base58Encode(bytes) {
@@ -3831,6 +4098,8 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     const rtcFile = !mine && !m.file ? dkRtcFileFromText(peer.userId || peer.id, m.text) : null;
     const callRec = !m.file ? dkCallFromText(m.text) : null;
     const mentionsMe = isGroup && !mine && !m.file && typeof m.text === "string" && messageMentionsMe(m.text, mentionNames());
+    const copyText = !m.file && !nativeMedia && !rtcFile && !callRec && typeof read.text === "string" && read.text.trim() ? read.text : "";
+    const [copied, setCopied] = React.useState(false);
     return /* @__PURE__ */ React.createElement(
       "div",
       {
@@ -4197,7 +4466,24 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
           return null;
         const title = mine ? via === "offline" ? T.viaOutOffline || "posted to the offline relay \u2014 they get it when they come online" : T.viaOutOnline || "sent over a live session (online)" : via === "offline" ? "delivered via express relay (offline)" : "delivered over a live session (online)";
         return /* @__PURE__ */ React.createElement("span", { title, style: { fontFamily: "var(--mono)", fontSize: 9, color: via === "offline" ? "#f59e0b" : "var(--faint)" } }, via === "offline" ? "\u79BB\u7EBF" : "\u5728\u7EBF");
-      })(), !selMode && m.id && /* @__PURE__ */ React.createElement(
+      })(), !selMode && copyText && /* @__PURE__ */ React.createElement(
+        "button",
+        {
+          "data-testid": "msg-copy",
+          title: copied ? T.copied || "copied" : T.copyMarkdown || "copy (Markdown)",
+          onClick: (e) => {
+            e.stopPropagation();
+            dkCopy(copyText).then((ok) => {
+              if (ok !== false) {
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1200);
+              }
+            });
+          },
+          style: { background: "none", border: "none", cursor: "pointer", padding: 0, marginLeft: 2, display: "inline-flex", opacity: copied ? 1 : 0.55 }
+        },
+        /* @__PURE__ */ React.createElement(Icon, { name: copied ? "check" : "copy", size: 11, stroke: 2, color: copied ? "var(--accent)" : "var(--faint)" })
+      ), !selMode && m.id && /* @__PURE__ */ React.createElement(
         "button",
         {
           title: T.delete || "delete",
@@ -4561,6 +4847,88 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     React.useEffect(() => {
       setDraft("");
     }, [peer.id]);
+    React.useLayoutEffect(() => {
+      const el = inputRef.current;
+      if (!el)
+        return;
+      el.style.height = "auto";
+      el.style.height = Math.min(el.scrollHeight + 2, 180) + "px";
+    }, [draft]);
+    const [pending, setPending] = React.useState([]);
+    const pendingRef = React.useRef(pending);
+    pendingRef.current = pending;
+    const dropPending = (keep) => setPending((arr) => {
+      arr.forEach((p) => {
+        if (p.url && !(keep && keep.includes(p)))
+          URL.revokeObjectURL(p.url);
+      });
+      return keep || [];
+    });
+    React.useEffect(() => () => pendingRef.current.forEach((p) => p.url && URL.revokeObjectURL(p.url)), []);
+    React.useEffect(() => {
+      dropPending();
+    }, [peer.id]);
+    const addPending = (files, pasted) => {
+      const list = Array.from(files || []).filter(Boolean);
+      if (!list.length || peer.app)
+        return;
+      const items = list.map((f, i) => {
+        const file = pasted ? new File([f], pastedFileName(f, i), { type: f.type || "image/png" }) : f;
+        const image = /^image\//.test(file.type || "");
+        return { id: Math.random().toString(36).slice(2), file, image, url: image ? URL.createObjectURL(file) : null };
+      });
+      setPending((arr) => arr.concat(items).slice(0, 20));
+    };
+    const removePending = (id) => {
+      dropPending(pendingRef.current.filter((p) => p.id !== id));
+      requestAnimationFrame(() => inputRef.current && inputRef.current.focus());
+    };
+    const insertAtCaret = (text) => {
+      const el = inputRef.current;
+      const a = el ? el.selectionStart : draft.length;
+      const b = el ? el.selectionEnd : draft.length;
+      const next = draft.slice(0, a) + text + draft.slice(b);
+      setDraft(next);
+      histIdx.current = null;
+      const caret = a + text.length;
+      requestAnimationFrame(() => {
+        const e2 = inputRef.current;
+        if (e2) {
+          e2.focus();
+          try {
+            e2.setSelectionRange(caret, caret);
+          } catch (x) {
+          }
+        }
+      });
+    };
+    const onPaste = (e) => {
+      const cd = e.clipboardData;
+      if (!cd)
+        return;
+      const files = [];
+      for (const it of Array.from(cd.items || [])) {
+        if (it.kind === "file") {
+          const f = it.getAsFile();
+          if (f)
+            files.push(f);
+        }
+      }
+      if (!files.length && cd.files && cd.files.length)
+        files.push(...Array.from(cd.files));
+      const md = pasteText(cd.getData("text/html"), cd.getData("text/plain"));
+      if (files.length && !peer.app) {
+        e.preventDefault();
+        addPending(files, true);
+        if (md)
+          insertAtCaret(md);
+        return;
+      }
+      if (md) {
+        e.preventDefault();
+        insertAtCaret(md);
+      }
+    };
     React.useEffect(() => {
       setTheater(null);
     }, [peer.id]);
@@ -4575,6 +4943,11 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       return () => window.removeEventListener("keydown", onKey);
     }, [theater]);
     const sendDraft = () => {
+      if (pending.length) {
+        followScrollRef.current = true;
+        sendFiles(pending.map((p) => p.file));
+        dropPending();
+      }
       if (draft.trim()) {
         followScrollRef.current = true;
         rememberCommand(draft.trim());
@@ -4612,7 +4985,8 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     const onDrop = (e) => {
       e.preventDefault();
       setDragOver(false);
-      sendFiles(e.dataTransfer.files);
+      addPending(e.dataTransfer.files, false);
+      requestAnimationFrame(() => inputRef.current && inputRef.current.focus());
     };
     return /* @__PURE__ */ React.createElement(
       "div",
@@ -4808,7 +5182,48 @@ ${peer.address}`
           },
           lang === "zh" ? "\u5173\u95ED" : "dismiss"
         )
-      ))), /* @__PURE__ */ React.createElement("div", { style: { maxWidth: 1200, margin: "0 auto", display: "flex", alignItems: "center", gap: phone ? 6 : 10 } }, /* @__PURE__ */ React.createElement(
+      ))), pending.length > 0 && /* @__PURE__ */ React.createElement("div", { "data-testid": "composer-attachments", style: { maxWidth: 1200, margin: "0 auto 8px", display: "flex", flexWrap: "wrap", gap: 8 } }, pending.map((p) => /* @__PURE__ */ React.createElement(
+        "div",
+        {
+          key: p.id,
+          "data-testid": "composer-attachment",
+          title: p.file.name + " \xB7 " + dkFileSize(p.file.size),
+          style: {
+            position: "relative",
+            borderRadius: 9,
+            border: "1px solid var(--line)",
+            background: "var(--panel-2)",
+            overflow: "hidden",
+            ...p.image ? { width: 72, height: 72 } : { height: 40, maxWidth: 220, display: "flex", alignItems: "center", gap: 6, padding: "0 28px 0 10px" }
+          }
+        },
+        p.image ? /* @__PURE__ */ React.createElement("img", { src: p.url, alt: p.file.name, style: { width: "100%", height: "100%", objectFit: "cover", display: "block" } }) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(Icon, { name: "paperclip", size: 14, stroke: 2, color: "var(--faint)" }), /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 11.5, color: "var(--dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, p.file.name)),
+        /* @__PURE__ */ React.createElement(
+          "button",
+          {
+            "data-testid": "composer-attachment-remove",
+            onClick: () => removePending(p.id),
+            title: lang === "zh" ? "\u79FB\u9664" : "Remove",
+            "aria-label": lang === "zh" ? "\u79FB\u9664" : "Remove",
+            style: {
+              position: "absolute",
+              top: 3,
+              right: 3,
+              width: 20,
+              height: 20,
+              borderRadius: 999,
+              border: "none",
+              cursor: "pointer",
+              padding: 0,
+              background: "rgba(0,0,0,0.62)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center"
+            }
+          },
+          /* @__PURE__ */ React.createElement(Icon, { name: "x", size: 12, stroke: 2.4, color: "#fff" })
+        )
+      ))), /* @__PURE__ */ React.createElement("div", { style: { maxWidth: 1200, margin: "0 auto", display: "flex", alignItems: "flex-end", gap: phone ? 6 : 10 } }, /* @__PURE__ */ React.createElement(
         "input",
         {
           ref: fileRef,
@@ -4862,10 +5277,13 @@ ${peer.address}`
         /* @__PURE__ */ React.createElement("span", { style: { fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, "@", c.insert),
         c.insert !== c.sender && /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, color: "var(--faint)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, c.sender)
       ))), /* @__PURE__ */ React.createElement(
-        "input",
+        "textarea",
         {
           ref: inputRef,
+          rows: 1,
+          "data-testid": "composer",
           value: draft,
+          onPaste,
           onChange: (e) => {
             histIdx.current = null;
             setDraft(e.target.value);
@@ -4898,18 +5316,18 @@ ${peer.address}`
                 return;
               }
             }
-            if (e.key === "Enter" && !e.shiftKey) {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               sendDraft();
               return;
             }
-            if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+            if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !draft.includes("\n")) {
               if (walkHistory(e.key === "ArrowUp" ? -1 : 1))
                 e.preventDefault();
             }
           },
           placeholder: phone ? `${T.message}\u2026` : `${T.message} ${verifiedLabel(peer.app ? null : peer.userId, peer.alias) || shortKey(peer.userId, 6, 4)}\u2026`,
-          style: { flex: 1, height: 38, borderRadius: 9, border: "1px solid var(--line)", background: "var(--panel-2)", color: "var(--text)", fontFamily: "var(--ui)", fontSize: 13.5, padding: "0 14px", outline: "none", minWidth: 0 }
+          style: { flex: 1, minHeight: 38, maxHeight: 180, boxSizing: "border-box", resize: "none", overflowY: "auto", borderRadius: 9, border: "1px solid var(--line)", background: "var(--panel-2)", color: "var(--text)", fontFamily: "var(--ui)", fontSize: 13.5, lineHeight: "18px", padding: "9px 14px", outline: "none", minWidth: 0 }
         }
       )), /* @__PURE__ */ React.createElement(Btn, { tone: "solid", icon: "arrowUp", title: T.send, onClick: sendDraft }))),
       theater && /* @__PURE__ */ React.createElement("div", { onClick: () => setTheater(null), style: {
@@ -8548,6 +8966,7 @@ ${peer.address}`
       copy: "Copy",
       copied: "Copied",
       copyFailed: "Copy failed",
+      copyMarkdown: "Copy (Markdown)",
       needProfile: "Set your name first \u2014 a friend request with no name is just a key.",
       dangerZone: "Danger zone",
       deleteNode: "Delete this node",
@@ -8794,6 +9213,7 @@ ${peer.address}`
       copy: "\u590D\u5236",
       copied: "\u5DF2\u590D\u5236",
       copyFailed: "\u590D\u5236\u5931\u8D25",
+      copyMarkdown: "\u590D\u5236\uFF08Markdown\uFF09",
       needProfile: "\u5148\u8BBE\u7F6E\u6635\u79F0 \u2014\u2014 \u6CA1\u6709\u540D\u5B57\u7684\u597D\u53CB\u8BF7\u6C42\u5C31\u53EA\u662F\u4E00\u4E32\u5BC6\u94A5\u3002",
       dangerZone: "\u5371\u9669\u64CD\u4F5C",
       deleteNode: "\u5220\u9664\u6B64\u8282\u70B9",
