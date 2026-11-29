@@ -1,4 +1,4 @@
-globalThis.__BEAGLE_BUILD__={"web":"415b336","peer":"0.1.185","ui":"0.2.56","webrtc":"0.3.3","builtAt":"2026-11-28T19:12:31.016Z"};
+globalThis.__BEAGLE_BUILD__={"web":"9a5b36e","peer":"0.1.187","ui":"0.2.56","webrtc":"0.3.3","builtAt":"2026-11-29T22:58:22.528Z"};
 (() => {
   var __create = Object.create;
   var __defProp = Object.defineProperty;
@@ -11749,6 +11749,17 @@ onmessage = (e) => {
     }
   });
 
+  // node_modules/@decentnetwork/peer/dist/version.js
+  var PEER_VERSION;
+  var init_version = __esm({
+    "node_modules/@decentnetwork/peer/dist/version.js"() {
+      init_buffer_global();
+      init_process_global();
+      init_worker_timers();
+      PEER_VERSION = "0.1.187";
+    }
+  });
+
   // node_modules/@decentnetwork/peer/dist/turn-creds.js
   function deriveCarrierTurnCreds(opts) {
     if (opts.bootnodePublicKey.length !== 32) {
@@ -12403,6 +12414,11 @@ onmessage = (e) => {
     }
     return void 0;
   }
+  function expressTimeMs(timestamp) {
+    if (typeof timestamp !== "number" || !Number.isFinite(timestamp) || timestamp <= 0)
+      return Date.now();
+    return timestamp < 1e12 ? timestamp * 1e3 : timestamp;
+  }
   function dedupeNodes(nodes) {
     const byAddress = /* @__PURE__ */ new Map();
     for (const node of nodes) {
@@ -12739,7 +12755,7 @@ onmessage = (e) => {
     const parsed = Number.parseInt(raw, 10);
     return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
   }
-  var import_tweetnacl17, ANNOUNCE_WAIT_TIMEOUT_MS, MAX_FRIEND_ROUTE_ATTEMPTS, FRIEND_ROUTE_BATCH_SIZE, NODE_BLACKLIST_THRESHOLD, NODE_BLACKLIST_BASE_TTL_MS, NODE_BLACKLIST_MAX_TTL_MS, FRIEND_ANNOUNCE_ATTEMPTS, JOIN_ANNOUNCE_TIMEOUT_MS, SELF_ANNOUNCE_INTERVAL_MS, SELF_ANNOUNCE_WATCHDOG_MARGIN_MS, SELF_ANNOUNCE_PAUSE_MAX_MS, FAULT_REQUEST_HANG, ANNOUNCE_ENTRY_TTL_MS, BULK_ASSEMBLY_IDLE_MS, FAULT_ANNOUNCE_HANG_RUN, DHT_MAINTENANCE_INTERVAL_MS, MAX_KNOWN_NODES, MAX_SELF_ANNOUNCE_TARGETS, SELF_ANNOUNCE_ATTEMPTS, SELF_ANNOUNCE_BATCH_SIZE, ONION_DATA_ATTEMPTS, EXPRESS_PULL_INTERVAL_MS, EXPRESS_DOORBELL_SAFETY_MS, EXPRESS_PUSH_REREGISTER_MS, DOORBELL_CALL_SEEN_MS, FRIEND_PING_INTERVAL_MS, FRIEND_CONNECTION_LOOP_MS, DHT_PK_ANNOUNCE_COOLDOWN_MS, ONION_LOOKUP_MAX_BACKOFF_MS, ROUTE_WALKS_MAX_IN_FLIGHT, ONION_POOL_TTL_MS, ONION_HOP_KEY_TTL_MS, ONION_HOP_KEY_CACHE_MAX, FRIEND_TIMEOUT_MS, PROVEN_SESSION_HARD_TIMEOUT_MS, LAN_LOCK_STALE_MS, REHS_ACCEPT_COUNT, REHS_ACCEPT_MS, REHS_WINDOW_MS, REINIT_ON_DESYNC_MS, REINIT_STUCK_MS, RELAY_CONFIRM_WINDOW_MS, LAN_DISCOVERY_INTERVAL_MS, LAN_SWEEP_AFTER_MS, LAN_SWEEP_PORTS, LAN_SWEEP_EXTRA_HOSTS, LAN_SELF_PROBE_ENABLED, NET_PACKET_LAN_DISCOVERY, LAN_DISCOVERY_PORTS, PEER_NICKNAME, PEER_STATUS_MESSAGE, GREETING_TEXT, PEER_COOKIE_TTL_MS, AGENTNET_PROTO_VERSION, PEER_PKG_VERSION, TEXT_ACK_PREFIX, TEXT_ACK_TIMEOUT_MS, TEXT_TRANSPORT_ACK_TIMEOUT_MS, TEXT_ACK_RETRY_MS, TEXT_AUTO_ACK_TIMEOUT_MS, EXPRESS_POSTED_IDS_MAX, EXPRESS_POSTED_IDS_TTL_MS, PACKET_ID_REQUEST, PACKET_ID_KILL, PACKET_ID_ALIVE, PACKET_ID_SHARE_RELAYS, PACKET_ID_ONLINE, PACKET_ID_OFFLINE, PACKET_ID_NICKNAME, PACKET_ID_STATUSMESSAGE, PACKET_ID_USERSTATUS, PACKET_ID_TYPING, PACKET_ID_MESSAGE, PACKET_ID_ACTION, PACKET_ID_UDP_ENDPOINT, RECV_REQUEST_MIN_INTERVAL_MS, RECV_GAP_GIVEUP_MS, RECV_GAP_REREQUEST_MS, RECV_TRACK_WINDOW, RECV_RECOVERY_MIN_BULK_BYTES, PENDING_REQUESTER_PROFILE_MAX, PENDING_REQUESTER_PROFILE_TTL_MS, _opts3, _events, _fileRelayNegotiationUntil, _dnft12, _fileTransfer, _keyPair2, _udp, _turnClient, _turnSocket, _ourRelayAddr, _turnAllocating, _bootstrap, _dht, _knownNodes, _announceDataKey, _lastSelfAnnounceMs, _debug4, _debugVerbose, _packetTrace, _lastFriendRequestDispatch, _nodeHealth, _nodeBlacklist, _onionPoolCache, _onionPoolGen, _diagOnionPoolBuilds, _pkBytesCache, _onionLookupJitter, _routeWalksInFlight, _diagRouteWalks, _diagRouteWalksDeferred, _pendingFriendRequests, _friends, _textHandlers, _pendingTextAcks, _deliveredTextIds, _deliveredPersistTimer, _deliveredTextOrder, _friendStoreFile, _persistSeq, _cookieSymmetricKey, _friendSessions, _cryptoEndpointIndex, _express, _expressPush, _expressPushRegisterTimer, _expressPushRegisterFails, _doorbellCallsSeen, _expressPollTimer, _tcpRelays, _selfAnnounceTimer, _friendConnectionTimer, _lanDiscoveryTimer, _lanProbeTargets, _ownHostProbeFriendId, _ownHostProbeUntilMs, _dhtMaintenanceTimer, _dhtPkSendCooldown, _onionLookupCooldown, _onionLookupMisses, _onionHopKeyCache, _peerInitiatedCookies, _strangerHandshakeLogMs, _routeRequestCooldown, _announceRouteUsed, _friendDhtKeys, _friendRequestResendCooldown, _dhtPkConsecutiveFailures, _lastSelfAnnounceStoredCount, _selfAnnounceStoredAt, _diagTcpOnionSent, _diagTcpOnionRecv, _lastLoggedRoutesForFriend, _lastCookieSentKey, _lastEndpointSelectedKey, _cookieRetryCount, _tcpOnlyWarningShown, _noEndpointWarned, _initiateSkipLogged, _bulkCompleted, _bulkAssembly, _assemblySweepTimer, _inviteAssembly, _initiateDeferSinceMs, _lastDesyncDeleteMs, _srflxCache, _profileSentTo, _pendingRequesterProfiles, _profileRetryAttempts, _profileRetryTimers, _testRequestSink, _testResendSink, _onlineRetryTimers, _onlineRetryAttempts, _greetingSentTo, _selfAnnouncePromise, _selfAnnounceRunCount, _persistInFlight, _persistPending, _selfAnnounceEpoch, _selfAnnouncePauseDepth, _started, _newSessionShell, newSessionShell_fn, _recordOutgoingFriendRequest, recordOutgoingFriendRequest_fn, _sendTextPlain, sendTextPlain_fn, _shouldRequireTextAck, shouldRequireTextAck_fn, _expressPostedIds, _expressPostKey, expressPostKey_fn, _noteExpressPosted, noteExpressPosted_fn, _waitForTextAck, waitForTextAck_fn, _cancelTextAckWait, cancelTextAckWait_fn, _waitForFriendConnected, waitForFriendConnected_fn, _dispatchTextMessage, dispatchTextMessage_fn, _requesterAvatar, requesterAvatar_fn, _rememberPendingRequesterProfile, rememberPendingRequesterProfile_fn, _sendTextAck, sendTextAck_fn, _rememberDeliveredTextId, rememberDeliveredTextId_fn, _deliveredStoreFile, deliveredStoreFile_get, _persistDeliveredTextIds, persistDeliveredTextIds_fn, _loadDeliveredTextIds, loadDeliveredTextIds_fn, _awaitTransportAck, awaitTransportAck_fn, _sendDnft1Frame, sendDnft1Frame_fn, _learnFriendDhtKey, learnFriendDhtKey_fn, _friendIdForPoolKey, friendIdForPoolKey_fn, _handleTcpDatagram, handleTcpDatagram_fn, _remoteIsTcp, remoteIsTcp_fn, _onDatagram, _handleOnionDhtPk, handleOnionDhtPk_fn, _emitFriendRequest, emitFriendRequest_fn, _emitOfflineFriendRequest, emitOfflineFriendRequest_fn, _onExpressFriendMessage, onExpressFriendMessage_fn, _emitOfflineFriendMessage, emitOfflineFriendMessage_fn, _discoverFriendRoutes, discoverFriendRoutes_fn, _walkFriendRoutes, walkFriendRoutes_fn, _discoverAndCacheFriendEndpoint, discoverAndCacheFriendEndpoint_fn, _announceSelfBestEffort, announceSelfBestEffort_fn, _publishSelfAnnounceStoredCount, publishSelfAnnounceStoredCount_fn, _ensureSelfAnnounceLoop, ensureSelfAnnounceLoop_fn, _scheduleDoorbellRegister, scheduleDoorbellRegister_fn, _markDoorbellCall, markDoorbellCall_fn, _onDoorbellCall, onDoorbellCall_fn, _ensureExpressPullLoop, ensureExpressPullLoop_fn, _ensureFriendConnectionLoop, ensureFriendConnectionLoop_fn, _doFriendConnections, doFriendConnections_fn, _deliverLosslessPayload, deliverLosslessPayload_fn, _isLosslessDuplicate, isLosslessDuplicate_fn, _recvRecoveryWanted, recvRecoveryWanted_fn, _releaseRecvHold, releaseRecvHold_fn, _noteReliableReceived, noteReliableReceived_fn, _afterAckMove, afterAckMove_fn, _armRecvGapTimer, armRecvGapTimer_fn, _skipRecvGap, skipRecvGap_fn, _requestMissingReliablePackets, requestMissingReliablePackets_fn, _sendRequestPacket, sendRequestPacket_fn, _sweepAssemblies, sweepAssemblies_fn, _armAssemblySweep, armAssemblySweep_fn, _assembleBulkMsg, assembleBulkMsg_fn, _assembleInvite, assembleInvite_fn, _tryEmitInlineFile, tryEmitInlineFile_fn, _tryEmitBinaryInlineFile, tryEmitBinaryInlineFile_fn, _applyPeerAck, applyPeerAck_fn, _handleRetransmitRequest, handleRetransmitRequest_fn, _resendReliablePacket, resendReliablePacket_fn, _sendMessengerPacket, sendMessengerPacket_fn, _sendToFriend, sendToFriend_fn, _sendOnline, sendOnline_fn, _sendOnlineIfOwed, sendOnlineIfOwed_fn, _scheduleOnlineRetry, scheduleOnlineRetry_fn, _clearOnlineRetry, clearOnlineRetry_fn, _scheduleProfileRetry, scheduleProfileRetry_fn, _encodeOwnNickname, encodeOwnNickname_fn, _encodeOwnFriendRequest, encodeOwnFriendRequest_fn, _encodeOwnUserInfo, encodeOwnUserInfo_fn, _sendProfileAndGreeting, sendProfileAndGreeting_fn, _noteAcceptProof, noteAcceptProof_fn, _rememberPeerInitiatedCookie, rememberPeerInitiatedCookie_fn, _handshakeStartedByPeer, handshakeStartedByPeer_fn, _cacheFriendRemote, cacheFriendRemote_fn, _isUnroutableSelfSource, isUnroutableSelfSource_fn, _adoptRemote, adoptRemote_fn, _rememberEndpointCandidate, rememberEndpointCandidate_fn, _gatherOwnSrflx, gatherOwnSrflx_fn, _ensureTurnRelay, ensureTurnRelay_fn, _sendViaRelay, sendViaRelay_fn, _sendUdpEndpointOffer, sendUdpEndpointOffer_fn, _handleUdpEndpointOffer, handleUdpEndpointOffer_fn, _collectSessionEndpointCandidates, collectSessionEndpointCandidates_fn, _initiateSession, initiateSession_fn, _sweepLanForCookieResponse, sweepLanForCookieResponse_fn, _dhtPingId, dhtPingId_fn, _closestKnownNodes, closestKnownNodes_fn, _friendByDhtPk, friendByDhtPk_fn, _handleDhtRpc, handleDhtRpc_fn, _refreshFriendDhtKeyFromDht, refreshFriendDhtKeyFromDht_fn, _sendDhtGetNodes, sendDhtGetNodes_fn, _sendDhtPing, sendDhtPing_fn, _ensureDhtMaintenanceLoop, ensureDhtMaintenanceLoop_fn, _doDhtMaintenance, doDhtMaintenance_fn, _sendOnionDhtPk, sendOnionDhtPk_fn, _setFriendOnline, setFriendOnline_fn, _setFriendOffline, setFriendOffline_fn, _sendAnnounceAndWait, sendAnnounceAndWait_fn, _waitForAnnounceResponse, waitForAnnounceResponse_fn, _sendPacket, sendPacket_fn, _onionHopKeys, onionHopKeys_fn, _sendOnionOverRelays, sendOnionOverRelays_fn, _sendThroughOnionPath, sendThroughOnionPath_fn, _onionCandidatePool, onionCandidatePool_fn, _onionBasePool, onionBasePool_fn, _buildOnionBasePool, buildOnionBasePool_fn, _nodePkBytes, nodePkBytes_fn, _selectTcpOnionHops, selectTcpOnionHops_fn, _selectOnionPath, selectOnionPath_fn, _sendDirectCryptoFriendRequest, sendDirectCryptoFriendRequest_fn, _debugLog2, debugLog_fn2, _debugVerboseLog, debugVerboseLog_fn, _tracePacket, tracePacket_fn, _recordNodeSuccess, recordNodeSuccess_fn, _recordNodeFailure, recordNodeFailure_fn, _isNodeBlacklisted, isNodeBlacklisted_fn, _nodeScore, nodeScore_fn, _pauseSelfAnnounce, pauseSelfAnnounce_fn, _runSelfAnnounce, runSelfAnnounce_fn, _loadPersistedFriends, loadPersistedFriends_fn, _persistFriends, persistFriends_fn, _sweepStaleFriendTemps, sweepStaleFriendTemps_fn, _Peer, Peer, VIRTUAL_IFACE_RE, _lanIfaceCacheMs, _lanAddrsCache, _lanSubnetsCache, _allOwnAddrsCache, _ownVirtualAddrsCache, _wslHostAddrsCache, _wslHostCacheMs;
+  var import_tweetnacl17, ANNOUNCE_WAIT_TIMEOUT_MS, MAX_FRIEND_ROUTE_ATTEMPTS, FRIEND_ROUTE_BATCH_SIZE, NODE_BLACKLIST_THRESHOLD, NODE_BLACKLIST_BASE_TTL_MS, NODE_BLACKLIST_MAX_TTL_MS, FRIEND_ANNOUNCE_ATTEMPTS, JOIN_ANNOUNCE_TIMEOUT_MS, SELF_ANNOUNCE_INTERVAL_MS, SELF_ANNOUNCE_WATCHDOG_MARGIN_MS, SELF_ANNOUNCE_PAUSE_MAX_MS, FAULT_REQUEST_HANG, ANNOUNCE_ENTRY_TTL_MS, BULK_ASSEMBLY_IDLE_MS, FAULT_ANNOUNCE_HANG_RUN, DHT_MAINTENANCE_INTERVAL_MS, MAX_KNOWN_NODES, MAX_SELF_ANNOUNCE_TARGETS, SELF_ANNOUNCE_ATTEMPTS, SELF_ANNOUNCE_BATCH_SIZE, ONION_DATA_ATTEMPTS, EXPRESS_PULL_INTERVAL_MS, EXPRESS_DOORBELL_SAFETY_MS, EXPRESS_PUSH_REREGISTER_MS, DOORBELL_CALL_SEEN_MS, FRIEND_PING_INTERVAL_MS, FRIEND_CONNECTION_LOOP_MS, DHT_PK_ANNOUNCE_COOLDOWN_MS, ONION_LOOKUP_MAX_BACKOFF_MS, ROUTE_WALKS_MAX_IN_FLIGHT, ONION_POOL_TTL_MS, ONION_HOP_KEY_TTL_MS, ONION_HOP_KEY_CACHE_MAX, FRIEND_TIMEOUT_MS, PROVEN_SESSION_HARD_TIMEOUT_MS, LAN_LOCK_STALE_MS, REHS_ACCEPT_COUNT, REHS_ACCEPT_MS, REHS_WINDOW_MS, REINIT_ON_DESYNC_MS, REINIT_STUCK_MS, RELAY_CONFIRM_WINDOW_MS, LAN_DISCOVERY_INTERVAL_MS, LAN_SWEEP_AFTER_MS, LAN_SWEEP_PORTS, LAN_SWEEP_EXTRA_HOSTS, LAN_SELF_PROBE_ENABLED, NET_PACKET_LAN_DISCOVERY, LAN_DISCOVERY_PORTS, PEER_NICKNAME, PEER_STATUS_MESSAGE, GREETING_TEXT, RECENT_COPY_WINDOW_MS, RECENT_COPY_MAX_ENTRIES, PEER_COOKIE_TTL_MS, AGENTNET_PROTO_VERSION, TEXT_ACK_PREFIX, TEXT_ACK_TIMEOUT_MS, TEXT_TRANSPORT_ACK_TIMEOUT_MS, TEXT_ACK_RETRY_MS, TEXT_AUTO_ACK_TIMEOUT_MS, EXPRESS_POSTED_IDS_MAX, EXPRESS_POSTED_IDS_TTL_MS, PACKET_ID_REQUEST, PACKET_ID_KILL, PACKET_ID_ALIVE, PACKET_ID_SHARE_RELAYS, PACKET_ID_ONLINE, PACKET_ID_OFFLINE, PACKET_ID_NICKNAME, PACKET_ID_STATUSMESSAGE, PACKET_ID_USERSTATUS, PACKET_ID_TYPING, PACKET_ID_MESSAGE, PACKET_ID_ACTION, PACKET_ID_UDP_ENDPOINT, RECV_REQUEST_MIN_INTERVAL_MS, RECV_GAP_GIVEUP_MS, RECV_GAP_REREQUEST_MS, RECV_TRACK_WINDOW, RECV_RECOVERY_MIN_BULK_BYTES, PENDING_REQUESTER_PROFILE_MAX, PENDING_REQUESTER_PROFILE_TTL_MS, _opts3, _events, _fileRelayNegotiationUntil, _dnft12, _fileTransfer, _keyPair2, _udp, _turnClient, _turnSocket, _ourRelayAddr, _turnAllocating, _bootstrap, _dht, _knownNodes, _announceDataKey, _lastSelfAnnounceMs, _debug4, _debugVerbose, _packetTrace, _lastFriendRequestDispatch, _nodeHealth, _nodeBlacklist, _onionPoolCache, _onionPoolGen, _diagOnionPoolBuilds, _pkBytesCache, _onionLookupJitter, _routeWalksInFlight, _diagRouteWalks, _diagRouteWalksDeferred, _pendingFriendRequests, _friends, _textHandlers, _pendingTextAcks, _deliveredTextIds, _recentContent, _deliveredPersistTimer, _deliveredTextOrder, _friendStoreFile, _persistSeq, _cookieSymmetricKey, _friendSessions, _cryptoEndpointIndex, _express, _expressPush, _expressPushRegisterTimer, _expressPushRegisterFails, _doorbellCallsSeen, _expressPollTimer, _tcpRelays, _selfAnnounceTimer, _friendConnectionTimer, _lanDiscoveryTimer, _lanProbeTargets, _ownHostProbeFriendId, _ownHostProbeUntilMs, _dhtMaintenanceTimer, _dhtPkSendCooldown, _onionLookupCooldown, _onionLookupMisses, _onionHopKeyCache, _peerInitiatedCookies, _strangerHandshakeLogMs, _routeRequestCooldown, _announceRouteUsed, _friendDhtKeys, _friendRequestResendCooldown, _dhtPkConsecutiveFailures, _lastSelfAnnounceStoredCount, _selfAnnounceStoredAt, _diagTcpOnionSent, _diagTcpOnionRecv, _lastLoggedRoutesForFriend, _lastCookieSentKey, _lastEndpointSelectedKey, _cookieRetryCount, _tcpOnlyWarningShown, _noEndpointWarned, _initiateSkipLogged, _bulkCompleted, _bulkAssembly, _assemblySweepTimer, _inviteAssembly, _initiateDeferSinceMs, _lastDesyncDeleteMs, _srflxCache, _profileSentTo, _pendingRequesterProfiles, _profileRetryAttempts, _profileRetryTimers, _testRequestSink, _testResendSink, _onlineRetryTimers, _onlineRetryAttempts, _greetingSentTo, _selfAnnouncePromise, _selfAnnounceRunCount, _persistInFlight, _persistPending, _selfAnnounceEpoch, _selfAnnouncePauseDepth, _started, _newSessionShell, newSessionShell_fn, _recordOutgoingFriendRequest, recordOutgoingFriendRequest_fn, _sendTextPlain, sendTextPlain_fn, _shouldRequireTextAck, shouldRequireTextAck_fn, _expressPostedIds, _expressPostKey, expressPostKey_fn, _noteExpressPosted, noteExpressPosted_fn, _waitForTextAck, waitForTextAck_fn, _cancelTextAckWait, cancelTextAckWait_fn, _waitForFriendConnected, waitForFriendConnected_fn, _dispatchTextMessage, dispatchTextMessage_fn, _requesterAvatar, requesterAvatar_fn, _rememberPendingRequesterProfile, rememberPendingRequesterProfile_fn, _sendTextAck, sendTextAck_fn, _rememberDeliveredTextId, rememberDeliveredTextId_fn, _deliveredStoreFile, deliveredStoreFile_get, _persistDeliveredTextIds, persistDeliveredTextIds_fn, _loadDeliveredTextIds, loadDeliveredTextIds_fn, _awaitTransportAck, awaitTransportAck_fn, _sendDnft1Frame, sendDnft1Frame_fn, _learnFriendDhtKey, learnFriendDhtKey_fn, _friendIdForPoolKey, friendIdForPoolKey_fn, _handleTcpDatagram, handleTcpDatagram_fn, _remoteIsTcp, remoteIsTcp_fn, _onDatagram, _handleOnionDhtPk, handleOnionDhtPk_fn, _emitFriendRequest, emitFriendRequest_fn, _emitOfflineFriendRequest, emitOfflineFriendRequest_fn, _onExpressFriendMessage, onExpressFriendMessage_fn, _emitOfflineFriendMessage, emitOfflineFriendMessage_fn, _discoverFriendRoutes, discoverFriendRoutes_fn, _walkFriendRoutes, walkFriendRoutes_fn, _discoverAndCacheFriendEndpoint, discoverAndCacheFriendEndpoint_fn, _announceSelfBestEffort, announceSelfBestEffort_fn, _publishSelfAnnounceStoredCount, publishSelfAnnounceStoredCount_fn, _ensureSelfAnnounceLoop, ensureSelfAnnounceLoop_fn, _scheduleDoorbellRegister, scheduleDoorbellRegister_fn, _markDoorbellCall, markDoorbellCall_fn, _onDoorbellCall, onDoorbellCall_fn, _ensureExpressPullLoop, ensureExpressPullLoop_fn, _ensureFriendConnectionLoop, ensureFriendConnectionLoop_fn, _doFriendConnections, doFriendConnections_fn, _deliverLosslessPayload, deliverLosslessPayload_fn, _isLosslessDuplicate, isLosslessDuplicate_fn, _recvRecoveryWanted, recvRecoveryWanted_fn, _releaseRecvHold, releaseRecvHold_fn, _noteReliableReceived, noteReliableReceived_fn, _afterAckMove, afterAckMove_fn, _armRecvGapTimer, armRecvGapTimer_fn, _skipRecvGap, skipRecvGap_fn, _requestMissingReliablePackets, requestMissingReliablePackets_fn, _sendRequestPacket, sendRequestPacket_fn, _sweepAssemblies, sweepAssemblies_fn, _armAssemblySweep, armAssemblySweep_fn, _assembleBulkMsg, assembleBulkMsg_fn, _assembleInvite, assembleInvite_fn, _isRecentCopy, isRecentCopy_fn, _tryEmitInlineFile, tryEmitInlineFile_fn, _tryEmitBinaryInlineFile, tryEmitBinaryInlineFile_fn, _applyPeerAck, applyPeerAck_fn, _handleRetransmitRequest, handleRetransmitRequest_fn, _resendReliablePacket, resendReliablePacket_fn, _sendMessengerPacket, sendMessengerPacket_fn, _sendToFriend, sendToFriend_fn, _sendOnline, sendOnline_fn, _sendOnlineIfOwed, sendOnlineIfOwed_fn, _scheduleOnlineRetry, scheduleOnlineRetry_fn, _clearOnlineRetry, clearOnlineRetry_fn, _scheduleProfileRetry, scheduleProfileRetry_fn, _encodeOwnNickname, encodeOwnNickname_fn, _encodeOwnFriendRequest, encodeOwnFriendRequest_fn, _encodeOwnUserInfo, encodeOwnUserInfo_fn, _sendProfileAndGreeting, sendProfileAndGreeting_fn, _noteAcceptProof, noteAcceptProof_fn, _rememberPeerInitiatedCookie, rememberPeerInitiatedCookie_fn, _handshakeStartedByPeer, handshakeStartedByPeer_fn, _cacheFriendRemote, cacheFriendRemote_fn, _isUnroutableSelfSource, isUnroutableSelfSource_fn, _adoptRemote, adoptRemote_fn, _rememberEndpointCandidate, rememberEndpointCandidate_fn, _gatherOwnSrflx, gatherOwnSrflx_fn, _ensureTurnRelay, ensureTurnRelay_fn, _sendViaRelay, sendViaRelay_fn, _sendUdpEndpointOffer, sendUdpEndpointOffer_fn, _handleUdpEndpointOffer, handleUdpEndpointOffer_fn, _collectSessionEndpointCandidates, collectSessionEndpointCandidates_fn, _initiateSession, initiateSession_fn, _sweepLanForCookieResponse, sweepLanForCookieResponse_fn, _dhtPingId, dhtPingId_fn, _closestKnownNodes, closestKnownNodes_fn, _friendByDhtPk, friendByDhtPk_fn, _handleDhtRpc, handleDhtRpc_fn, _refreshFriendDhtKeyFromDht, refreshFriendDhtKeyFromDht_fn, _sendDhtGetNodes, sendDhtGetNodes_fn, _sendDhtPing, sendDhtPing_fn, _ensureDhtMaintenanceLoop, ensureDhtMaintenanceLoop_fn, _doDhtMaintenance, doDhtMaintenance_fn, _sendOnionDhtPk, sendOnionDhtPk_fn, _setFriendOnline, setFriendOnline_fn, _setFriendOffline, setFriendOffline_fn, _sendAnnounceAndWait, sendAnnounceAndWait_fn, _waitForAnnounceResponse, waitForAnnounceResponse_fn, _sendPacket, sendPacket_fn, _onionHopKeys, onionHopKeys_fn, _sendOnionOverRelays, sendOnionOverRelays_fn, _sendThroughOnionPath, sendThroughOnionPath_fn, _onionCandidatePool, onionCandidatePool_fn, _onionBasePool, onionBasePool_fn, _buildOnionBasePool, buildOnionBasePool_fn, _nodePkBytes, nodePkBytes_fn, _selectTcpOnionHops, selectTcpOnionHops_fn, _selectOnionPath, selectOnionPath_fn, _sendDirectCryptoFriendRequest, sendDirectCryptoFriendRequest_fn, _debugLog2, debugLog_fn2, _debugVerboseLog, debugVerboseLog_fn, _tracePacket, tracePacket_fn, _recordNodeSuccess, recordNodeSuccess_fn, _recordNodeFailure, recordNodeFailure_fn, _isNodeBlacklisted, isNodeBlacklisted_fn, _nodeScore, nodeScore_fn, _pauseSelfAnnounce, pauseSelfAnnounce_fn, _runSelfAnnounce, runSelfAnnounce_fn, _loadPersistedFriends, loadPersistedFriends_fn, _persistFriends, persistFriends_fn, _sweepStaleFriendTemps, sweepStaleFriendTemps_fn, _Peer, Peer, VIRTUAL_IFACE_RE, _lanIfaceCacheMs, _lanAddrsCache, _lanSubnetsCache, _allOwnAddrsCache, _ownVirtualAddrsCache, _wslHostAddrsCache, _wslHostCacheMs;
   var init_peer = __esm({
     "node_modules/@decentnetwork/peer/dist/peer.js"() {
       init_buffer_global();
@@ -12772,6 +12788,7 @@ onmessage = (e) => {
       init_udp();
       init_bytes();
       init_stun();
+      init_version();
       init_turn_relays();
       init_turn();
       init_ice_servers();
@@ -12828,9 +12845,14 @@ onmessage = (e) => {
       PEER_NICKNAME = process.env.DECENT_PEER_NAME ?? "@decentnetwork/peer";
       PEER_STATUS_MESSAGE = process.env.DECENT_PEER_STATUS_MESSAGE ?? "decent peer";
       GREETING_TEXT = process.env.DECENT_GREETING_TEXT ?? "";
+      RECENT_COPY_WINDOW_MS = (() => {
+        const raw = typeof process !== "undefined" ? process.env?.DECENT_RECENT_COPY_WINDOW_MS : void 0;
+        const n = raw ? Number.parseInt(raw, 10) : NaN;
+        return Number.isFinite(n) && n >= 0 ? n : 12e4;
+      })();
+      RECENT_COPY_MAX_ENTRIES = 4096;
       PEER_COOKIE_TTL_MS = 3e4;
       AGENTNET_PROTO_VERSION = 2;
-      PEER_PKG_VERSION = "0.1.112";
       TEXT_ACK_PREFIX = "DNPACK1:";
       TEXT_ACK_TIMEOUT_MS = readEnvInt("DECENT_TEXT_ACK_TIMEOUT_MS", 3e5);
       TEXT_TRANSPORT_ACK_TIMEOUT_MS = readEnvInt("DECENT_TEXT_TRANSPORT_ACK_TIMEOUT_MS", 2e4);
@@ -12873,6 +12895,8 @@ onmessage = (e) => {
           __privateAdd(this, _waitForTextAck);
           __privateAdd(this, _cancelTextAckWait);
           __privateAdd(this, _waitForFriendConnected);
+          /** @param atMs the message time for the copy window: the Express time for
+           *  an offline message, now for a live one. */
           __privateAdd(this, _dispatchTextMessage);
           /** The requester's avatar for a friend-request event / pending entry: what
            *  the packet carried (fields 3-4), else what the requester already pushed
@@ -12951,6 +12975,7 @@ onmessage = (e) => {
            *  so its key goes into the same persisted set as enveloped text ids and a
            *  repeat is dropped — also after a restart, before the relay forgot it. */
           __privateAdd(this, _onExpressFriendMessage);
+          /** @param atMs the message time for the copy window: the Express time. */
           __privateAdd(this, _emitOfflineFriendMessage);
           /**
            * @param userInitiated skips the budget. Adding a friend must not wait on a
@@ -13042,6 +13067,12 @@ onmessage = (e) => {
            *  "connecting". Caps at CARRIER_MAX_INVITE_DATA_LEN (8192). Single-fragment
            *  invites (the common case) complete on the first call. */
           __privateAdd(this, _assembleInvite);
+          /** True when `content` from `pubkey` is a copy: its message time is within
+           *  RECENT_COPY_WINDOW_MS of the last copy of the same content from the same
+           *  sender. The window slides (every copy restarts it), so a retry storm of
+           *  any length is one message, and the same text after a quiet window is new.
+           *  Records the time either way. */
+          __privateAdd(this, _isRecentCopy);
           /** iOS Beagle sends files inline as a JSON envelope over (bulk)messages:
            *  {"data":"<base64>","fileExtension":".jpg","fileName":"…","type":"image"}.
            *  Detect it, decode, and emit an inlineFile event instead of dumping
@@ -13398,6 +13429,9 @@ onmessage = (e) => {
           __privateAdd(this, _textHandlers, /* @__PURE__ */ new Set());
           __privateAdd(this, _pendingTextAcks, /* @__PURE__ */ new Map());
           __privateAdd(this, _deliveredTextIds, /* @__PURE__ */ new Set());
+          /** sender + content hash -> message time (ms) of the last copy seen; see
+           *  RECENT_COPY_WINDOW_MS. In memory only. */
+          __privateAdd(this, _recentContent, /* @__PURE__ */ new Map());
           __privateAdd(this, _deliveredPersistTimer, void 0);
           __privateAdd(this, _deliveredTextOrder, []);
           __privateAdd(this, _friendStoreFile, void 0);
@@ -14162,8 +14196,8 @@ onmessage = (e) => {
                 onOfflineFriendRequest: (fromUserId, packet) => {
                   __privateMethod(this, _emitOfflineFriendRequest, emitOfflineFriendRequest_fn).call(this, fromUserId, packet);
                 },
-                onOfflineFriendMessage: (fromUserId, packet, _timestamp, dedupKey) => {
-                  __privateMethod(this, _onExpressFriendMessage, onExpressFriendMessage_fn).call(this, fromUserId, packet, dedupKey);
+                onOfflineFriendMessage: (fromUserId, packet, timestamp, dedupKey) => {
+                  __privateMethod(this, _onExpressFriendMessage, onExpressFriendMessage_fn).call(this, fromUserId, packet, dedupKey, timestamp);
                 },
                 // Offline mail dying is not a detail to keep in a debug log. Friend
                 // requests and anything sent while the session is down travel this
@@ -15064,8 +15098,8 @@ onmessage = (e) => {
           __privateMethod(this, _ensureExpressPullLoop, ensureExpressPullLoop_fn).call(this);
         }
         /** Test seam: an offline message as the express client hands it over. */
-        _testExpressFriendMessage(fromUserId, packet, dedupKey) {
-          __privateMethod(this, _onExpressFriendMessage, onExpressFriendMessage_fn).call(this, fromUserId, packet, dedupKey);
+        _testExpressFriendMessage(fromUserId, packet, dedupKey, timestamp) {
+          __privateMethod(this, _onExpressFriendMessage, onExpressFriendMessage_fn).call(this, fromUserId, packet, dedupKey, timestamp);
         }
         _testDispatchTextMessage(msg) {
           return __privateMethod(this, _dispatchTextMessage, dispatchTextMessage_fn).call(this, msg);
@@ -15635,6 +15669,7 @@ onmessage = (e) => {
       _textHandlers = new WeakMap();
       _pendingTextAcks = new WeakMap();
       _deliveredTextIds = new WeakMap();
+      _recentContent = new WeakMap();
       _deliveredPersistTimer = new WeakMap();
       _deliveredTextOrder = new WeakMap();
       _friendStoreFile = new WeakMap();
@@ -15868,7 +15903,7 @@ onmessage = (e) => {
         });
       };
       _dispatchTextMessage = new WeakSet();
-      dispatchTextMessage_fn = async function(msg) {
+      dispatchTextMessage_fn = async function(msg, atMs = Date.now()) {
         const envelope = decodeTextAckEnvelope(msg.text);
         if (envelope?.t === "ack") {
           __privateGet(this, _pendingTextAcks).get(envelope.id)?.resolve();
@@ -15884,7 +15919,7 @@ onmessage = (e) => {
             return;
           }
         }
-        if (__privateMethod(this, _tryEmitInlineFile, tryEmitInlineFile_fn).call(this, msg.pubkey, text, msg.via === "offline" ? "offline" : "online")) {
+        if (__privateMethod(this, _tryEmitInlineFile, tryEmitInlineFile_fn).call(this, msg.pubkey, text, msg.via === "offline" ? "offline" : "online", atMs)) {
           if (deliveryId) {
             __privateMethod(this, _rememberDeliveredTextId, rememberDeliveredTextId_fn).call(this, deliveryId);
             void __privateMethod(this, _sendTextAck, sendTextAck_fn).call(this, msg.pubkey, deliveryId).catch(() => void 0);
@@ -15894,6 +15929,14 @@ onmessage = (e) => {
         if (__privateGet(this, _textHandlers).size === 0) {
           if (deliveryId)
             __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `text delivery ${deliveryId} from ${msg.pubkey} has no onText handlers; not ACKing`);
+          return;
+        }
+        if (__privateMethod(this, _isRecentCopy, isRecentCopy_fn).call(this, msg.pubkey, `t:${text.replaceAll("\0", "")}`, atMs)) {
+          __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `dropping a copy of a recent message from ${msg.pubkey}${deliveryId ? ` (delivery ${deliveryId})` : ""}, ${msg.via ?? "online"}`);
+          if (deliveryId) {
+            __privateMethod(this, _rememberDeliveredTextId, rememberDeliveredTextId_fn).call(this, deliveryId);
+            void __privateMethod(this, _sendTextAck, sendTextAck_fn).call(this, msg.pubkey, deliveryId).catch(() => void 0);
+          }
           return;
         }
         const ack = deliveryId ? async () => {
@@ -16294,17 +16337,17 @@ onmessage = (e) => {
         __privateGet(this, _events).emit("friendRequest", request);
       };
       _onExpressFriendMessage = new WeakSet();
-      onExpressFriendMessage_fn = function(fromUserId, packet, dedupKey) {
+      onExpressFriendMessage_fn = function(fromUserId, packet, dedupKey, timestamp) {
         if (dedupKey && __privateGet(this, _deliveredTextIds).has(dedupKey)) {
           __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `dropping repeated offline message from ${fromUserId} (${dedupKey})`);
           return;
         }
         if (dedupKey)
           __privateMethod(this, _rememberDeliveredTextId, rememberDeliveredTextId_fn).call(this, dedupKey);
-        __privateMethod(this, _emitOfflineFriendMessage, emitOfflineFriendMessage_fn).call(this, fromUserId, packet);
+        __privateMethod(this, _emitOfflineFriendMessage, emitOfflineFriendMessage_fn).call(this, fromUserId, packet, expressTimeMs(timestamp));
       };
       _emitOfflineFriendMessage = new WeakSet();
-      emitOfflineFriendMessage_fn = function(fromUserId, packet) {
+      emitOfflineFriendMessage_fn = function(fromUserId, packet, atMs = Date.now()) {
         try {
           const decoded = decodeCarrierPacket(packet);
           if (decoded.type !== PACKET_TYPE_MESSAGE) {
@@ -16323,15 +16366,15 @@ onmessage = (e) => {
             } catch {
             }
           }
-          if (__privateMethod(this, _tryEmitBinaryInlineFile, tryEmitBinaryInlineFile_fn).call(this, fromUserId, decoded.data, "offline"))
+          if (__privateMethod(this, _tryEmitBinaryInlineFile, tryEmitBinaryInlineFile_fn).call(this, fromUserId, decoded.data, "offline", atMs))
             return;
           if (parseDnft1Frame(decoded.data)) {
             __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `ignoring DNFT1 frame from ${fromUserId} on the express path`);
             return;
           }
-          if (__privateMethod(this, _tryEmitInlineFile, tryEmitInlineFile_fn).call(this, fromUserId, text, "offline"))
+          if (__privateMethod(this, _tryEmitInlineFile, tryEmitInlineFile_fn).call(this, fromUserId, text, "offline", atMs))
             return;
-          void __privateMethod(this, _dispatchTextMessage, dispatchTextMessage_fn).call(this, { pubkey: fromUserId, text, via: "offline" });
+          void __privateMethod(this, _dispatchTextMessage, dispatchTextMessage_fn).call(this, { pubkey: fromUserId, text, via: "offline" }, atMs);
         } catch {
         }
       };
@@ -17616,8 +17659,29 @@ onmessage = (e) => {
         const nums = [...entry.frags.keys()].sort((a, b) => a - b);
         return concatBytes(nums.map((n) => entry.frags.get(n)));
       };
+      _isRecentCopy = new WeakSet();
+      isRecentCopy_fn = function(pubkey, content, atMs) {
+        if (RECENT_COPY_WINDOW_MS <= 0)
+          return false;
+        const key2 = `${pubkey}
+${sha256Hex(new TextEncoder().encode(content))}`;
+        const last = __privateGet(this, _recentContent).get(key2);
+        const copy = last !== void 0 && Math.abs(atMs - last) <= RECENT_COPY_WINDOW_MS;
+        __privateGet(this, _recentContent).delete(key2);
+        __privateGet(this, _recentContent).set(key2, last === void 0 ? atMs : Math.max(last, atMs));
+        if (__privateGet(this, _recentContent).size > RECENT_COPY_MAX_ENTRIES) {
+          const cutoff = Date.now() - RECENT_COPY_WINDOW_MS;
+          for (const [k, t] of __privateGet(this, _recentContent)) {
+            if (__privateGet(this, _recentContent).size <= RECENT_COPY_MAX_ENTRIES / 2)
+              break;
+            if (t < cutoff || __privateGet(this, _recentContent).size > RECENT_COPY_MAX_ENTRIES)
+              __privateGet(this, _recentContent).delete(k);
+          }
+        }
+        return copy;
+      };
       _tryEmitInlineFile = new WeakSet();
-      tryEmitInlineFile_fn = function(friendId, text, via) {
+      tryEmitInlineFile_fn = function(friendId, text, via, atMs = Date.now()) {
         const trimmed = text.replaceAll("\0", "").trim();
         if (!trimmed.startsWith("{") || !trimmed.includes('"fileName"') || !trimmed.includes('"data"')) {
           return false;
@@ -17629,13 +17693,18 @@ onmessage = (e) => {
           const data = Uint8Array.from(Buffer2.from(parsed.data, "base64"));
           const ext = parsed.fileExtension ?? "";
           const name = parsed.fileName.endsWith(ext) ? parsed.fileName : parsed.fileName + ext;
+          const fileId = sha256Hex(data);
+          if (__privateMethod(this, _isRecentCopy, isRecentCopy_fn).call(this, friendId, `f:${name}:${data.length}:${fileId}`, atMs)) {
+            __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `dropping a copy of a recent inline file from ${friendId}: "${name}" (${data.length} bytes, ${via})`);
+            return true;
+          }
           __privateGet(this, _events).emit("inlineFile", {
             pubkey: friendId,
             name,
             fileType: parsed.type,
             data,
             via,
-            fileId: sha256Hex(data)
+            fileId
           });
           __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `inline file from ${friendId}: "${name}" (${data.length} bytes, ${via})`);
           return true;
@@ -17644,12 +17713,17 @@ onmessage = (e) => {
         }
       };
       _tryEmitBinaryInlineFile = new WeakSet();
-      tryEmitBinaryInlineFile_fn = function(friendId, bytes, via) {
+      tryEmitBinaryInlineFile_fn = function(friendId, bytes, via, atMs = Date.now()) {
         const envelope = unpackOfflineFile(bytes);
         if (!envelope)
           return false;
         if (envelope.kind === "truncated") {
           __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `inline file from ${friendId}: "${envelope.name}" truncated (declared ${envelope.declaredSize}B, ${envelope.available}B present, ${via}); dropped`);
+          return true;
+        }
+        const fileId = sha256Hex(envelope.data);
+        if (__privateMethod(this, _isRecentCopy, isRecentCopy_fn).call(this, friendId, `f:${envelope.name}:${envelope.data.length}:${fileId}`, atMs)) {
+          __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `dropping a copy of a recent inline file (Android envelope) from ${friendId}: "${envelope.name}" (${envelope.data.length} bytes, ${via})`);
           return true;
         }
         __privateGet(this, _events).emit("inlineFile", {
@@ -17658,7 +17732,7 @@ onmessage = (e) => {
           fileType: inlineFileTypeFor(envelope.name, envelope.contentType),
           data: envelope.data,
           via,
-          fileId: sha256Hex(envelope.data)
+          fileId
         });
         __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `inline file (Android envelope) from ${friendId}: "${envelope.name}" (${envelope.data.length} bytes, ${via})`);
         return true;
@@ -17927,7 +18001,7 @@ onmessage = (e) => {
           protoVersion: AGENTNET_PROTO_VERSION,
           platform: __privateGet(this, _opts3).platform ?? process.platform,
           osVersion: __privateGet(this, _opts3).osVersion ?? `node-${process.versions?.node ?? ""}`,
-          appVersion: __privateGet(this, _opts3).appVersion ?? `peer-${PEER_PKG_VERSION}`,
+          appVersion: __privateGet(this, _opts3).appVersion ?? `peer-${PEER_VERSION}`,
           // Profile extension (fields 11-14), omitted when unset.
           avatarUrl: __privateGet(this, _opts3).profile?.avatarUrl,
           url: __privateGet(this, _opts3).profile?.url,
