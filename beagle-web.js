@@ -1,4 +1,4 @@
-globalThis.__BEAGLE_BUILD__={"web":"278e9c3","peer":"0.1.189-rc.2","ui":"0.2.57","webrtc":"0.3.3","builtAt":"2026-12-01T10:47:15.996Z"};
+globalThis.__BEAGLE_BUILD__={"web":"be57027","peer":"0.1.189-rc.4","ui":"0.2.57","webrtc":"0.3.3","builtAt":"2026-12-02T07:07:36.069Z"};
 (() => {
   var __create = Object.create;
   var __defProp = Object.defineProperty;
@@ -9738,7 +9738,10 @@ onmessage = (e) => {
     const length = table.bb.__vector_len(table.bb_pos + offset);
     return table.bb.bytes().slice(vector, vector + length);
   }
-  var import_tweetnacl13, EXPRESS_MAGIC, NONCE_SIZE6, HTTP_TIMEOUT_MS, HTTP_BODY_TIMEOUT_MS, DEFAULT_DOORBELL_SAFETY_PULL_MS, KNOWN_EXPRESS_DOORBELLS, _nodes2, _selfKeyPair, _selfUserId, _selfAddress, _currNode, _health, _callbacks, _debug, _doorbellOpts, _safetyPullMs, _bells, _lastPullMs, _inflight, _again, _pullCount, _permitFor, _pullNodeCoalesced, pullNodeCoalesced_fn, _pullNode, pullNode_fn, _postEncrypted, postEncrypted_fn, _deleteUntilOn, deleteUntilOn_fn, _withAnyNode, withAnyNode_fn, _http, http_fn, _debugLog, debugLog_fn, LegacyExpressClient;
+  function isExpressMaybeStored(error) {
+    return !!error?.expressMaybeStored;
+  }
+  var import_tweetnacl13, EXPRESS_MAGIC, NONCE_SIZE6, HTTP_TIMEOUT_MS, HTTP_BODY_TIMEOUT_MS, DEFAULT_DOORBELL_SAFETY_PULL_MS, KNOWN_EXPRESS_DOORBELLS, _nodes2, _selfKeyPair, _selfUserId, _selfAddress, _currNode, _health, _callbacks, _debug, _doorbellOpts, _safetyPullMs, _bells, _lastPullMs, _inflight, _again, _pullCount, _permitFor, _pullNodeCoalesced, pullNodeCoalesced_fn, _pullNode, pullNode_fn, _postEncrypted, postEncrypted_fn, _postToAnyNode, postToAnyNode_fn, _deleteUntilOn, deleteUntilOn_fn, _withAnyNode, withAnyNode_fn, _http, http_fn, _debugLog, debugLog_fn, LegacyExpressClient;
   var init_express = __esm({
     "node_modules/@decentnetwork/peer/dist/compat/express.js"() {
       init_buffer_global();
@@ -9766,6 +9769,7 @@ onmessage = (e) => {
           __privateAdd(this, _pullNodeCoalesced);
           __privateAdd(this, _pullNode);
           __privateAdd(this, _postEncrypted);
+          __privateAdd(this, _postToAnyNode);
           __privateAdd(this, _deleteUntilOn);
           __privateAdd(this, _withAnyNode);
           __privateAdd(this, _http);
@@ -10075,6 +10079,20 @@ onmessage = (e) => {
       };
       _postEncrypted = new WeakSet();
       postEncrypted_fn = async function(to, plainData, opts = {}) {
+        let maybeStored = false;
+        try {
+          await __privateMethod(this, _postToAnyNode, postToAnyNode_fn).call(this, to, plainData, opts, () => {
+            maybeStored = true;
+          });
+        } catch (error) {
+          if (maybeStored && error instanceof Error && !(error instanceof NotFriendError)) {
+            error.expressMaybeStored = true;
+          }
+          throw error;
+        }
+      };
+      _postToAnyNode = new WeakSet();
+      postToAnyNode_fn = async function(to, plainData, opts, onUnknownOutcome) {
         await __privateMethod(this, _withAnyNode, withAnyNode_fn).call(this, async (node) => {
           const encrypted = encrypt(node.sharedKey, plainData);
           const path = `${encodeURIComponent(to)}/${encodeURIComponent(__privateGet(this, _selfUserId))}`;
@@ -10088,6 +10106,8 @@ onmessage = (e) => {
                 throw new NotFriendError(to, node.id, nf.tsMs);
               __privateMethod(this, _debugLog, debugLog_fn).call(this, `403 from ${node.id} for ${to} is not an authenticated NOT_FRIEND; trying the next node`);
             }
+            if (typeof refusal.status !== "number")
+              onUnknownOutcome();
             throw error;
           }
         });
@@ -10147,6 +10167,13 @@ onmessage = (e) => {
               }
             }
             throw error;
+          }
+          if (method === "POST") {
+            try {
+              return new Uint8Array(await response.arrayBuffer());
+            } catch {
+              return new Uint8Array(0);
+            }
           }
           const bytes = new Uint8Array(await response.arrayBuffer());
           return bytes;
@@ -11968,12 +11995,12 @@ onmessage = (e) => {
       secretKey: generated.secretKey
     };
     await mkdir(dirname(path), { recursive: true });
-    const stored = {
+    const stored2 = {
       format: "decent-peer-tox-keypair-v1",
       publicKey: bytesToHex2(keyPair.publicKey),
       secretKey: bytesToHex2(keyPair.secretKey)
     };
-    await writeFile(path, `${JSON.stringify(stored, null, 2)}
+    await writeFile(path, `${JSON.stringify(stored2, null, 2)}
 `);
     return keyPair;
   }
@@ -12469,7 +12496,7 @@ onmessage = (e) => {
       init_buffer_global();
       init_process_global();
       init_worker_timers();
-      PEER_VERSION = "0.1.189-rc.2";
+      PEER_VERSION = "0.1.189-rc.4";
     }
   });
 
@@ -13468,7 +13495,7 @@ onmessage = (e) => {
     const parsed = Number.parseInt(raw, 10);
     return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
   }
-  var import_tweetnacl19, ANNOUNCE_WAIT_TIMEOUT_MS, MAX_FRIEND_ROUTE_ATTEMPTS, FRIEND_ROUTE_BATCH_SIZE, NODE_BLACKLIST_THRESHOLD, NODE_BLACKLIST_BASE_TTL_MS, NODE_BLACKLIST_MAX_TTL_MS, FRIEND_ANNOUNCE_ATTEMPTS, JOIN_ANNOUNCE_TIMEOUT_MS, SELF_ANNOUNCE_INTERVAL_MS, SELF_ANNOUNCE_WATCHDOG_MARGIN_MS, SELF_ANNOUNCE_PAUSE_MAX_MS, FAULT_REQUEST_HANG, ANNOUNCE_ENTRY_TTL_MS, BULK_ASSEMBLY_IDLE_MS, FAULT_ANNOUNCE_HANG_RUN, DHT_MAINTENANCE_INTERVAL_MS, MAX_KNOWN_NODES, MAX_SELF_ANNOUNCE_TARGETS, SELF_ANNOUNCE_ATTEMPTS, SELF_ANNOUNCE_BATCH_SIZE, ONION_DATA_ATTEMPTS, EXPRESS_PULL_INTERVAL_MS, EXPRESS_DOORBELL_SAFETY_MS, EXPRESS_PUSH_REREGISTER_MS, DOORBELL_CALL_SEEN_MS, FRIEND_PING_INTERVAL_MS, FRIEND_CONNECTION_LOOP_MS, DHT_PK_ANNOUNCE_COOLDOWN_MS, ONION_LOOKUP_MAX_BACKOFF_MS, ROUTE_WALKS_MAX_IN_FLIGHT, ONION_POOL_TTL_MS, ONION_HOP_KEY_TTL_MS, ONION_HOP_KEY_CACHE_MAX, FRIEND_TIMEOUT_MS, PROVEN_SESSION_HARD_TIMEOUT_MS, LAN_LOCK_STALE_MS, REHS_ACCEPT_COUNT, REHS_ACCEPT_MS, REHS_WINDOW_MS, REINIT_ON_DESYNC_MS, REINIT_STUCK_MS, RELAY_CONFIRM_WINDOW_MS, LAN_DISCOVERY_INTERVAL_MS, LAN_SWEEP_AFTER_MS, LAN_SWEEP_PORTS, LAN_SWEEP_EXTRA_HOSTS, LAN_SELF_PROBE_ENABLED, NET_PACKET_LAN_DISCOVERY, LAN_DISCOVERY_PORTS, PEER_NICKNAME, PEER_STATUS_MESSAGE, GREETING_TEXT, RECENT_COPY_WINDOW_MS, RECENT_COPY_MAX_ENTRIES, PEER_COOKIE_TTL_MS, AGENTNET_PROTO_VERSION, TEXT_ACK_PREFIX, TEXT_ACK_TIMEOUT_MS, TEXT_TRANSPORT_ACK_TIMEOUT_MS, TEXT_ACK_RETRY_MS, TEXT_AUTO_ACK_TIMEOUT_MS, EXPRESS_POSTED_IDS_MAX, EXPRESS_POSTED_IDS_TTL_MS, PACKET_ID_REQUEST, PACKET_ID_KILL, PACKET_ID_ALIVE, PACKET_ID_SHARE_RELAYS, PACKET_ID_ONLINE, PACKET_ID_OFFLINE, PACKET_ID_NICKNAME, PACKET_ID_STATUSMESSAGE, PACKET_ID_USERSTATUS, PACKET_ID_TYPING, PACKET_ID_MESSAGE, PACKET_ID_ACTION, PACKET_ID_UDP_ENDPOINT, RECV_REQUEST_MIN_INTERVAL_MS, RECV_GAP_GIVEUP_MS, RECV_GAP_REREQUEST_MS, RECV_TRACK_WINDOW, RECV_RECOVERY_MIN_BULK_BYTES, PENDING_REQUESTER_PROFILE_MAX, PENDING_REQUESTER_PROFILE_TTL_MS, _opts3, _events, _fileRelayNegotiationUntil, _dnft12, _fileTransfer, _keyPair2, _udp, _turnClient, _turnSocket, _ourRelayAddr, _turnAllocating, _bootstrap, _dht, _knownNodes, _announceDataKey, _lastSelfAnnounceMs, _debug4, _debugVerbose, _packetTrace, _lastFriendRequestDispatch, _nodeHealth, _nodeBlacklist, _onionPoolCache, _onionPoolGen, _diagOnionPoolBuilds, _pkBytesCache, _onionLookupJitter, _routeWalksInFlight, _diagRouteWalks, _diagRouteWalksDeferred, _pendingFriendRequests, _friends, _textHandlers, _pendingTextAcks, _deliveredTextIds, _recentContent, _deliveredPersistTimer, _deliveredTextOrder, _friendStoreFile, _persistSeq, _cookieSymmetricKey, _friendSessions, _cryptoEndpointIndex, _express, _mailbox, _liveProto, _expressPush, _expressPushRegisterTimer, _expressPushRegisterFails, _doorbellCallsSeen, _expressPollTimer, _tcpRelays, _selfAnnounceTimer, _friendConnectionTimer, _lanDiscoveryTimer, _lanProbeTargets, _ownHostProbeFriendId, _ownHostProbeUntilMs, _dhtMaintenanceTimer, _dhtPkSendCooldown, _onionLookupCooldown, _onionLookupMisses, _onionHopKeyCache, _peerInitiatedCookies, _strangerHandshakeLogMs, _routeRequestCooldown, _announceRouteUsed, _friendDhtKeys, _friendRequestResendCooldown, _dhtPkConsecutiveFailures, _lastSelfAnnounceStoredCount, _selfAnnounceStoredAt, _diagTcpOnionSent, _diagTcpOnionRecv, _lastLoggedRoutesForFriend, _lastCookieSentKey, _lastEndpointSelectedKey, _cookieRetryCount, _tcpOnlyWarningShown, _noEndpointWarned, _initiateSkipLogged, _bulkCompleted, _bulkAssembly, _assemblySweepTimer, _inviteAssembly, _initiateDeferSinceMs, _lastDesyncDeleteMs, _srflxCache, _profileSentTo, _pendingRequesterProfiles, _profileRetryAttempts, _profileRetryTimers, _testRequestSink, _testResendSink, _onlineRetryTimers, _onlineRetryAttempts, _greetingSentTo, _selfAnnouncePromise, _selfAnnounceRunCount, _persistInFlight, _persistPending, _selfAnnounceEpoch, _selfAnnouncePauseDepth, _started, _newSessionShell, newSessionShell_fn, _recordOutgoingFriendRequest, recordOutgoingFriendRequest_fn, _sendTextPlain, sendTextPlain_fn, _shouldRequireTextAck, shouldRequireTextAck_fn, _expressPostedIds, _expressPostKey, expressPostKey_fn, _noteExpressPosted, noteExpressPosted_fn, _waitForTextAck, waitForTextAck_fn, _cancelTextAckWait, cancelTextAckWait_fn, _waitForFriendConnected, waitForFriendConnected_fn, _dispatchTextMessage, dispatchTextMessage_fn, _requesterAvatar, requesterAvatar_fn, _rememberPendingRequesterProfile, rememberPendingRequesterProfile_fn, _sendTextAck, sendTextAck_fn, _rememberDeliveredTextId, rememberDeliveredTextId_fn, _deliveredStoreFile, deliveredStoreFile_get, _persistDeliveredTextIds, persistDeliveredTextIds_fn, _loadDeliveredTextIds, loadDeliveredTextIds_fn, _awaitTransportAck, awaitTransportAck_fn, _sendDnft1Frame, sendDnft1Frame_fn, _learnFriendDhtKey, learnFriendDhtKey_fn, _friendIdForPoolKey, friendIdForPoolKey_fn, _handleTcpDatagram, handleTcpDatagram_fn, _remoteIsTcp, remoteIsTcp_fn, _onDatagram, _handleOnionDhtPk, handleOnionDhtPk_fn, _emitFriendRequest, emitFriendRequest_fn, _emitOfflineFriendRequest, emitOfflineFriendRequest_fn, _onExpressFriendMessage, onExpressFriendMessage_fn, _emitOfflineFriendMessage, emitOfflineFriendMessage_fn, _discoverFriendRoutes, discoverFriendRoutes_fn, _walkFriendRoutes, walkFriendRoutes_fn, _discoverAndCacheFriendEndpoint, discoverAndCacheFriendEndpoint_fn, _announceSelfBestEffort, announceSelfBestEffort_fn, _publishSelfAnnounceStoredCount, publishSelfAnnounceStoredCount_fn, _ensureSelfAnnounceLoop, ensureSelfAnnounceLoop_fn, _scheduleDoorbellRegister, scheduleDoorbellRegister_fn, _markDoorbellCall, markDoorbellCall_fn, _onDoorbellCall, onDoorbellCall_fn, _ensureExpressPullLoop, ensureExpressPullLoop_fn, _ensureFriendConnectionLoop, ensureFriendConnectionLoop_fn, _doFriendConnections, doFriendConnections_fn, _deliverLosslessPayload, deliverLosslessPayload_fn, _isLosslessDuplicate, isLosslessDuplicate_fn, _recvRecoveryWanted, recvRecoveryWanted_fn, _releaseRecvHold, releaseRecvHold_fn, _noteReliableReceived, noteReliableReceived_fn, _afterAckMove, afterAckMove_fn, _armRecvGapTimer, armRecvGapTimer_fn, _skipRecvGap, skipRecvGap_fn, _requestMissingReliablePackets, requestMissingReliablePackets_fn, _sendRequestPacket, sendRequestPacket_fn, _sweepAssemblies, sweepAssemblies_fn, _armAssemblySweep, armAssemblySweep_fn, _assembleBulkMsg, assembleBulkMsg_fn, _assembleInvite, assembleInvite_fn, _isRecentCopy, isRecentCopy_fn, _tryEmitInlineFile, tryEmitInlineFile_fn, _tryEmitBinaryInlineFile, tryEmitBinaryInlineFile_fn, _applyPeerAck, applyPeerAck_fn, _handleRetransmitRequest, handleRetransmitRequest_fn, _resendReliablePacket, resendReliablePacket_fn, _sendMessengerPacket, sendMessengerPacket_fn, _sendToFriend, sendToFriend_fn, _sendOnline, sendOnline_fn, _sendOnlineIfOwed, sendOnlineIfOwed_fn, _scheduleOnlineRetry, scheduleOnlineRetry_fn, _clearOnlineRetry, clearOnlineRetry_fn, _scheduleProfileRetry, scheduleProfileRetry_fn, _encodeOwnNickname, encodeOwnNickname_fn, _encodeOwnFriendRequest, encodeOwnFriendRequest_fn, _encodeOwnUserInfo, encodeOwnUserInfo_fn, _createMailbox, createMailbox_fn, _sendProfileAndGreeting, sendProfileAndGreeting_fn, _noteAcceptProof, noteAcceptProof_fn, _rememberPeerInitiatedCookie, rememberPeerInitiatedCookie_fn, _handshakeStartedByPeer, handshakeStartedByPeer_fn, _cacheFriendRemote, cacheFriendRemote_fn, _isUnroutableSelfSource, isUnroutableSelfSource_fn, _adoptRemote, adoptRemote_fn, _rememberEndpointCandidate, rememberEndpointCandidate_fn, _gatherOwnSrflx, gatherOwnSrflx_fn, _ensureTurnRelay, ensureTurnRelay_fn, _sendViaRelay, sendViaRelay_fn, _sendUdpEndpointOffer, sendUdpEndpointOffer_fn, _handleUdpEndpointOffer, handleUdpEndpointOffer_fn, _collectSessionEndpointCandidates, collectSessionEndpointCandidates_fn, _initiateSession, initiateSession_fn, _sweepLanForCookieResponse, sweepLanForCookieResponse_fn, _dhtPingId, dhtPingId_fn, _closestKnownNodes, closestKnownNodes_fn, _friendByDhtPk, friendByDhtPk_fn, _handleDhtRpc, handleDhtRpc_fn, _refreshFriendDhtKeyFromDht, refreshFriendDhtKeyFromDht_fn, _sendDhtGetNodes, sendDhtGetNodes_fn, _sendDhtPing, sendDhtPing_fn, _ensureDhtMaintenanceLoop, ensureDhtMaintenanceLoop_fn, _doDhtMaintenance, doDhtMaintenance_fn, _sendOnionDhtPk, sendOnionDhtPk_fn, _setFriendOnline, setFriendOnline_fn, _setFriendOffline, setFriendOffline_fn, _sendAnnounceAndWait, sendAnnounceAndWait_fn, _waitForAnnounceResponse, waitForAnnounceResponse_fn, _sendPacket, sendPacket_fn, _onionHopKeys, onionHopKeys_fn, _sendOnionOverRelays, sendOnionOverRelays_fn, _sendThroughOnionPath, sendThroughOnionPath_fn, _onionCandidatePool, onionCandidatePool_fn, _onionBasePool, onionBasePool_fn, _buildOnionBasePool, buildOnionBasePool_fn, _nodePkBytes, nodePkBytes_fn, _selectTcpOnionHops, selectTcpOnionHops_fn, _selectOnionPath, selectOnionPath_fn, _sendDirectCryptoFriendRequest, sendDirectCryptoFriendRequest_fn, _debugLog2, debugLog_fn2, _debugVerboseLog, debugVerboseLog_fn, _tracePacket, tracePacket_fn, _recordNodeSuccess, recordNodeSuccess_fn, _recordNodeFailure, recordNodeFailure_fn, _isNodeBlacklisted, isNodeBlacklisted_fn, _nodeScore, nodeScore_fn, _pauseSelfAnnounce, pauseSelfAnnounce_fn, _runSelfAnnounce, runSelfAnnounce_fn, _loadPersistedFriends, loadPersistedFriends_fn, _persistFriends, persistFriends_fn, _sweepStaleFriendTemps, sweepStaleFriendTemps_fn, _Peer, Peer, VIRTUAL_IFACE_RE, _lanIfaceCacheMs, _lanAddrsCache, _lanSubnetsCache, _allOwnAddrsCache, _ownVirtualAddrsCache, _wslHostAddrsCache, _wslHostCacheMs;
+  var import_tweetnacl19, ANNOUNCE_WAIT_TIMEOUT_MS, MAX_FRIEND_ROUTE_ATTEMPTS, FRIEND_ROUTE_BATCH_SIZE, NODE_BLACKLIST_THRESHOLD, NODE_BLACKLIST_BASE_TTL_MS, NODE_BLACKLIST_MAX_TTL_MS, FRIEND_ANNOUNCE_ATTEMPTS, JOIN_ANNOUNCE_TIMEOUT_MS, SELF_ANNOUNCE_INTERVAL_MS, SELF_ANNOUNCE_WATCHDOG_MARGIN_MS, SELF_ANNOUNCE_PAUSE_MAX_MS, FAULT_REQUEST_HANG, ANNOUNCE_ENTRY_TTL_MS, BULK_ASSEMBLY_IDLE_MS, FAULT_ANNOUNCE_HANG_RUN, DHT_MAINTENANCE_INTERVAL_MS, MAX_KNOWN_NODES, MAX_SELF_ANNOUNCE_TARGETS, SELF_ANNOUNCE_ATTEMPTS, SELF_ANNOUNCE_BATCH_SIZE, ONION_DATA_ATTEMPTS, EXPRESS_PULL_INTERVAL_MS, EXPRESS_DOORBELL_SAFETY_MS, EXPRESS_PUSH_REREGISTER_MS, DOORBELL_CALL_SEEN_MS, FRIEND_PING_INTERVAL_MS, FRIEND_CONNECTION_LOOP_MS, DHT_PK_ANNOUNCE_COOLDOWN_MS, ONION_LOOKUP_MAX_BACKOFF_MS, ROUTE_WALKS_MAX_IN_FLIGHT, ONION_POOL_TTL_MS, ONION_HOP_KEY_TTL_MS, ONION_HOP_KEY_CACHE_MAX, FRIEND_TIMEOUT_MS, PROVEN_SESSION_HARD_TIMEOUT_MS, LAN_LOCK_STALE_MS, LAN_PROBE_TIMEOUT_MS, LAN_PROBE_FAIL_MS, REHS_ACCEPT_COUNT, REHS_ACCEPT_MS, REHS_WINDOW_MS, REINIT_ON_DESYNC_MS, REINIT_STUCK_MS, RELAY_CONFIRM_WINDOW_MS, LAN_DISCOVERY_INTERVAL_MS, LAN_SWEEP_AFTER_MS, LAN_SWEEP_PORTS, LAN_SWEEP_EXTRA_HOSTS, LAN_SELF_PROBE_ENABLED, NET_PACKET_LAN_DISCOVERY, LAN_DISCOVERY_PORTS, PEER_NICKNAME, PEER_STATUS_MESSAGE, GREETING_TEXT, RECENT_COPY_WINDOW_MS, RECENT_COPY_MAX_ENTRIES, PEER_COOKIE_TTL_MS, AGENTNET_PROTO_VERSION, TEXT_ACK_PREFIX, TEXT_ACK_TIMEOUT_MS, TEXT_TRANSPORT_ACK_TIMEOUT_MS, TEXT_ACK_RETRY_MS, TEXT_AUTO_ACK_TIMEOUT_MS, EXPRESS_POSTED_IDS_MAX, DELIVERED_IDS_MAX, DELIVERED_IDS_TTL_MS, EXPRESS_POSTED_IDS_TTL_MS, PACKET_ID_REQUEST, PACKET_ID_KILL, PACKET_ID_ALIVE, PACKET_ID_SHARE_RELAYS, PACKET_ID_ONLINE, PACKET_ID_OFFLINE, PACKET_ID_NICKNAME, PACKET_ID_STATUSMESSAGE, PACKET_ID_USERSTATUS, PACKET_ID_TYPING, PACKET_ID_MESSAGE, PACKET_ID_ACTION, PACKET_ID_UDP_ENDPOINT, RECV_REQUEST_MIN_INTERVAL_MS, RECV_GAP_GIVEUP_MS, RECV_GAP_REREQUEST_MS, RECV_TRACK_WINDOW, RECV_RECOVERY_MIN_BULK_BYTES, PENDING_REQUESTER_PROFILE_MAX, PENDING_REQUESTER_PROFILE_TTL_MS, _opts3, _events, _fileRelayNegotiationUntil, _dnft12, _fileTransfer, _keyPair2, _udp, _turnClient, _turnSocket, _ourRelayAddr, _turnAllocating, _bootstrap, _dht, _knownNodes, _announceDataKey, _lastSelfAnnounceMs, _debug4, _debugVerbose, _packetTrace, _lastFriendRequestDispatch, _nodeHealth, _nodeBlacklist, _onionPoolCache, _onionPoolGen, _diagOnionPoolBuilds, _pkBytesCache, _onionLookupJitter, _routeWalksInFlight, _diagRouteWalks, _diagRouteWalksDeferred, _pendingFriendRequests, _friends, _textHandlers, _pendingTextAcks, _deliveredTextIds, _recentContent, _deliveredPersistTimer, _friendStoreFile, _persistSeq, _cookieSymmetricKey, _friendSessions, _cryptoEndpointIndex, _express, _mailbox, _liveProto, _expressPush, _expressPushRegisterTimer, _expressPushRegisterFails, _doorbellCallsSeen, _expressPollTimer, _tcpRelays, _selfAnnounceTimer, _friendConnectionTimer, _lanDiscoveryTimer, _lanProbeTargets, _ownHostProbeFriendId, _ownHostProbeUntilMs, _dhtMaintenanceTimer, _dhtPkSendCooldown, _onionLookupCooldown, _onionLookupMisses, _onionHopKeyCache, _peerInitiatedCookies, _strangerHandshakeLogMs, _routeRequestCooldown, _announceRouteUsed, _friendDhtKeys, _friendRequestResendCooldown, _dhtPkConsecutiveFailures, _lastSelfAnnounceStoredCount, _selfAnnounceStoredAt, _diagTcpOnionSent, _diagTcpOnionRecv, _lastLoggedRoutesForFriend, _lastCookieSentKey, _lastEndpointSelectedKey, _cookieRetryCount, _tcpOnlyWarningShown, _noEndpointWarned, _initiateSkipLogged, _bulkCompleted, _bulkAssembly, _assemblySweepTimer, _inviteAssembly, _initiateDeferSinceMs, _lastDesyncDeleteMs, _srflxCache, _lanProbeFailedUntil, _profileSentTo, _pendingRequesterProfiles, _profileRetryAttempts, _profileRetryTimers, _testRequestSink, _testResendSink, _onlineRetryTimers, _onlineRetryAttempts, _greetingSentTo, _selfAnnouncePromise, _selfAnnounceRunCount, _persistInFlight, _persistPending, _selfAnnounceEpoch, _selfAnnouncePauseDepth, _started, _newSessionShell, newSessionShell_fn, _recordOutgoingFriendRequest, recordOutgoingFriendRequest_fn, _sendTextPlain, sendTextPlain_fn, _shouldRequireTextAck, shouldRequireTextAck_fn, _expressPostedIds, _expressPostKey, expressPostKey_fn, _noteExpressPosted, noteExpressPosted_fn, _waitForTextAck, waitForTextAck_fn, _cancelTextAckWait, cancelTextAckWait_fn, _waitForFriendConnected, waitForFriendConnected_fn, _dispatchTextMessage, dispatchTextMessage_fn, _requesterAvatar, requesterAvatar_fn, _rememberPendingRequesterProfile, rememberPendingRequesterProfile_fn, _sendTextAck, sendTextAck_fn, _rememberDeliveredTextId, rememberDeliveredTextId_fn, _pruneDeliveredTextIds, pruneDeliveredTextIds_fn, _deliveredStoreFile, deliveredStoreFile_get, _persistDeliveredTextIds, persistDeliveredTextIds_fn, _writeDeliveredTextIds, writeDeliveredTextIds_fn, _flushDeliveredTextIds, flushDeliveredTextIds_fn, _loadDeliveredTextIds, loadDeliveredTextIds_fn, _awaitTransportAck, awaitTransportAck_fn, _sendDnft1Frame, sendDnft1Frame_fn, _learnFriendDhtKey, learnFriendDhtKey_fn, _friendIdForPoolKey, friendIdForPoolKey_fn, _handleTcpDatagram, handleTcpDatagram_fn, _remoteIsTcp, remoteIsTcp_fn, _onDatagram, _handleOnionDhtPk, handleOnionDhtPk_fn, _emitFriendRequest, emitFriendRequest_fn, _emitOfflineFriendRequest, emitOfflineFriendRequest_fn, _onExpressFriendMessage, onExpressFriendMessage_fn, _emitOfflineFriendMessage, emitOfflineFriendMessage_fn, _discoverFriendRoutes, discoverFriendRoutes_fn, _walkFriendRoutes, walkFriendRoutes_fn, _discoverAndCacheFriendEndpoint, discoverAndCacheFriendEndpoint_fn, _announceSelfBestEffort, announceSelfBestEffort_fn, _publishSelfAnnounceStoredCount, publishSelfAnnounceStoredCount_fn, _ensureSelfAnnounceLoop, ensureSelfAnnounceLoop_fn, _scheduleDoorbellRegister, scheduleDoorbellRegister_fn, _markDoorbellCall, markDoorbellCall_fn, _onDoorbellCall, onDoorbellCall_fn, _ensureExpressPullLoop, ensureExpressPullLoop_fn, _ensureFriendConnectionLoop, ensureFriendConnectionLoop_fn, _doFriendConnections, doFriendConnections_fn, _deliverLosslessPayload, deliverLosslessPayload_fn, _isLosslessDuplicate, isLosslessDuplicate_fn, _recvRecoveryWanted, recvRecoveryWanted_fn, _releaseRecvHold, releaseRecvHold_fn, _noteReliableReceived, noteReliableReceived_fn, _afterAckMove, afterAckMove_fn, _armRecvGapTimer, armRecvGapTimer_fn, _skipRecvGap, skipRecvGap_fn, _requestMissingReliablePackets, requestMissingReliablePackets_fn, _sendRequestPacket, sendRequestPacket_fn, _sweepAssemblies, sweepAssemblies_fn, _armAssemblySweep, armAssemblySweep_fn, _assembleBulkMsg, assembleBulkMsg_fn, _assembleInvite, assembleInvite_fn, _isRecentCopy, isRecentCopy_fn, _tryEmitInlineFile, tryEmitInlineFile_fn, _tryEmitBinaryInlineFile, tryEmitBinaryInlineFile_fn, _applyPeerAck, applyPeerAck_fn, _handleRetransmitRequest, handleRetransmitRequest_fn, _resendReliablePacket, resendReliablePacket_fn, _sendMessengerPacket, sendMessengerPacket_fn, _sendToFriend, sendToFriend_fn, _sendOnline, sendOnline_fn, _sendOnlineIfOwed, sendOnlineIfOwed_fn, _scheduleOnlineRetry, scheduleOnlineRetry_fn, _clearOnlineRetry, clearOnlineRetry_fn, _scheduleProfileRetry, scheduleProfileRetry_fn, _encodeOwnNickname, encodeOwnNickname_fn, _encodeOwnFriendRequest, encodeOwnFriendRequest_fn, _encodeOwnUserInfo, encodeOwnUserInfo_fn, _createMailbox, createMailbox_fn, _sendProfileAndGreeting, sendProfileAndGreeting_fn, _noteAcceptProof, noteAcceptProof_fn, _rememberPeerInitiatedCookie, rememberPeerInitiatedCookie_fn, _handshakeStartedByPeer, handshakeStartedByPeer_fn, _cacheFriendRemote, cacheFriendRemote_fn, _isUnroutableSelfSource, isUnroutableSelfSource_fn, _noteDecryptedUdp, noteDecryptedUdp_fn, _isSameSubnetPrivate, isSameSubnetPrivate_fn, _notePeerPublicHost, notePeerPublicHost_fn, _sharesOurPublicNat, sharesOurPublicNat_fn, _lockLan, lockLan_fn, _startLanProbe, startLanProbe_fn, _expireLanProbe, expireLanProbe_fn, _markLanProbeFailed, markLanProbeFailed_fn, _lanProbeFailed, lanProbeFailed_fn, _publicFallback, publicFallback_fn, _adoptRemote, adoptRemote_fn, _rememberEndpointCandidate, rememberEndpointCandidate_fn, _gatherOwnSrflx, gatherOwnSrflx_fn, _ensureTurnRelay, ensureTurnRelay_fn, _sendViaRelay, sendViaRelay_fn, _sendUdpEndpointOffer, sendUdpEndpointOffer_fn, _handleUdpEndpointOffer, handleUdpEndpointOffer_fn, _collectSessionEndpointCandidates, collectSessionEndpointCandidates_fn, _initiateSession, initiateSession_fn, _sweepLanForCookieResponse, sweepLanForCookieResponse_fn, _dhtPingId, dhtPingId_fn, _closestKnownNodes, closestKnownNodes_fn, _friendByDhtPk, friendByDhtPk_fn, _handleDhtRpc, handleDhtRpc_fn, _refreshFriendDhtKeyFromDht, refreshFriendDhtKeyFromDht_fn, _sendDhtGetNodes, sendDhtGetNodes_fn, _sendDhtPing, sendDhtPing_fn, _ensureDhtMaintenanceLoop, ensureDhtMaintenanceLoop_fn, _doDhtMaintenance, doDhtMaintenance_fn, _lanUpgradeStep, lanUpgradeStep_fn, _sendOnionDhtPk, sendOnionDhtPk_fn, _setFriendOnline, setFriendOnline_fn, _setFriendOffline, setFriendOffline_fn, _sendAnnounceAndWait, sendAnnounceAndWait_fn, _waitForAnnounceResponse, waitForAnnounceResponse_fn, _sendPacket, sendPacket_fn, _onionHopKeys, onionHopKeys_fn, _sendOnionOverRelays, sendOnionOverRelays_fn, _sendThroughOnionPath, sendThroughOnionPath_fn, _onionCandidatePool, onionCandidatePool_fn, _onionBasePool, onionBasePool_fn, _buildOnionBasePool, buildOnionBasePool_fn, _nodePkBytes, nodePkBytes_fn, _selectTcpOnionHops, selectTcpOnionHops_fn, _selectOnionPath, selectOnionPath_fn, _sendDirectCryptoFriendRequest, sendDirectCryptoFriendRequest_fn, _debugLog2, debugLog_fn2, _debugVerboseLog, debugVerboseLog_fn, _tracePacket, tracePacket_fn, _recordNodeSuccess, recordNodeSuccess_fn, _recordNodeFailure, recordNodeFailure_fn, _isNodeBlacklisted, isNodeBlacklisted_fn, _nodeScore, nodeScore_fn, _pauseSelfAnnounce, pauseSelfAnnounce_fn, _runSelfAnnounce, runSelfAnnounce_fn, _loadPersistedFriends, loadPersistedFriends_fn, _persistFriends, persistFriends_fn, _sweepStaleFriendTemps, sweepStaleFriendTemps_fn, _Peer, Peer, VIRTUAL_IFACE_RE, _lanIfaceCacheMs, _lanAddrsCache, _lanSubnetsCache, _allOwnAddrsCache, _ownVirtualAddrsCache, _wslHostAddrsCache, _wslHostCacheMs;
   var init_peer = __esm({
     "node_modules/@decentnetwork/peer/dist/peer.js"() {
       init_buffer_global();
@@ -13545,6 +13572,8 @@ onmessage = (e) => {
       FRIEND_TIMEOUT_MS = readEnvInt("DECENT_FRIEND_TIMEOUT_MS", 32e3);
       PROVEN_SESSION_HARD_TIMEOUT_MS = readEnvInt("DECENT_PROVEN_SESSION_HARD_TIMEOUT_MS", 18e4);
       LAN_LOCK_STALE_MS = readEnvInt("DECENT_LAN_LOCK_STALE_MS", 12e3);
+      LAN_PROBE_TIMEOUT_MS = readEnvInt("DECENT_LAN_PROBE_TIMEOUT_MS", 1e4);
+      LAN_PROBE_FAIL_MS = readEnvInt("DECENT_LAN_PROBE_FAIL_MS", 6e5);
       REHS_ACCEPT_COUNT = readEnvInt("DECENT_REHS_ACCEPT_COUNT", 4);
       REHS_ACCEPT_MS = readEnvInt("DECENT_REHS_ACCEPT_MS", 2500);
       REHS_WINDOW_MS = readEnvInt("DECENT_REHS_WINDOW_MS", 8e3);
@@ -13575,6 +13604,8 @@ onmessage = (e) => {
       TEXT_ACK_RETRY_MS = readEnvInt("DECENT_TEXT_ACK_RETRY_MS", 5e3);
       TEXT_AUTO_ACK_TIMEOUT_MS = readEnvInt("DECENT_TEXT_AUTO_ACK_TIMEOUT_MS", 15e3);
       EXPRESS_POSTED_IDS_MAX = 4096;
+      DELIVERED_IDS_MAX = 2e4;
+      DELIVERED_IDS_TTL_MS = 30 * 24 * 36e5;
       EXPRESS_POSTED_IDS_TTL_MS = 7 * 24 * 36e5;
       PACKET_ID_REQUEST = 1;
       PACKET_ID_KILL = 2;
@@ -13624,6 +13655,9 @@ onmessage = (e) => {
           __privateAdd(this, _rememberPendingRequesterProfile);
           __privateAdd(this, _sendTextAck);
           __privateAdd(this, _rememberDeliveredTextId);
+          /** Keep the last DELIVERED_IDS_TTL_MS, at most DELIVERED_IDS_MAX ids
+           *  (spec duplicate-resend-fix 2026-12-01: 30 days / 20,000). */
+          __privateAdd(this, _pruneDeliveredTextIds);
           /** Where the delivered-id set lives between runs. Next to the friend store,
            *  because it is the same kind of state: what this node already knows. */
           __privateAdd(this, _deliveredStoreFile);
@@ -13638,6 +13672,12 @@ onmessage = (e) => {
            *
            *  Debounced: a busy chat would otherwise write the file per message. */
           __privateAdd(this, _persistDeliveredTextIds);
+          /** Write the delivered ids now: {"v":2,"ids":[[id, receivedSec], ...]},
+           *  oldest first. Atomic (temp file + rename). */
+          __privateAdd(this, _writeDeliveredTextIds);
+          /** A write still waiting in the debounce goes out now (stop()), so the ids
+           *  of the last second are not lost to a quick restart. */
+          __privateAdd(this, _flushDeliveredTextIds);
           __privateAdd(this, _loadDeliveredTextIds);
           /**
            * True once the friend's implicit acks (PACKET_ID_REQUEST walks) have moved
@@ -13889,6 +13929,33 @@ onmessage = (e) => {
            *   The distinction matters for self-addresses — see
            *   {@link #isUnroutableSelfSource}.
            */
+          /** A decrypted datagram from `remote` (a real UDP source, not relay/TCP,
+           *  not our own address). Adopts the source, confirms a LAN lock or a LAN
+           *  probe it came from, and records the friend's public endpoint. */
+          __privateAdd(this, _noteDecryptedUdp);
+          /** Private, not CGNAT, inside one of our physical LAN subnets. Candidate-
+           *  learn / maintenance time only (cached interface list, no syscall). */
+          __privateAdd(this, _isSameSubnetPrivate);
+          __privateAdd(this, _notePeerPublicHost);
+          /** Both peers sit behind the same NAT: the friend's own public endpoint
+           *  (its offer's srflx, or a public source it sent decrypted UDP from) equals
+           *  our srflx, and we are actually behind a NAT (a public host's srflx is its
+           *  own address; see #handleUdpEndpointOffer). */
+          __privateAdd(this, _sharesOurPublicNat);
+          __privateAdd(this, _lockLan);
+          /** Probe an unproven same-subnet candidate: control packets also go to it
+           *  (#sendToFriend), session.remote and the lock stay as they are. False when
+           *  it failed a probe in the last LAN_PROBE_FAIL_MS. */
+          __privateAdd(this, _startLanProbe);
+          /** A probe with no reply for LAN_PROBE_TIMEOUT_MS: skip that host:port for
+           *  LAN_PROBE_FAIL_MS. Returns true when it expired. */
+          __privateAdd(this, _expireLanProbe);
+          __privateAdd(this, _markLanProbeFailed);
+          __privateAdd(this, _lanProbeFailed);
+          /** Where to send when a LAN host turned out dead: the last public endpoint
+           *  the friend's packets came from, else a public candidate, else none (the
+           *  TURN relay / TCP relay paths carry it). */
+          __privateAdd(this, _publicFallback);
           __privateAdd(this, _adoptRemote);
           __privateAdd(this, _rememberEndpointCandidate);
           /**
@@ -13959,6 +14026,10 @@ onmessage = (e) => {
           __privateAdd(this, _sendDhtPing);
           __privateAdd(this, _ensureDhtMaintenanceLoop);
           __privateAdd(this, _doDhtMaintenance);
+          /** Maintenance step 4 for one established friend: release a stale LAN lock
+           *  (and leave the dead host), lock a proven same-LAN remote, and probe or
+           *  move to a same-LAN candidate; re-offer our endpoint while not on LAN. */
+          __privateAdd(this, _lanUpgradeStep);
           /**
            * Send an onion DHT-PK announcement to a friend so they learn our DHT
            * public key + endpoint hints. This is the bidirectional partner of the
@@ -14146,12 +14217,15 @@ onmessage = (e) => {
           __privateAdd(this, _friends, /* @__PURE__ */ new Map());
           __privateAdd(this, _textHandlers, /* @__PURE__ */ new Set());
           __privateAdd(this, _pendingTextAcks, /* @__PURE__ */ new Map());
-          __privateAdd(this, _deliveredTextIds, /* @__PURE__ */ new Set());
+          /** Delivery ids (and Express dedup keys) already received -> when (ms).
+           *  Map order = oldest first. Persisted next to the friend store, which in a
+           *  browser host is its IndexedDB-backed file system. Bounded by
+           *  DELIVERED_IDS_MAX and DELIVERED_IDS_TTL_MS. */
+          __privateAdd(this, _deliveredTextIds, /* @__PURE__ */ new Map());
           /** sender + content hash -> message time (ms) of the last copy seen; see
            *  RECENT_COPY_WINDOW_MS. In memory only. */
           __privateAdd(this, _recentContent, /* @__PURE__ */ new Map());
           __privateAdd(this, _deliveredPersistTimer, void 0);
-          __privateAdd(this, _deliveredTextOrder, []);
           __privateAdd(this, _friendStoreFile, void 0);
           __privateAdd(this, _persistSeq, 0);
           // makes atomic friend-store temp filenames unique per write
@@ -14314,6 +14388,8 @@ onmessage = (e) => {
           // lifetime, so we only re-probe every ~60s. Used to tell friends where
           // to hole-punch us (PACKET_ID_UDP_ENDPOINT).
           __privateAdd(this, _srflxCache, void 0);
+          /** host:port of same-subnet probes that never answered -> skip until (ms). */
+          __privateAdd(this, _lanProbeFailedUntil, /* @__PURE__ */ new Map());
           // Per-friend tracking sets so we send our nickname/status/greeting once
           // per session rather than on every PACKET_ID_ONLINE arrival.
           __privateAdd(this, _profileSentTo, /* @__PURE__ */ new Set());
@@ -14781,16 +14857,7 @@ onmessage = (e) => {
                   state.lastRelayRecvMs = Date.now();
                 } else if (__privateMethod(this, _isUnroutableSelfSource, isUnroutableSelfSource_fn).call(this, remote.address, remote.port, true)) {
                 } else {
-                  __privateMethod(this, _adoptRemote, adoptRemote_fn).call(this, state, remote.address, remote.port, true);
-                  if (!state.lanRemoteHost && isPrivateAddress(remote.address) && !isCgnatAddress(remote.address) && !__privateMethod(this, _isUnroutableSelfSource, isUnroutableSelfSource_fn).call(this, remote.address, remote.port, true)) {
-                    state.lanRemoteHost = remote.address;
-                    __privateMethod(this, _rememberEndpointCandidate, rememberEndpointCandidate_fn).call(this, state, remote.address, remote.port);
-                    __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `lan_lock_confirmed friend=${friendId} host=${remote.address}:${remote.port} (decrypted UDP source)`);
-                  }
-                  if (!state.lastUdpRecvMs) {
-                    __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `udp_confirmed friend=${friendId} via=${remote.address}:${remote.port} (direct UDP path live)`);
-                  }
-                  state.lastUdpRecvMs = Date.now();
+                  __privateMethod(this, _noteDecryptedUdp, noteDecryptedUdp_fn).call(this, friendId, state, remote);
                 }
                 if (state.onlineSent === false)
                   __privateMethod(this, _sendOnlineIfOwed, sendOnlineIfOwed_fn).call(this, friendId, "data");
@@ -15046,6 +15113,7 @@ onmessage = (e) => {
         }
         async stop() {
           __privateGet(this, _mailbox)?.stop();
+          await __privateMethod(this, _flushDeliveredTextIds, flushDeliveredTextIds_fn).call(this);
           for (const timer of __privateGet(this, _profileRetryTimers).values())
             clearTimeout(timer);
           __privateGet(this, _profileRetryTimers).clear();
@@ -15631,6 +15699,7 @@ onmessage = (e) => {
           const postKey = __privateMethod(this, _expressPostKey, expressPostKey_fn).call(this, pubkey, deliveryId);
           const started = Date.now();
           let lastError;
+          let maybePosted = false;
           while (Date.now() - started < timeoutMs) {
             const remaining = Math.max(1, timeoutMs - (Date.now() - started));
             const waitMs = Math.min(retryIntervalMs, remaining);
@@ -15638,11 +15707,15 @@ onmessage = (e) => {
             const posted = __privateGet(this, _expressPostedIds).has(postKey);
             let outcome;
             try {
-              outcome = await __privateMethod(this, _sendTextPlain, sendTextPlain_fn).call(this, pubkey, envelope, { allowExpress: !posted });
+              outcome = await __privateMethod(this, _sendTextPlain, sendTextPlain_fn).call(this, pubkey, envelope, { allowExpress: !posted && !maybePosted });
             } catch (error) {
               __privateMethod(this, _cancelTextAckWait, cancelTextAckWait_fn).call(this, deliveryId);
               if (error instanceof NotFriendError)
                 throw error;
+              if (isExpressMaybeStored(error) && !maybePosted) {
+                maybePosted = true;
+                __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `text ${deliveryId} to ${pubkey}: express post failed without a status; it may be stored \u2014 not posting it again in this send`);
+              }
               lastError = error;
               await sleep(waitMs);
               continue;
@@ -15841,6 +15914,9 @@ onmessage = (e) => {
           return __privateMethod(this, _dispatchTextMessage, dispatchTextMessage_fn).call(this, msg);
         }
         /** @internal Test seam: load the persisted friend store without start(). */
+        _testLoadDeliveredTextIds() {
+          return __privateMethod(this, _loadDeliveredTextIds, loadDeliveredTextIds_fn).call(this);
+        }
         _testLoadPersistedFriends() {
           return __privateMethod(this, _loadPersistedFriends, loadPersistedFriends_fn).call(this);
         }
@@ -15891,6 +15967,56 @@ onmessage = (e) => {
         }
         _testRouteWalkJitter(friendId) {
           return __privateGet(this, _onionLookupJitter).get(`routes:${friendId}`);
+        }
+        /** @internal Test seams for the LAN-lock rules (2026-12-01). */
+        _testLanSession(friendId, init) {
+          let session = __privateGet(this, _friendSessions).get(friendId);
+          if (!session) {
+            session = { ourSessionKeyPair: import_tweetnacl19.default.box.keyPair(), ourBaseNonce: randomBytes2(24) };
+            __privateGet(this, _friendSessions).set(friendId, session);
+          }
+          if (init) {
+            if (init.established !== void 0)
+              session.established = init.established;
+            if (init.remote)
+              session.remote = { ...init.remote };
+            if (init.tcp !== void 0)
+              session.hasTcpRoute = init.tcp;
+          }
+          return {
+            remote: session.remote ? { ...session.remote } : void 0,
+            lanRemoteHost: session.lanRemoteHost,
+            lanProbe: session.lanProbe ? { host: session.lanProbe.host, port: session.lanProbe.port } : void 0
+          };
+        }
+        _testSetSrflx(host, port) {
+          __privateSet(this, _srflxCache, { addr: { host, port }, atMs: Date.now() });
+        }
+        _testUdpEndpointOffer(friendId, payload) {
+          __privateMethod(this, _handleUdpEndpointOffer, handleUdpEndpointOffer_fn).call(this, friendId, payload);
+        }
+        _testDecryptedUdpFrom(friendId, host, port) {
+          const session = __privateGet(this, _friendSessions).get(friendId);
+          if (session)
+            __privateMethod(this, _noteDecryptedUdp, noteDecryptedUdp_fn).call(this, friendId, session, { address: host, port });
+        }
+        _testLanUpgradeStep(friendId) {
+          const session = __privateGet(this, _friendSessions).get(friendId);
+          if (session)
+            __privateMethod(this, _lanUpgradeStep, lanUpgradeStep_fn).call(this, friendId, session);
+        }
+        _testAgeLan(friendId, ms2) {
+          const s = __privateGet(this, _friendSessions).get(friendId);
+          if (!s)
+            return;
+          if (s.lanProbe)
+            s.lanProbe.sinceMs -= ms2;
+          if (s.lanLockedAtMs !== void 0)
+            s.lanLockedAtMs -= ms2;
+          if (s.lanLastRecvMs !== void 0)
+            s.lanLastRecvMs -= ms2;
+          if (s.lastUdpRecvMs !== void 0)
+            s.lastUdpRecvMs -= ms2;
         }
         _testDispatchMessengerPacket(fromPubkey, kind, inner) {
           let session = __privateGet(this, _friendSessions).get(fromPubkey);
@@ -16419,7 +16545,6 @@ onmessage = (e) => {
       _deliveredTextIds = new WeakMap();
       _recentContent = new WeakMap();
       _deliveredPersistTimer = new WeakMap();
-      _deliveredTextOrder = new WeakMap();
       _friendStoreFile = new WeakMap();
       _persistSeq = new WeakMap();
       _cookieSymmetricKey = new WeakMap();
@@ -16470,6 +16595,7 @@ onmessage = (e) => {
       _initiateDeferSinceMs = new WeakMap();
       _lastDesyncDeleteMs = new WeakMap();
       _srflxCache = new WeakMap();
+      _lanProbeFailedUntil = new WeakMap();
       _profileSentTo = new WeakMap();
       _pendingRequesterProfiles = new WeakMap();
       _profileRetryAttempts = new WeakMap();
@@ -16751,14 +16877,18 @@ onmessage = (e) => {
       rememberDeliveredTextId_fn = function(deliveryId) {
         if (__privateGet(this, _deliveredTextIds).has(deliveryId))
           return;
-        __privateGet(this, _deliveredTextIds).add(deliveryId);
-        __privateGet(this, _deliveredTextOrder).push(deliveryId);
-        while (__privateGet(this, _deliveredTextOrder).length > 4096) {
-          const old = __privateGet(this, _deliveredTextOrder).shift();
-          if (old)
-            __privateGet(this, _deliveredTextIds).delete(old);
-        }
+        const now = Date.now();
+        __privateGet(this, _deliveredTextIds).set(deliveryId, now);
+        __privateMethod(this, _pruneDeliveredTextIds, pruneDeliveredTextIds_fn).call(this, now);
         __privateMethod(this, _persistDeliveredTextIds, persistDeliveredTextIds_fn).call(this);
+      };
+      _pruneDeliveredTextIds = new WeakSet();
+      pruneDeliveredTextIds_fn = function(now) {
+        for (const [id, at] of __privateGet(this, _deliveredTextIds)) {
+          if (__privateGet(this, _deliveredTextIds).size <= DELIVERED_IDS_MAX && now - at < DELIVERED_IDS_TTL_MS)
+            break;
+          __privateGet(this, _deliveredTextIds).delete(id);
+        }
       };
       _deliveredStoreFile = new WeakSet();
       deliveredStoreFile_get = function() {
@@ -16771,13 +16901,31 @@ onmessage = (e) => {
           return;
         __privateSet(this, _deliveredPersistTimer, setTimeout(() => {
           __privateSet(this, _deliveredPersistTimer, void 0);
-          const payload = JSON.stringify(__privateGet(this, _deliveredTextOrder));
-          const tmp = `${file}.tmp.${process.pid}.${__privateWrapper(this, _persistSeq)._++}`;
-          void mkdir(dirname(file), { recursive: true }).then(() => writeFile(tmp, payload, "utf8")).then(() => rename(tmp, file)).catch((error) => {
-            __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `persist delivered ids failed: ${error.message}`);
-          });
+          void __privateMethod(this, _writeDeliveredTextIds, writeDeliveredTextIds_fn).call(this);
         }, 1e3));
         __privateGet(this, _deliveredPersistTimer).unref?.();
+      };
+      _writeDeliveredTextIds = new WeakSet();
+      writeDeliveredTextIds_fn = function() {
+        const file = __privateGet(this, _deliveredStoreFile, deliveredStoreFile_get);
+        if (!file)
+          return Promise.resolve();
+        const ids = [];
+        for (const [id, at] of __privateGet(this, _deliveredTextIds))
+          ids.push([id, Math.floor(at / 1e3)]);
+        const payload = JSON.stringify({ v: 2, ids });
+        const tmp = `${file}.tmp.${process.pid}.${__privateWrapper(this, _persistSeq)._++}`;
+        return mkdir(dirname(file), { recursive: true }).then(() => writeFile(tmp, payload, "utf8")).then(() => rename(tmp, file)).catch((error) => {
+          __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `persist delivered ids failed: ${error.message}`);
+        });
+      };
+      _flushDeliveredTextIds = new WeakSet();
+      flushDeliveredTextIds_fn = async function() {
+        if (!__privateGet(this, _deliveredPersistTimer))
+          return;
+        clearTimeout(__privateGet(this, _deliveredPersistTimer));
+        __privateSet(this, _deliveredPersistTimer, void 0);
+        await __privateMethod(this, _writeDeliveredTextIds, writeDeliveredTextIds_fn).call(this);
       };
       _loadDeliveredTextIds = new WeakSet();
       loadDeliveredTextIds_fn = async function() {
@@ -16786,17 +16934,15 @@ onmessage = (e) => {
           return;
         try {
           const raw = await readFile(file, "utf8");
-          const ids = JSON.parse(raw);
-          if (!Array.isArray(ids))
-            return;
-          for (const id of ids) {
-            if (typeof id !== "string")
-              continue;
+          const parsed = JSON.parse(raw);
+          const now = Date.now();
+          const entries = Array.isArray(parsed) ? parsed.filter((id) => typeof id === "string").map((id) => [id, now]) : Array.isArray(parsed?.ids) ? parsed.ids.filter((e) => Array.isArray(e) && typeof e[0] === "string" && typeof e[1] === "number").map(([id, sec]) => [id, sec * 1e3]) : [];
+          for (const [id, at] of entries) {
             if (__privateGet(this, _deliveredTextIds).has(id))
               continue;
-            __privateGet(this, _deliveredTextIds).add(id);
-            __privateGet(this, _deliveredTextOrder).push(id);
+            __privateGet(this, _deliveredTextIds).set(id, at);
           }
+          __privateMethod(this, _pruneDeliveredTextIds, pruneDeliveredTextIds_fn).call(this, now);
           __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `loaded ${__privateGet(this, _deliveredTextIds).size} delivered text id(s)`);
         } catch {
         }
@@ -18645,6 +18791,12 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
             firstError = error;
           }
         }
+        const probe = s?.lanProbe;
+        if (probe && !isBulkData && !(s?.remote?.host === probe.host && s.remote.port === probe.port)) {
+          if (!__privateMethod(this, _expireLanProbe, expireLanProbe_fn).call(this, friendId, s)) {
+            void __privateMethod(this, _sendPacket, sendPacket_fn).call(this, packet, { host: probe.host, port: probe.port }).catch(() => void 0);
+          }
+        }
         if (isBulkData && udpFresh && udpOk) {
           return;
         }
@@ -18928,6 +19080,101 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
           return true;
         return !observed;
       };
+      _noteDecryptedUdp = new WeakSet();
+      noteDecryptedUdp_fn = function(friendId, state, remote) {
+        __privateMethod(this, _adoptRemote, adoptRemote_fn).call(this, state, remote.address, remote.port, true);
+        const now = Date.now();
+        const isPrivate = isPrivateAddress(remote.address);
+        if (!state.lanRemoteHost && isPrivate && !isCgnatAddress(remote.address) && !__privateMethod(this, _isUnroutableSelfSource, isUnroutableSelfSource_fn).call(this, remote.address, remote.port, true)) {
+          __privateMethod(this, _lockLan, lockLan_fn).call(this, state, remote.address);
+          __privateMethod(this, _rememberEndpointCandidate, rememberEndpointCandidate_fn).call(this, state, remote.address, remote.port);
+          __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `lan_lock_confirmed friend=${friendId} host=${remote.address}:${remote.port} (decrypted UDP source)`);
+        }
+        if (state.lanRemoteHost === remote.address)
+          state.lanLastRecvMs = now;
+        if (state.lanProbe && state.lanProbe.host === remote.address)
+          state.lanProbe = void 0;
+        if (!isPrivate && !isCgnatAddress(remote.address)) {
+          state.lastPublicRemote = { host: remote.address, port: remote.port };
+          __privateMethod(this, _notePeerPublicHost, notePeerPublicHost_fn).call(this, state, remote.address);
+        }
+        if (!state.lastUdpRecvMs) {
+          __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `udp_confirmed friend=${friendId} via=${remote.address}:${remote.port} (direct UDP path live)`);
+        }
+        state.lastUdpRecvMs = now;
+        state.lastUdpRecvFrom = { host: remote.address, port: remote.port };
+      };
+      _isSameSubnetPrivate = new WeakSet();
+      isSameSubnetPrivate_fn = function(host) {
+        return isPrivateAddress(host) && !isCgnatAddress(host) && getPhysicalLanSubnets().some((s) => isInIpv4Subnet(host, s));
+      };
+      _notePeerPublicHost = new WeakSet();
+      notePeerPublicHost_fn = function(session, host) {
+        if (!host || isPrivateAddress(host) || isCgnatAddress(host))
+          return;
+        const list = session.peerPublicHosts ?? [];
+        if (list.includes(host))
+          return;
+        session.peerPublicHosts = [host, ...list].slice(0, 4);
+      };
+      _sharesOurPublicNat = new WeakSet();
+      sharesOurPublicNat_fn = function(session) {
+        const srflxHost = __privateGet(this, _srflxCache)?.addr.host;
+        if (!srflxHost || getPhysicalLanAddresses().includes(srflxHost))
+          return false;
+        return !!session.peerPublicHosts?.includes(srflxHost);
+      };
+      _lockLan = new WeakSet();
+      lockLan_fn = function(session, host) {
+        if (session.lanRemoteHost !== host)
+          session.lanLockedAtMs = Date.now();
+        session.lanRemoteHost = host;
+        if (session.lanProbe?.host === host)
+          session.lanProbe = void 0;
+      };
+      _startLanProbe = new WeakSet();
+      startLanProbe_fn = function(friendId, session, host, port) {
+        const key2 = `${host}:${port}`;
+        const until = __privateGet(this, _lanProbeFailedUntil).get(key2);
+        if (until !== void 0) {
+          if (Date.now() < until)
+            return false;
+          __privateGet(this, _lanProbeFailedUntil).delete(key2);
+        }
+        if (session.lanProbe?.host === host && session.lanProbe.port === port)
+          return true;
+        session.lanProbe = { host, port, sinceMs: Date.now() };
+        __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `lan_probe friend=${friendId} host=${key2} (same subnet, not proven: probing, not locking)`);
+        return true;
+      };
+      _expireLanProbe = new WeakSet();
+      expireLanProbe_fn = function(friendId, session) {
+        const probe = session.lanProbe;
+        if (!probe || Date.now() - probe.sinceMs < LAN_PROBE_TIMEOUT_MS)
+          return false;
+        __privateMethod(this, _markLanProbeFailed, markLanProbeFailed_fn).call(this, probe.host, probe.port);
+        session.lanProbe = void 0;
+        __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `lan_probe_failed friend=${friendId} host=${probe.host}:${probe.port} (no reply in ${LAN_PROBE_TIMEOUT_MS}ms; skipped for ${Math.round(LAN_PROBE_FAIL_MS / 6e4)} min)`);
+        return true;
+      };
+      _markLanProbeFailed = new WeakSet();
+      markLanProbeFailed_fn = function(host, port) {
+        if (__privateGet(this, _lanProbeFailedUntil).size >= 1024)
+          __privateGet(this, _lanProbeFailedUntil).clear();
+        __privateGet(this, _lanProbeFailedUntil).set(`${host}:${port}`, Date.now() + LAN_PROBE_FAIL_MS);
+      };
+      _lanProbeFailed = new WeakSet();
+      lanProbeFailed_fn = function(host, port) {
+        const until = __privateGet(this, _lanProbeFailedUntil).get(`${host}:${port}`);
+        return until !== void 0 && Date.now() < until;
+      };
+      _publicFallback = new WeakSet();
+      publicFallback_fn = function(session) {
+        if (session.lastPublicRemote)
+          return { ...session.lastPublicRemote };
+        const c = (session.endpointCandidates ?? []).find((x) => !x.host.startsWith("tcp:") && !isPrivateAddress(x.host) && !isCgnatAddress(x.host));
+        return c ? { host: c.host, port: c.port } : void 0;
+      };
       _adoptRemote = new WeakSet();
       adoptRemote_fn = function(session, host, port, observed = false) {
         if (__privateMethod(this, _isUnroutableSelfSource, isUnroutableSelfSource_fn).call(this, host, port, observed)) {
@@ -18953,8 +19200,8 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
         const next = (session.endpointCandidates ?? []).filter((candidate) => !(candidate.host === host && candidate.port === port));
         next.unshift({ host, port, updatedMs: now });
         session.endpointCandidates = next.sort((a, b) => b.updatedMs - a.updatedMs).slice(0, 12);
-        if (isPrivateAddress(host) && !isCgnatAddress(host) && getPhysicalLanSubnets().some((s) => isInIpv4Subnet(host, s))) {
-          session.lanRemoteHost = host;
+        if (__privateMethod(this, _isSameSubnetPrivate, isSameSubnetPrivate_fn).call(this, host) && session.lanRemoteHost !== host && __privateMethod(this, _sharesOurPublicNat, sharesOurPublicNat_fn).call(this, session)) {
+          __privateMethod(this, _lockLan, lockLan_fn).call(this, session, host);
         }
       };
       _gatherOwnSrflx = new WeakSet();
@@ -19122,6 +19369,7 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
         const session = __privateGet(this, _friendSessions).get(friendId);
         if (!session)
           return;
+        __privateMethod(this, _notePeerPublicHost, notePeerPublicHost_fn).call(this, session, host);
         if (payload.length >= 12) {
           const relayHost = `${payload[6]}.${payload[7]}.${payload[8]}.${payload[9]}`;
           const relayPort = (payload[10] << 8 | payload[11]) >>> 0;
@@ -19147,9 +19395,26 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
           const lanPort = (payload[16] << 8 | payload[17]) >>> 0;
           const srflxHost = __privateGet(this, _srflxCache)?.addr.host;
           const weAreBehindNat = !!srflxHost && !getPhysicalLanAddresses().includes(srflxHost);
-          const samePublicNat = weAreBehindNat && srflxHost === host;
+          const samePublicNat = weAreBehindNat && srflxHost === host || __privateMethod(this, _sharesOurPublicNat, sharesOurPublicNat_fn).call(this, session);
           const sameLan = lanPort !== 0 && isPrivateAddress(lanHost) && !isCgnatAddress(lanHost) && (getPhysicalLanSubnets().some((s) => isInIpv4Subnet(lanHost, s)) || samePublicNat) && !(getPhysicalLanAddresses().includes(lanHost) && __privateGet(this, _udp).localPort() === lanPort);
-          if (sameLan) {
+          const lanTrusted = sameLan && (samePublicNat || session.lanRemoteHost === lanHost);
+          if (sameLan && !lanTrusted) {
+            __privateMethod(this, _rememberEndpointCandidate, rememberEndpointCandidate_fn).call(this, session, lanHost, lanPort);
+            if (__privateMethod(this, _startLanProbe, startLanProbe_fn).call(this, friendId, session, lanHost, lanPort)) {
+              __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `udp-endpoint LAN candidate from ${friendId}: ${lanHost}:${lanPort} (same subnet, public address differs) \u2014 probing`);
+              const lanPunch = Uint8Array.of(242);
+              let ln = 0;
+              const lanTimer = setInterval(() => {
+                __privateGet(this, _udp).sendDirectSync(Buffer2.from(lanPunch), lanHost, lanPort);
+                if (++ln >= 6)
+                  clearInterval(lanTimer);
+              }, 120);
+              if (session.established) {
+                void __privateMethod(this, _sendMessengerPacket, sendMessengerPacket_fn).call(this, friendId, PACKET_ID_ALIVE, new Uint8Array()).catch(() => void 0);
+              }
+            }
+          }
+          if (lanTrusted) {
             __privateMethod(this, _rememberEndpointCandidate, rememberEndpointCandidate_fn).call(this, session, lanHost, lanPort);
             __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `udp-endpoint LAN candidate from ${friendId}: ${lanHost}:${lanPort} (same subnet) \u2014 punching`);
             const lanPunch = Uint8Array.of(242);
@@ -19164,7 +19429,7 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
             if (!onSameLanAlready) {
               session.remote = { host: lanHost, port: lanPort };
             }
-            session.lanRemoteHost = lanHost;
+            __privateMethod(this, _lockLan, lockLan_fn).call(this, session, lanHost);
             if (session.established) {
               void __privateMethod(this, _sendMessengerPacket, sendMessengerPacket_fn).call(this, friendId, PACKET_ID_ALIVE, new Uint8Array()).catch(() => void 0);
             } else {
@@ -19184,7 +19449,7 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
             clearInterval(punchTimer);
         }, 120);
         const haveRealUdp = session.remote && !session.remote.host?.startsWith("tcp:") && session.remote.port !== 0;
-        const haveLanCandidate = (session.endpointCandidates ?? []).some((c) => isPrivateAddress(c.host) && !isCgnatAddress(c.host) && getPhysicalLanSubnets().some((s) => isInIpv4Subnet(c.host, s)));
+        const haveLanCandidate = !!session.lanRemoteHost;
         if (!haveRealUdp && !haveLanCandidate) {
           __privateMethod(this, _adoptRemote, adoptRemote_fn).call(this, session, host, port);
         }
@@ -19763,25 +20028,52 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
           for (const [friendId, session] of __privateGet(this, _friendSessions).entries()) {
             if (!session.established)
               continue;
-            if (session.lanRemoteHost && session.remote?.host === session.lanRemoteHost && session.lastUdpRecvMs !== void 0 && Date.now() - session.lastUdpRecvMs > LAN_LOCK_STALE_MS) {
-              __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `lan_lock_released friend=${friendId} host=${session.lanRemoteHost} (no direct UDP recv for >${LAN_LOCK_STALE_MS}ms)`);
-              session.lanRemoteHost = void 0;
-            }
-            const r = session.remote;
-            const remoteIsSameLan = !!r && isPrivateAddress(r.host) && !isCgnatAddress(r.host) && getPhysicalLanSubnets().some((s) => isInIpv4Subnet(r.host, s));
-            if (remoteIsSameLan) {
-              session.lanRemoteHost = r.host;
-            }
-            if (!remoteIsSameLan) {
-              const lanCand = (session.endpointCandidates ?? []).find((c) => isPrivateAddress(c.host) && !isCgnatAddress(c.host) && getPhysicalLanSubnets().some((s) => isInIpv4Subnet(c.host, s)));
-              if (lanCand) {
-                session.remote = { host: lanCand.host, port: lanCand.port };
-                session.lanRemoteHost = lanCand.host;
-                void __privateMethod(this, _sendMessengerPacket, sendMessengerPacket_fn).call(this, friendId, PACKET_ID_ALIVE, new Uint8Array()).catch(() => void 0);
-              }
-              void __privateMethod(this, _sendUdpEndpointOffer, sendUdpEndpointOffer_fn).call(this, friendId).catch(() => void 0);
+            __privateMethod(this, _lanUpgradeStep, lanUpgradeStep_fn).call(this, friendId, session);
+          }
+        }
+      };
+      _lanUpgradeStep = new WeakSet();
+      lanUpgradeStep_fn = function(friendId, session) {
+        const now = Date.now();
+        __privateMethod(this, _expireLanProbe, expireLanProbe_fn).call(this, friendId, session);
+        if (session.lanRemoteHost && session.remote?.host === session.lanRemoteHost) {
+          const heardAt = session.lanLastRecvMs ?? session.lanLockedAtMs;
+          if (heardAt !== void 0 && now - heardAt > LAN_LOCK_STALE_MS) {
+            const dead = session.remote;
+            __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `lan_lock_released friend=${friendId} host=${session.lanRemoteHost} (no direct UDP from it for >${LAN_LOCK_STALE_MS}ms)`);
+            session.lanRemoteHost = void 0;
+            session.lanLockedAtMs = void 0;
+            session.lanLastRecvMs = void 0;
+            __privateMethod(this, _markLanProbeFailed, markLanProbeFailed_fn).call(this, dead.host, dead.port);
+            session.remote = __privateMethod(this, _publicFallback, publicFallback_fn).call(this, session);
+          }
+        }
+        const r = session.remote;
+        const remoteIsSameLan = !!r && __privateMethod(this, _isSameSubnetPrivate, isSameSubnetPrivate_fn).call(this, r.host);
+        if (remoteIsSameLan && session.lanRemoteHost !== r.host) {
+          const provenByUdp = session.lastUdpRecvFrom?.host === r.host && session.lastUdpRecvMs !== void 0 && now - session.lastUdpRecvMs < LAN_LOCK_STALE_MS;
+          if (__privateMethod(this, _sharesOurPublicNat, sharesOurPublicNat_fn).call(this, session) || provenByUdp) {
+            __privateMethod(this, _lockLan, lockLan_fn).call(this, session, r.host);
+          } else if (__privateMethod(this, _lanProbeFailed, lanProbeFailed_fn).call(this, r.host, r.port)) {
+            session.remote = __privateMethod(this, _publicFallback, publicFallback_fn).call(this, session);
+            __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `leaving unproven LAN remote ${r.host}:${r.port} for ${friendId} (probe failed)`);
+          } else {
+            __privateMethod(this, _startLanProbe, startLanProbe_fn).call(this, friendId, session, r.host, r.port);
+          }
+        }
+        const onLan = !!session.remote && session.lanRemoteHost === session.remote.host;
+        if (!onLan) {
+          const lanCand = (session.endpointCandidates ?? []).find((c) => __privateMethod(this, _isSameSubnetPrivate, isSameSubnetPrivate_fn).call(this, c.host) && !__privateMethod(this, _lanProbeFailed, lanProbeFailed_fn).call(this, c.host, c.port));
+          if (lanCand) {
+            if (__privateMethod(this, _sharesOurPublicNat, sharesOurPublicNat_fn).call(this, session)) {
+              session.remote = { host: lanCand.host, port: lanCand.port };
+              __privateMethod(this, _lockLan, lockLan_fn).call(this, session, lanCand.host);
+              void __privateMethod(this, _sendMessengerPacket, sendMessengerPacket_fn).call(this, friendId, PACKET_ID_ALIVE, new Uint8Array()).catch(() => void 0);
+            } else if (__privateMethod(this, _startLanProbe, startLanProbe_fn).call(this, friendId, session, lanCand.host, lanCand.port)) {
+              void __privateMethod(this, _sendMessengerPacket, sendMessengerPacket_fn).call(this, friendId, PACKET_ID_ALIVE, new Uint8Array()).catch(() => void 0);
             }
           }
+          void __privateMethod(this, _sendUdpEndpointOffer, sendUdpEndpointOffer_fn).call(this, friendId).catch(() => void 0);
         }
       };
       _sendOnionDhtPk = new WeakSet();
@@ -27057,6 +27349,60 @@ ${ts}`);
     };
   }
 
+  // src/express-ledger.js
+  init_buffer_global();
+  init_process_global();
+  init_worker_timers();
+  init_packet();
+  var TEXT_ACK_PREFIX2 = "DNPACK1:";
+  var b64url = (s) => {
+    const bytes = new TextEncoder().encode(s);
+    let bin = "";
+    for (const b of bytes)
+      bin += String.fromCharCode(b);
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  };
+  var encodeTextEnvelope = (id, text) => TEXT_ACK_PREFIX2 + b64url(JSON.stringify({ t: "msg", id, text }));
+  var LAYERS = 2 * (24 + 16);
+  function expectedPostSizes(text, deliveryId) {
+    const sizes = [encodeFriendMessagePacket(text).length + LAYERS];
+    if (deliveryId)
+      sizes.unshift(encodeFriendMessagePacket(encodeTextEnvelope(deliveryId, text)).length + LAYERS);
+    return sizes;
+  }
+  var KEEP_MS = 10 * 6e4;
+  var MAX = 500;
+  var stored = [];
+  function noteExpressStored(url2, bodyBytes, now = Date.now()) {
+    let to, from2;
+    try {
+      const parts2 = new URL(url2).pathname.split("/").filter(Boolean).map(decodeURIComponent);
+      [to, from2] = parts2.slice(-2);
+    } catch {
+      return;
+    }
+    if (!to || !from2)
+      return;
+    stored.push({ to, from: from2, at: now, bytes: bodyBytes });
+    while (stored.length > MAX || stored.length && now - stored[0].at > KEEP_MS)
+      stored.shift();
+  }
+  function expressStoredSince(to, from2, sinceMs, sizes) {
+    return stored.find((s) => s.to === to && s.from === from2 && s.at >= sinceMs && sizes.includes(s.bytes)) || null;
+  }
+  function noteExpressResponse(url2, init, response) {
+    try {
+      if (!response || response.status !== 201)
+        return;
+      if (String(init?.method || "GET").toUpperCase() !== "POST")
+        return;
+      const body = init?.body;
+      const bytes = body == null ? 0 : body.byteLength ?? body.length ?? 0;
+      noteExpressStored(url2, bytes);
+    } catch {
+    }
+  }
+
   // src/request-picture.js
   init_buffer_global();
   init_process_global();
@@ -27309,6 +27655,7 @@ ${ts}`);
           await markNotFriend(uid, m.id, refused);
           continue;
         }
+        const t0 = Date.now();
         try {
           const r = await peer.sendText(uid, m.text, { deliveryId: await deliveryIdOf(m) });
           confirm(uid);
@@ -27324,12 +27671,22 @@ ${ts}`);
             await markNotFriend(uid, m.id, err);
             continue;
           }
+          if (await markIfStored(uid, m, t0, err))
+            continue;
           await updateMessage2(m.id, { status: "queued" });
           return false;
         }
       }
       return true;
     };
+    async function markIfStored(uid, m, sinceMs, err) {
+      const proof = expressStoredSince(uid, self2.userid, sinceMs, expectedPostSizes(m.text, m.deliveryId));
+      if (!proof)
+        return false;
+      await updateMessage2(m.id, { status: "sent", via: "offline", confirmed: false, error: null, failReason: null, errorCode: null });
+      onEvent?.({ type: "message-stored-despite-error", userid: uid, id: m.id, storedAt: proof.at, error: String(err?.message || err) });
+      return true;
+    }
     const refusals = await kvGetSafe(NOT_FRIEND_KEY, null) || {};
     const saveRefusals = () => kvPut2(NOT_FRIEND_KEY, refusals).catch(() => {
     });
@@ -27885,6 +28242,7 @@ ${ts}`);
               onEvent?.({ type: "message-queued", userid: req.userid });
               return;
             }
+            const t0 = Date.now();
             try {
               const r = await peer.sendText(req.userid, req.text, { deliveryId: msg.deliveryId });
               confirm(req.userid);
@@ -27898,6 +28256,8 @@ ${ts}`);
                 await markNotFriend(req.userid, msg.id, err);
                 return;
               }
+              if (await markIfStored(req.userid, msg, t0, err))
+                return;
               await updateMessage2(msg.id, { status: "queued", error: String(err?.message || err) });
               onEvent?.({ type: "message-queued", userid: req.userid, error: String(err?.message || err) });
             }
@@ -27912,10 +28272,17 @@ ${ts}`);
           await updateMessage2(req.id, { status: "sending", error: null });
           const prior = (await historyFor2(req.userid, 1e3)).find((m) => m.id === req.id) || { id: req.id };
           const deliveryId = await deliveryIdOf(prior);
+          const t0 = Date.now();
           void peer.sendText(req.userid, req.text, { deliveryId }).then(() => {
             confirm(req.userid);
             return updateMessage2(req.id, { status: "sent", failReason: null, errorCode: null, error: null });
-          }).catch((err) => isNotFriend(err) ? markNotFriend(req.userid, req.id, err) : updateMessage2(req.id, { status: "queued", error: String(err?.message || err) }));
+          }).catch(async (err) => {
+            if (isNotFriend(err))
+              return markNotFriend(req.userid, req.id, err);
+            if (await markIfStored(req.userid, { id: req.id, text: req.text, deliveryId }, t0, err))
+              return;
+            return updateMessage2(req.id, { status: "queued", error: String(err?.message || err) });
+          });
           return ok({ id: req.id, status: "sending" });
         }
         case "chat-history":
@@ -32523,8 +32890,8 @@ ${body.length}`);
           if (fromOwner?.peers)
             return json({ friends: fromOwner.peers });
           const ens = await ensNames();
-          const stored = (await listFriends2()).filter((f) => f.status !== "removed");
-          return json({ friends: stored.map((f) => peerFrom({ ...f, status: "offline" }, ens)) });
+          const stored2 = (await listFriends2()).filter((f) => f.status !== "removed");
+          return json({ friends: stored2.map((f) => peerFrom({ ...f, status: "offline" }, ens)) });
         }
         case "GET /api/chat-history": {
           const peer = url2.searchParams.get("peer") || void 0;
@@ -32917,13 +33284,24 @@ ${body.length}`);
       if (isDoorbellStreamUrl(url2) && !url2.startsWith("/")) {
         return nativeFetch(input, doorbellStreamInit(init));
       }
+      const isExpressPost = relayHosts2.size && String(init?.method || "").toUpperCase() === "POST" && (() => {
+        try {
+          return relayHosts2.has(new URL(url2, location.origin).hostname);
+        } catch {
+          return false;
+        }
+      })();
+      const noted = (p, at) => isExpressPost ? p.then((r) => {
+        noteExpressResponse(at, init, r);
+        return r;
+      }) : p;
       if (relayHosts2.size) {
         const rewritten = rewriteRelayUrl(url2, relayHosts2);
         if (rewritten !== url2)
-          return nativeFetch(rewritten, init);
+          return noted(nativeFetch(rewritten, init), url2);
       }
       if (!url2.startsWith("/api/") && !url2.includes(`${location.origin}/api/`)) {
-        return nativeFetch(input, init);
+        return noted(nativeFetch(input, init), url2);
       }
       const route = await readyPromise;
       const path = url2.startsWith("/") ? url2 : new URL(url2).pathname + new URL(url2).search;
@@ -33014,11 +33392,11 @@ ${body.length}`);
   fetchExpressNodes().then((nodes) => nodes.forEach((n) => relayHosts.add(n.host))).catch(() => {
   });
   async function loadIdentity(onStorageFail) {
-    const stored = await kvGetSafe(IDENTITY_KEY, null, onStorageFail);
-    if (!stored)
+    const stored2 = await kvGetSafe(IDENTITY_KEY, null, onStorageFail);
+    if (!stored2)
       return null;
     try {
-      return importIdentity(stored);
+      return importIdentity(stored2);
     } catch (err) {
       console.warn("stored identity unreadable; a new one will be minted:", err.message);
       return null;
@@ -33165,9 +33543,9 @@ ${body.length}`);
           return bytesToHex2(signBridgeProof(host.keyPair, origin, nonce));
         }
       };
-      const profileLoaded = (keyPair ? kvGetSafe(PROFILE_KEY2, null, noteStorageFail) : Promise.resolve(null)).then((stored) => {
-        if (stored)
-          Object.assign(profile, stored);
+      const profileLoaded = (keyPair ? kvGetSafe(PROFILE_KEY2, null, noteStorageFail) : Promise.resolve(null)).then((stored2) => {
+        if (stored2)
+          Object.assign(profile, stored2);
       }).catch(() => {
       });
       let started = null;
