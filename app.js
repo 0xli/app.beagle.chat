@@ -10763,6 +10763,70 @@ ${peer.address}`
       W.yes
     ));
   }
+  var OB_UPDATE_T = {
+    en: { text: "A new version of Beagle is ready", go: "Reload", going: "Reloading\u2026" },
+    zh: { text: "Beagle \u65B0\u7248\u672C\u5DF2\u5C31\u7EEA", go: "\u91CD\u65B0\u52A0\u8F7D", going: "\u6B63\u5728\u91CD\u65B0\u52A0\u8F7D\u2026" }
+  };
+  function DkUpdateReady({ lang, onReload }) {
+    const W = OB_UPDATE_T[lang === "zh" ? "zh" : "en"];
+    const [going, setGoing] = React.useState(false);
+    React.useEffect(() => {
+      obInstallCss();
+    }, []);
+    return /* @__PURE__ */ React.createElement(
+      "div",
+      {
+        "data-testid": "update-ready",
+        role: "status",
+        style: {
+          position: "fixed",
+          left: 0,
+          right: 0,
+          bottom: 0,
+          zIndex: 80,
+          display: "flex",
+          alignItems: "center",
+          gap: 12,
+          flexWrap: "wrap",
+          padding: "8px 14px",
+          background: "#1a1f2e",
+          borderTop: "1px solid #2c3550",
+          fontFamily: OB.ui,
+          fontSize: 12.5,
+          color: "#d9dce8"
+        }
+      },
+      /* @__PURE__ */ React.createElement("span", { style: { flex: 1, minWidth: 200 } }, W.text),
+      /* @__PURE__ */ React.createElement(
+        "button",
+        {
+          "data-testid": "update-reload",
+          disabled: going,
+          onClick: async () => {
+            setGoing(true);
+            try {
+              if (!await onReload())
+                setGoing(false);
+            } catch (e) {
+              setGoing(false);
+            }
+          },
+          style: {
+            padding: "5px 12px",
+            borderRadius: 7,
+            border: "none",
+            background: OB.accent,
+            color: "#fff",
+            fontFamily: OB.ui,
+            fontSize: 12,
+            cursor: going ? "default" : "pointer",
+            opacity: going ? 0.7 : 1
+          }
+        },
+        going ? W.going : W.go
+      )
+    );
+  }
   function DkLockedOut2({ lang, onTakeover, onLocate, compact }) {
     const W = OB_LOCK_T[lang === "zh" ? "zh" : "en"];
     const [busy, setBusy] = React.useState(false);
@@ -11073,9 +11137,12 @@ ${peer.address}`
     const app = window.BeagleWeb;
     const [readOnly, setReadOnly] = React.useState(!!(app == null ? void 0 : app.readOnly));
     const [offer, setOffer] = React.useState(false);
+    const [update, setUpdate] = React.useState(false);
     React.useEffect(() => {
       const tick = () => {
+        var _a;
         setReadOnly(!!(app == null ? void 0 : app.readOnly));
+        setUpdate(!!((_a = app == null ? void 0 : app.update) == null ? void 0 : _a.ready));
         const n = app == null ? void 0 : app.notifier;
         setOffer(!!(n && n.shouldOffer() && !app.readOnly && app.backend && !document.querySelector(".ob-root")));
       };
@@ -11093,6 +11160,9 @@ ${peer.address}`
           onLocate: () => app.locate()
         }
       );
+    }
+    if (update) {
+      return /* @__PURE__ */ React.createElement(DkUpdateReady, { lang: hostLang(), onReload: () => app.reloadForUpdate() });
     }
     if (offer) {
       return /* @__PURE__ */ React.createElement(

@@ -1,4 +1,4 @@
-globalThis.__BEAGLE_BUILD__={"web":"be57027","peer":"0.1.189-rc.4","ui":"0.2.57","webrtc":"0.3.3","builtAt":"2026-12-02T07:07:36.069Z"};
+globalThis.__BEAGLE_BUILD__={"id":"2420b67-mx71q7kw","web":"2420b67","peer":"0.1.189-rc.4","ui":"0.2.57","webrtc":"0.3.3","builtAt":"2026-12-03T04:19:52.928Z"};
 (() => {
   var __create = Object.create;
   var __defProp = Object.defineProperty;
@@ -21773,6 +21773,364 @@ ${ts}`);
     return { supported: true, persisted, quota };
   }
 
+  // src/build-watch.js
+  init_buffer_global();
+  init_process_global();
+  init_worker_timers();
+
+  // src/turn-pc.js
+  init_buffer_global();
+  init_process_global();
+  init_worker_timers();
+
+  // src/ice.js
+  init_buffer_global();
+  init_process_global();
+  init_worker_timers();
+
+  // src/fetch-json.js
+  init_buffer_global();
+  init_process_global();
+  init_worker_timers();
+  var CONFIG_TIMEOUT_MS = 6e3;
+  var CACHE_PREFIX = "beagle-web:cfg:";
+  var inflight = /* @__PURE__ */ new Map();
+  function remember(url2, data) {
+    try {
+      localStorage.setItem(CACHE_PREFIX + url2, JSON.stringify({ at: Date.now(), data }));
+    } catch {
+    }
+  }
+  function recall(url2) {
+    try {
+      const raw = localStorage.getItem(CACHE_PREFIX + url2);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }
+  var KEPT_GRACE_MS = 1500;
+  function fetchJsonWithTimeout(url2, ms2 = CONFIG_TIMEOUT_MS, { keep = true } = {}) {
+    const key2 = `${keep ? "k" : "n"}:${url2}`;
+    if (inflight.has(key2))
+      return inflight.get(key2);
+    const kept = keep ? recall(url2) : null;
+    const network = (async () => {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), ms2);
+      try {
+        const res = await fetch(url2, { cache: "no-store", signal: ctl.signal });
+        if (!res.ok)
+          throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (keep)
+          remember(url2, data);
+        return data;
+      } catch (err) {
+        throw new Error(`${url2}: ${err?.name === "AbortError" ? `no answer in ${ms2} ms` : String(err?.message || err)}`);
+      } finally {
+        clearTimeout(timer);
+      }
+    })();
+    const p = new Promise((resolve2, reject) => {
+      let done = false;
+      const useKept = (why) => {
+        if (done)
+          return;
+        done = true;
+        console.warn(`beagle-web: ${url2}: ${why}; using the copy from ${new Date(kept.at).toISOString()}`);
+        resolve2(kept.data);
+      };
+      const grace = kept ? setTimeout(() => useKept(`no answer in ${KEPT_GRACE_MS} ms`), Math.min(KEPT_GRACE_MS, ms2)) : null;
+      network.then(
+        (data) => {
+          clearTimeout(grace);
+          if (!done) {
+            done = true;
+            resolve2(data);
+          }
+        },
+        (err) => {
+          clearTimeout(grace);
+          if (kept)
+            useKept(err.message.slice(url2.length + 2));
+          else if (!done) {
+            done = true;
+            reject(err);
+          }
+        }
+      );
+    }).finally(() => inflight.delete(key2));
+    inflight.set(key2, p);
+    return p;
+  }
+
+  // src/ice.js
+  var RSP_TURN_NODE_URL = "https://rsp.beagle.chat";
+  function isTurnServer(server) {
+    const urls = [].concat(server?.urls ?? server?.url ?? []);
+    return urls.some((u) => /^turns?:/i.test(String(u)));
+  }
+  function splitIceServers(list) {
+    const stun = [], turn = [];
+    for (const s of list ?? [])
+      (isTurnServer(s) ? turn : stun).push(s);
+    return { stun, turn };
+  }
+  var _iceCache = null;
+  async function loadIceServers() {
+    if (_iceCache)
+      return _iceCache;
+    try {
+      const cfg = await fetchJsonWithTimeout("https://beagle.chat/assets/bgservers.json");
+      _iceCache = (cfg.iceServers ?? []).map((s) => ({
+        urls: s.urls || s.url,
+        ...s.username ? { username: s.username } : {},
+        ...s.credential ? { credential: s.credential } : {}
+      })).filter((s) => s.urls);
+    } catch {
+      _iceCache = [{ urls: "stun:stun.l.google.com:19302" }];
+    }
+    return _iceCache;
+  }
+  var sameServer = (a, b) => JSON.stringify([a?.urls ?? a?.url, a?.username ?? "", a?.credential ?? ""]) === JSON.stringify([b?.urls ?? b?.url, b?.username ?? "", b?.credential ?? ""]);
+  async function callTurnServers(turnSource = globalThis.__beagleTurnServers) {
+    const { turn: fallback } = splitIceServers(await loadIceServers());
+    if (!turnSource)
+      return { source: "fallback", iceServers: fallback };
+    let list;
+    try {
+      list = await turnSource.iceServers();
+    } catch {
+      list = [];
+    }
+    const minted = list.filter((s) => !fallback.some((f) => sameServer(f, s)));
+    return minted.length ? { source: "rsp", iceServers: minted } : { source: "fallback", iceServers: fallback };
+  }
+  async function callIceServers(turnSource = globalThis.__beagleTurnServers) {
+    const { stun, turn } = splitIceServers(await loadIceServers());
+    let minted = turn;
+    if (turnSource) {
+      try {
+        minted = await turnSource.iceServers();
+      } catch {
+        minted = turn;
+      }
+    }
+    return [...stun, ...minted];
+  }
+
+  // src/turn-pc.js
+  function withCurrentTurn(config, source) {
+    if (!source || !config || !Array.isArray(config.iceServers))
+      return config;
+    const { stun, turn } = splitIceServers(config.iceServers);
+    if (!turn.length)
+      return config;
+    let now = [];
+    try {
+      now = source.currentIceServers() || [];
+    } catch {
+      now = [];
+    }
+    try {
+      Promise.resolve(source.iceServers()).catch(() => {
+      });
+    } catch {
+    }
+    return { ...config, iceServers: [...stun, ...now.length ? now : turn] };
+  }
+  var live = /* @__PURE__ */ new Set();
+  function hasLivePeerConnection() {
+    for (const pc of live) {
+      if (pc.signalingState === "closed" || pc.connectionState === "closed" || pc.connectionState === "failed") {
+        live.delete(pc);
+        continue;
+      }
+      if (pc.connectionState === "connecting" || pc.connectionState === "connected")
+        return true;
+    }
+    return false;
+  }
+  function installTurnRefresh(win = globalThis, sourceOf = () => win.__beagleTurnServers) {
+    const Native = win.RTCPeerConnection;
+    if (typeof Native !== "function" || Native.beagleTurnRefresh)
+      return false;
+    class RTCPeerConnection extends Native {
+      constructor(config, ...rest) {
+        super(withCurrentTurn(config, sourceOf()), ...rest);
+        live.add(this);
+      }
+      setConfiguration(config) {
+        return super.setConfiguration(withCurrentTurn(config, sourceOf()));
+      }
+      close() {
+        live.delete(this);
+        return super.close();
+      }
+    }
+    Object.defineProperty(RTCPeerConnection, "beagleTurnRefresh", { value: true });
+    win.RTCPeerConnection = RTCPeerConnection;
+    return true;
+  }
+
+  // src/build-watch.js
+  var BUILD_CHECK_MS = 5 * 6e4;
+  async function servedBuild(fetchImpl = globalThis.fetch) {
+    try {
+      const r = await fetchImpl(`/version.json?t=${Date.now()}`, { cache: "no-store" });
+      if (r.status === 404)
+        return { missing: true };
+      if (!r.ok)
+        return null;
+      const j = await r.json();
+      return typeof j?.id === "string" && j.id ? { id: j.id } : { missing: true };
+    } catch {
+      return null;
+    }
+  }
+  function callInProgress(doc = globalThis.document) {
+    if (hasLivePeerConnection())
+      return true;
+    try {
+      return !!doc?.querySelector?.('[data-testid="call-overlay"], [data-testid="incoming-call"]');
+    } catch {
+      return false;
+    }
+  }
+  var openChat = null;
+  function noteUiRequest(path, init) {
+    if (!path || !path.startsWith("/api/chat-mark-read"))
+      return;
+    try {
+      const body = typeof init?.body === "string" ? JSON.parse(init.body) : null;
+      if (body?.userid)
+        openChat = { id: body.userid, at: Date.now() };
+    } catch {
+    }
+  }
+  var currentChat = () => openChat;
+  var DRAFT_KEY = "beagle.reload-draft";
+  var DRAFT_TTL_MS = 30 * 6e4;
+  var composer = (doc) => doc?.querySelector?.('textarea[data-testid="composer"]') || null;
+  async function saveDraft(addressOf, { doc = globalThis.document, storage = globalThis.sessionStorage } = {}) {
+    const text = composer(doc)?.value || "";
+    if (!text.trim()) {
+      try {
+        storage.removeItem(DRAFT_KEY);
+      } catch {
+      }
+      return null;
+    }
+    const chat = openChat?.id || null;
+    let address = null;
+    if (chat && addressOf) {
+      try {
+        address = await addressOf(chat) || null;
+      } catch {
+        address = null;
+      }
+    }
+    const draft = { text, chat, address, at: Date.now() };
+    storage.setItem(DRAFT_KEY, JSON.stringify(draft));
+    return draft;
+  }
+  function typeInto(ta, text) {
+    const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(ta), "value")?.set;
+    if (set)
+      set.call(ta, text);
+    else
+      ta.value = text;
+    ta.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  function restoreDraft({ doc = globalThis.document, storage = globalThis.sessionStorage, onEvent, matchMs = 3e4, giveUpMs = 12e4 } = {}) {
+    let draft = null;
+    try {
+      draft = JSON.parse(storage.getItem(DRAFT_KEY) || "null");
+    } catch {
+      draft = null;
+    }
+    if (!draft?.text)
+      return false;
+    if (Date.now() - (draft.at || 0) > DRAFT_TTL_MS) {
+      storage.removeItem(DRAFT_KEY);
+      return false;
+    }
+    const t0 = Date.now();
+    const done = (type2, extra) => {
+      clearInterval(timer);
+      try {
+        storage.removeItem(DRAFT_KEY);
+      } catch {
+      }
+      onEvent?.({ type: type2, chat: draft.chat, ...extra });
+    };
+    const timer = setInterval(() => {
+      const waited = Date.now() - t0;
+      if (waited > giveUpMs)
+        return done("draft-not-restored");
+      const ta = composer(doc);
+      if (!ta)
+        return;
+      const sameChat = !draft.chat || openChat?.id === draft.chat;
+      if (!sameChat && waited < matchMs)
+        return;
+      if (ta.value)
+        return done("draft-not-restored", { reason: "composer not empty" });
+      typeInto(ta, draft.text);
+      done("draft-restored", { sameChat });
+    }, 400);
+    return true;
+  }
+  var TRIES_KEY = "beagle.reload-tries";
+  function reloadUrl(href, id, hash) {
+    const u = new URL(href);
+    u.searchParams.set("build", id || String(Date.now()));
+    if (hash != null)
+      u.hash = hash;
+    return u.toString();
+  }
+  function triesFor(id, storage = globalThis.sessionStorage) {
+    try {
+      const t = JSON.parse(storage.getItem(TRIES_KEY) || "null");
+      return t && t.id === id ? t.n : 0;
+    } catch {
+      return 0;
+    }
+  }
+  function noteTry(id, from2, storage = globalThis.sessionStorage) {
+    try {
+      storage.setItem(TRIES_KEY, JSON.stringify({ id, n: triesFor(id, storage) + 1, from: from2, at: Date.now() }));
+    } catch {
+    }
+  }
+  function afterReload({ loc = globalThis.location, hist = globalThis.history, storage = globalThis.sessionStorage, mine: mine2 } = {}) {
+    try {
+      const u = new URL(loc.href);
+      if (u.searchParams.has("build")) {
+        u.searchParams.delete("build");
+        hist.replaceState(hist.state, "", u.pathname + u.search + u.hash);
+      }
+    } catch {
+    }
+    let t = null;
+    try {
+      t = JSON.parse(storage.getItem(TRIES_KEY) || "null");
+    } catch {
+      t = null;
+    }
+    if (!t)
+      return null;
+    const landed = !!mine2 && t.id === mine2;
+    if (landed) {
+      try {
+        storage.removeItem(TRIES_KEY);
+      } catch {
+      }
+    }
+    return { from: t.from || null, to: t.id, landed };
+  }
+
   // src/tab-lock.js
   init_buffer_global();
   init_process_global();
@@ -22115,85 +22473,6 @@ ${ts}`);
   init_buffer_global();
   init_process_global();
   init_worker_timers();
-
-  // src/fetch-json.js
-  init_buffer_global();
-  init_process_global();
-  init_worker_timers();
-  var CONFIG_TIMEOUT_MS = 6e3;
-  var CACHE_PREFIX = "beagle-web:cfg:";
-  var inflight = /* @__PURE__ */ new Map();
-  function remember(url2, data) {
-    try {
-      localStorage.setItem(CACHE_PREFIX + url2, JSON.stringify({ at: Date.now(), data }));
-    } catch {
-    }
-  }
-  function recall(url2) {
-    try {
-      const raw = localStorage.getItem(CACHE_PREFIX + url2);
-      return raw ? JSON.parse(raw) : null;
-    } catch {
-      return null;
-    }
-  }
-  var KEPT_GRACE_MS = 1500;
-  function fetchJsonWithTimeout(url2, ms2 = CONFIG_TIMEOUT_MS, { keep = true } = {}) {
-    const key2 = `${keep ? "k" : "n"}:${url2}`;
-    if (inflight.has(key2))
-      return inflight.get(key2);
-    const kept = keep ? recall(url2) : null;
-    const network = (async () => {
-      const ctl = new AbortController();
-      const timer = setTimeout(() => ctl.abort(), ms2);
-      try {
-        const res = await fetch(url2, { cache: "no-store", signal: ctl.signal });
-        if (!res.ok)
-          throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        if (keep)
-          remember(url2, data);
-        return data;
-      } catch (err) {
-        throw new Error(`${url2}: ${err?.name === "AbortError" ? `no answer in ${ms2} ms` : String(err?.message || err)}`);
-      } finally {
-        clearTimeout(timer);
-      }
-    })();
-    const p = new Promise((resolve2, reject) => {
-      let done = false;
-      const useKept = (why) => {
-        if (done)
-          return;
-        done = true;
-        console.warn(`beagle-web: ${url2}: ${why}; using the copy from ${new Date(kept.at).toISOString()}`);
-        resolve2(kept.data);
-      };
-      const grace = kept ? setTimeout(() => useKept(`no answer in ${KEPT_GRACE_MS} ms`), Math.min(KEPT_GRACE_MS, ms2)) : null;
-      network.then(
-        (data) => {
-          clearTimeout(grace);
-          if (!done) {
-            done = true;
-            resolve2(data);
-          }
-        },
-        (err) => {
-          clearTimeout(grace);
-          if (kept)
-            useKept(err.message.slice(url2.length + 2));
-          else if (!done) {
-            done = true;
-            reject(err);
-          }
-        }
-      );
-    }).finally(() => inflight.delete(key2));
-    inflight.set(key2, p);
-    return p;
-  }
-
-  // src/express-client.js
   function normalizeExpressNodes(entries) {
     return (entries || []).map((e) => ({
       host: e.ipv4 ?? e.host,
@@ -27098,66 +27377,6 @@ ${ts}`);
   // src/rsp-browser.js
   init_doorbell();
   init_base58();
-
-  // src/ice.js
-  init_buffer_global();
-  init_process_global();
-  init_worker_timers();
-  var RSP_TURN_NODE_URL = "https://rsp.beagle.chat";
-  function isTurnServer(server) {
-    const urls = [].concat(server?.urls ?? server?.url ?? []);
-    return urls.some((u) => /^turns?:/i.test(String(u)));
-  }
-  function splitIceServers(list) {
-    const stun = [], turn = [];
-    for (const s of list ?? [])
-      (isTurnServer(s) ? turn : stun).push(s);
-    return { stun, turn };
-  }
-  var _iceCache = null;
-  async function loadIceServers() {
-    if (_iceCache)
-      return _iceCache;
-    try {
-      const cfg = await fetchJsonWithTimeout("https://beagle.chat/assets/bgservers.json");
-      _iceCache = (cfg.iceServers ?? []).map((s) => ({
-        urls: s.urls || s.url,
-        ...s.username ? { username: s.username } : {},
-        ...s.credential ? { credential: s.credential } : {}
-      })).filter((s) => s.urls);
-    } catch {
-      _iceCache = [{ urls: "stun:stun.l.google.com:19302" }];
-    }
-    return _iceCache;
-  }
-  var sameServer = (a, b) => JSON.stringify([a?.urls ?? a?.url, a?.username ?? "", a?.credential ?? ""]) === JSON.stringify([b?.urls ?? b?.url, b?.username ?? "", b?.credential ?? ""]);
-  async function callTurnServers(turnSource = globalThis.__beagleTurnServers) {
-    const { turn: fallback } = splitIceServers(await loadIceServers());
-    if (!turnSource)
-      return { source: "fallback", iceServers: fallback };
-    let list;
-    try {
-      list = await turnSource.iceServers();
-    } catch {
-      list = [];
-    }
-    const minted = list.filter((s) => !fallback.some((f) => sameServer(f, s)));
-    return minted.length ? { source: "rsp", iceServers: minted } : { source: "fallback", iceServers: fallback };
-  }
-  async function callIceServers(turnSource = globalThis.__beagleTurnServers) {
-    const { stun, turn } = splitIceServers(await loadIceServers());
-    let minted = turn;
-    if (turnSource) {
-      try {
-        minted = await turnSource.iceServers();
-      } catch {
-        minted = turn;
-      }
-    }
-    return [...stun, ...minted];
-  }
-
-  // src/rsp-browser.js
   var RSP_NODE_URL = "https://rio.beagle.chat";
   var RSP_PROFILE = JSON.stringify({ rsp: { protocol: PROTOCOL, nodeUrl: RSP_NODE_URL } });
   function isRspCapable(extra) {
@@ -27638,10 +27857,18 @@ ${ts}`);
       void scheduleFlush(msg.pubkey);
     });
     const sendChains = /* @__PURE__ */ new Map();
+    let sendJobs = 0;
+    const counted = (p) => {
+      sendJobs++;
+      return Promise.resolve(p).finally(() => {
+        sendJobs--;
+      });
+    };
+    const fileMovedAt = /* @__PURE__ */ new Map();
     const scheduleFlush = (uid) => {
       const prev = sendChains.get(uid) ?? Promise.resolve();
-      const job = prev.then(() => flushOutbox(uid).catch(() => {
-      }));
+      const job = counted(prev.then(() => flushOutbox(uid).catch(() => {
+      })));
       sendChains.set(uid, job.catch(() => {
       }));
       return job;
@@ -27775,15 +28002,19 @@ ${ts}`);
         return;
       }
       const id = sendingMsgByFileId.get(p.fileId);
-      if (id != null)
+      if (id != null) {
+        fileMovedAt.set(p.fileId, Date.now());
         void updateMessage2(id, { file: { sent: p.received, status: "sending" } });
+      }
     });
     peer.onFileCancel?.((p) => {
+      fileMovedAt.delete(p.fileId);
       onEvent?.({ type: "file-cancelled", userid: p.friendId, sending: !!p.sending });
     });
     peer.onFileComplete((p) => {
       confirm(p.friendId);
       if (p.sending) {
+        fileMovedAt.delete(p.fileId);
         const id = sendingMsgByFileId.get(p.fileId);
         if (id != null) {
           void updateMessage2(id, { file: { status: "sent", sent: p.size } });
@@ -28235,7 +28466,7 @@ ${ts}`);
             return fail("chat-send requires userid and text");
           const msg = await recordMessage(req.userid, "out", req.text, "online", null, "sending", { deliveryId: newDeliveryId() });
           const prev = sendChains.get(req.userid) ?? Promise.resolve();
-          const job = prev.then(async () => {
+          const job = counted(prev.then(async () => {
             const drained = await flushOutbox(req.userid, msg.id).catch(() => false);
             if (!drained) {
               await updateMessage2(msg.id, { status: "queued" });
@@ -28261,7 +28492,7 @@ ${ts}`);
               await updateMessage2(msg.id, { status: "queued", error: String(err?.message || err) });
               onEvent?.({ type: "message-queued", userid: req.userid, error: String(err?.message || err) });
             }
-          });
+          }));
           sendChains.set(req.userid, job.catch(() => {
           }));
           return ok({ via: "online", ts: msg.ts, id: msg.id, status: "sending" });
@@ -28273,7 +28504,7 @@ ${ts}`);
           const prior = (await historyFor2(req.userid, 1e3)).find((m) => m.id === req.id) || { id: req.id };
           const deliveryId = await deliveryIdOf(prior);
           const t0 = Date.now();
-          void peer.sendText(req.userid, req.text, { deliveryId }).then(() => {
+          void counted(peer.sendText(req.userid, req.text, { deliveryId }).then(() => {
             confirm(req.userid);
             return updateMessage2(req.id, { status: "sent", failReason: null, errorCode: null, error: null });
           }).catch(async (err) => {
@@ -28282,6 +28513,7 @@ ${ts}`);
             if (await markIfStored(req.userid, { id: req.id, text: req.text, deliveryId }, t0, err))
               return;
             return updateMessage2(req.id, { status: "queued", error: String(err?.message || err) });
+          })).catch(() => {
           });
           return ok({ id: req.id, status: "sending" });
         }
@@ -28305,6 +28537,7 @@ ${ts}`);
             void stashFile(name, req.data);
             const m = await recordMessage(req.userid, "out", "", "online", { name, size: req.data.length, status: "sending", sent: 0 });
             sendingMsgByFileId.set(fileId, m.id);
+            fileMovedAt.set(fileId, Date.now());
             return ok({ fileId, name });
           } catch (err) {
             return fail(String(err?.message || err));
@@ -28371,6 +28604,18 @@ ${ts}`);
       identity: self2,
       expressNodes: bootstrapNodes,
       call,
+      /** Sends a reload would cut off (see "what a reload would cut off"). */
+      sendsInFlight() {
+        const now = Date.now();
+        let files = 0;
+        for (const [id, at] of fileMovedAt) {
+          if (now - at < 6e4)
+            files++;
+          else
+            fileMovedAt.delete(id);
+        }
+        return sendJobs + files;
+      },
       setCallOwner(ownsTab) {
         if (!ownsTab)
           callRouter.close();
@@ -32584,13 +32829,19 @@ ${body.length}`);
   }
   async function updateCheck(build = globalThis.__BEAGLE_BUILD__) {
     const b = build || {};
-    let latest = null;
-    try {
-      const html = await (await fetch(`/?build-check=${Date.now()}`, { cache: "no-store" })).text();
-      latest = html.match(/beagle-web\.js\?v=([0-9a-f]+)/)?.[1] ?? null;
-    } catch {
+    let latest = null, current = null;
+    const served = await servedBuild();
+    if (served?.id && b.id) {
+      latest = served.id;
+      current = b.id;
+    } else {
+      current = currentBundleStamp();
+      try {
+        const html = await (await fetch(`/?build-check=${Date.now()}`, { cache: "no-store" })).text();
+        latest = html.match(/beagle-web\.js\?v=([0-9a-f]+)/)?.[1] ?? null;
+      } catch {
+      }
     }
-    const current = currentBundleStamp();
     const row = (pkg, cur, lat) => ({ pkg, current: cur || "", latest: lat, behind: !!(cur && lat && cur !== lat) });
     return {
       ok: true,
@@ -33305,69 +33556,13 @@ ${body.length}`);
       }
       const route = await readyPromise;
       const path = url2.startsWith("/") ? url2 : new URL(url2).pathname + new URL(url2).search;
+      noteUiRequest(path, init);
       try {
         return await route(path, init ?? (typeof input === "object" ? input : void 0));
       } catch (err) {
         return json({ ok: false, error: String(err?.message || err) }, 500);
       }
     };
-  }
-
-  // src/turn-pc.js
-  init_buffer_global();
-  init_process_global();
-  init_worker_timers();
-  function withCurrentTurn(config, source) {
-    if (!source || !config || !Array.isArray(config.iceServers))
-      return config;
-    const { stun, turn } = splitIceServers(config.iceServers);
-    if (!turn.length)
-      return config;
-    let now = [];
-    try {
-      now = source.currentIceServers() || [];
-    } catch {
-      now = [];
-    }
-    try {
-      Promise.resolve(source.iceServers()).catch(() => {
-      });
-    } catch {
-    }
-    return { ...config, iceServers: [...stun, ...now.length ? now : turn] };
-  }
-  var live = /* @__PURE__ */ new Set();
-  function hasLivePeerConnection() {
-    for (const pc of live) {
-      if (pc.signalingState === "closed" || pc.connectionState === "closed" || pc.connectionState === "failed") {
-        live.delete(pc);
-        continue;
-      }
-      if (pc.connectionState === "connecting" || pc.connectionState === "connected")
-        return true;
-    }
-    return false;
-  }
-  function installTurnRefresh(win = globalThis, sourceOf = () => win.__beagleTurnServers) {
-    const Native = win.RTCPeerConnection;
-    if (typeof Native !== "function" || Native.beagleTurnRefresh)
-      return false;
-    class RTCPeerConnection extends Native {
-      constructor(config, ...rest) {
-        super(withCurrentTurn(config, sourceOf()), ...rest);
-        live.add(this);
-      }
-      setConfiguration(config) {
-        return super.setConfiguration(withCurrentTurn(config, sourceOf()));
-      }
-      close() {
-        live.delete(this);
-        return super.close();
-      }
-    }
-    Object.defineProperty(RTCPeerConnection, "beagleTurnRefresh", { value: true });
-    win.RTCPeerConnection = RTCPeerConnection;
-    return true;
   }
 
   // src/web-entry.js
@@ -33484,7 +33679,11 @@ ${body.length}`);
         if (pathname === "/api/update-check") {
           const r2 = await updateCheck();
           if (r2.updates.some((u) => u.pkg === "beagle-web" && u.behind)) {
-            this.reloadWhenIdle("update-run");
+            const asked = new URL(path, location.origin).searchParams.get("force") === "1";
+            const row = r2.updates.find((u) => u.pkg === "beagle-web");
+            const byId = row?.current && row.current === globalThis.__BEAGLE_BUILD__?.id;
+            this.newBuild || (this.newBuild = row?.latest ? byId ? row.latest : `stamp-${row.latest}` : null);
+            this.reloadWhenIdle(asked ? "update-run" : "new-build");
             r2.reloading = true;
             for (const u of r2.updates)
               u.behind = false;
@@ -33710,65 +33909,149 @@ ${body.length}`);
     // ── a tab never stays on an old build ──────────────────────────────────────
     //
     // An open tab ran the bundle it loaded with for as long as it lived: after a
-    // deploy, a forgotten background tab kept the identity with yesterday's code.
-    // Every 10 minutes, and when the tab comes back into view, compare this page's
-    // beagle-web.js stamp with the one the site now serves; on a change, reload as
-    // soon as the tab is hidden and has no call in progress.
+    // deploy, a forgotten tab kept the identity with yesterday's code (the
+    // 2026-12-02 triple post, src/build-watch.js). When the tab becomes visible
+    // and every 5 minutes, it asks version.json which build the site serves; on
+    // a new id, reloadWhenIdle takes it there.
     watchBuild() {
       if (this.buildWatched)
         return;
       this.buildWatched = true;
-      const mine2 = currentBundleStamp();
-      if (!mine2)
+      const stamp = currentBundleStamp();
+      if (!stamp)
         return;
-      const check = async () => {
-        try {
-          const html = await (await fetch(`/?build-check=${Date.now()}`, { cache: "no-store" })).text();
-          const served = html.match(/beagle-web\.js\?v=([0-9a-f]+)/)?.[1];
-          if (served && served !== mine2 && !this.newBuild) {
-            this.newBuild = served;
-            this.events.push({ type: "new-build", mine: mine2, served });
-            console.info(`beagle-web: a new build is deployed (${mine2} -> ${served}); reloading when this tab is idle`);
-            this.reloadWhenIdle("new-build");
+      const mine2 = globalThis.__BEAGLE_BUILD__?.id || null;
+      const back = afterReload({ mine: mine2 });
+      if (back) {
+        this.events.push({ type: "build-reloaded", ...back });
+        console.info(`beagle-web: reloaded for build ${back.to}: ${back.landed ? "running it" : "the site still served the old page"}`);
+      }
+      restoreDraft({ onEvent: (e) => {
+        this.events.push(e);
+        console.info(`beagle-web: ${e.type}`);
+      } });
+      const check = async (why) => {
+        if (this.newBuild)
+          return this.newBuild;
+        let next = null;
+        const served = await servedBuild();
+        if (served?.id)
+          next = mine2 && served.id !== mine2 ? served.id : null;
+        else if (served?.missing) {
+          try {
+            const html = await (await fetch(`/?build-check=${Date.now()}`, { cache: "no-store" })).text();
+            const v = html.match(/beagle-web\.js\?v=([0-9a-f]+)/)?.[1];
+            if (v && v !== stamp)
+              next = `stamp-${v}`;
+          } catch {
           }
-        } catch {
         }
+        if (!next || this.newBuild)
+          return this.newBuild || null;
+        this.newBuild = next;
+        this.events.push({ type: "new-build", mine: mine2 || stamp, served: next, why });
+        console.info(`beagle-web: a new build is deployed (${mine2 || stamp} -> ${next})`);
+        this.reloadWhenIdle("new-build");
+        return next;
       };
-      setInterval(check, 10 * 6e4);
+      this.checkBuild = check;
+      this.openChat = () => currentChat()?.id || null;
+      setInterval(() => void check("interval"), BUILD_CHECK_MS);
       document.addEventListener("visibilitychange", () => {
         if (document.visibilityState === "visible")
-          void check();
+          void check("visible");
       });
     },
-    /** Reload once nothing would be cut off: hidden for a new build (a visible
-     *  tab waits until the user looks away), and never in a call. An explicit
-     *  update from the profile reloads as soon as no call is up. */
+    /** Reload onto the new build once nothing would be cut off or lost:
+     *   - never during a call (or while one rings): wait for it to end;
+     *   - a visible tab shows the banner (this.update.ready; HostBars draws it)
+     *     and reloads when it is tapped (reloadForUpdate) or when hidden;
+     *   - never while a send is on the wire (backend sendsInFlight): a post the
+     *     relay stored, its record not yet "sent", would go out again from the
+     *     next page;
+     *   - not on its own while storage is in memory only and the outbox has
+     *     messages: they would be gone after the reload.
+     *  "update-run" (the profile's update button) reloads a visible tab too. */
     reloadWhenIdle(why) {
-      if (this.reloadPending)
+      if (why === "update-run")
+        this.reloadAsked = true;
+      if (this.reloadPending) {
+        void this.tryReload?.("asked");
         return;
+      }
       this.reloadPending = why;
-      const tryNow = () => {
-        if (hasLivePeerConnection())
+      this.update = { ready: false, id: this.newBuild || null };
+      this.tryReload = async (trigger) => {
+        if (this.reloading || this.reloadTrying)
           return false;
-        if (why !== "update-run" && document.visibilityState === "visible")
-          return false;
+        this.reloadTrying = true;
         try {
-          this.lock?.release?.("reload");
-        } catch {
+          const asked = this.reloadAsked || trigger === "tap";
+          if (trigger === "tap")
+            this.reloadAsked = true;
+          if (callInProgress()) {
+            this.update = { ...this.update, ready: false, waiting: "call" };
+            return false;
+          }
+          const visible = document.visibilityState === "visible";
+          if (visible && !asked) {
+            this.update = { ...this.update, ready: true, waiting: null };
+            return false;
+          }
+          if (!asked && triesFor(this.newBuild) >= 2) {
+            this.update = { ...this.update, ready: true, waiting: "tries" };
+            return false;
+          }
+          if ((this.backend?.sendsInFlight?.() || 0) > 0) {
+            this.update = { ...this.update, waiting: "send" };
+            return false;
+          }
+          if (!asked && isStorageWedged() && (await queuedPeers().catch(() => [])).length) {
+            this.update = { ...this.update, ready: visible, waiting: "storage" };
+            return false;
+          }
+          return await this.reloadNow(why);
+        } finally {
+          this.reloadTrying = false;
         }
-        location.reload();
-        return true;
       };
-      if (tryNow())
-        return;
-      const timer = setInterval(() => {
-        if (tryNow())
-          clearInterval(timer);
-      }, 15e3);
-      document.addEventListener("visibilitychange", () => {
-        if (tryNow())
-          clearInterval(timer);
-      });
+      this.reloadForUpdate = () => this.tryReload("tap");
+      void this.tryReload("start");
+      setInterval(() => void this.tryReload("timer"), 5e3);
+      document.addEventListener("visibilitychange", () => void this.tryReload("visibility"));
+    },
+    /** Save what is typed, let the identity go, and load the new build. */
+    async reloadNow(why) {
+      this.reloading = true;
+      let hash = null;
+      try {
+        const d = await saveDraft((id) => this.addressOf(id));
+        if (d?.address)
+          hash = `#?address=${encodeURIComponent(d.address)}`;
+        if (d)
+          this.events.push({ type: "draft-saved", chat: d.chat, deepLink: !!hash });
+      } catch (err) {
+        console.warn("beagle-web: could not keep the draft:", err?.message || err);
+      }
+      if ((this.backend?.sendsInFlight?.() || 0) > 0 || callInProgress()) {
+        this.reloading = false;
+        return false;
+      }
+      const target = this.newBuild || "";
+      noteTry(target, globalThis.__BEAGLE_BUILD__?.id || null);
+      this.events.push({ type: "reload", why, to: target });
+      console.info(`beagle-web: reloading for ${target || why}`);
+      try {
+        this.lock?.release?.("reload");
+      } catch {
+      }
+      location.replace(reloadUrl(location.href, target, hash));
+      return true;
+    },
+    /** A friend's address, for the UI's deep link to their chat. */
+    async addressOf(userid) {
+      const d = await (await fetch("/api/desktop")).json();
+      return (d.peers || []).find((p) => p.id === userid)?.address || null;
     },
     status() {
       return {
