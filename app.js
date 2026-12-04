@@ -11066,6 +11066,51 @@ ${peer.address}`
   }
 
   // src/ui/ui-host.jsx
+  var LISTED_T = {
+    en: {
+      label: "Here",
+      title: "Let people on this bridge see you",
+      on: "You appear in Here, so people with no friends yet can find you.",
+      off: "You are not shown in Here. Friends, and anyone with your address or name, can still reach you.",
+      later: "Saved. It applies the next time Beagle connects; reload the page to apply it now."
+    },
+    zh: {
+      label: "\u5728\u573A",
+      title: "\u8BA9\u8FD9\u4E2A bridge \u4E0A\u7684\u4EBA\u770B\u5230\u4F60",
+      on: "\u4F60\u4F1A\u51FA\u73B0\u5728\u300C\u5728\u573A\u300D\u91CC\uFF0C\u8FD8\u6CA1\u6709\u597D\u53CB\u7684\u4EBA\u5C31\u80FD\u627E\u5230\u4F60\u3002",
+      off: "\u4F60\u4E0D\u4F1A\u51FA\u73B0\u5728\u300C\u5728\u573A\u300D\u91CC\u3002\u597D\u53CB\uFF0C\u4EE5\u53CA\u77E5\u9053\u4F60\u5730\u5740\u6216\u540D\u5B57\u7684\u4EBA\uFF0C\u4ECD\u7136\u80FD\u8054\u7CFB\u4F60\u3002",
+      later: "\u5DF2\u4FDD\u5B58\u3002\u4E0B\u6B21\u8FDE\u63A5\u65F6\u751F\u6548\uFF1B\u5237\u65B0\u9875\u9762\u53EF\u7ACB\u5373\u751F\u6548\u3002"
+    }
+  };
+  function DkListedCard({ me, t }) {
+    const L = LISTED_T[t && t.lang === "zh" ? "zh" : "en"];
+    const [listed, setListed] = React.useState(me && me.listed !== false);
+    const [saved, setSaved] = React.useState(false);
+    React.useEffect(() => {
+      setListed(me && me.listed !== false);
+    }, [me && me.listed]);
+    const flip = async (next) => {
+      setListed(next);
+      try {
+        const r = await fetch("/api/set-profile", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ listed: next }) });
+        const d = await r.json().catch(() => null);
+        if (!r.ok || d && d.ok === false)
+          throw new Error("not saved");
+        setSaved(true);
+      } catch (e) {
+        setListed(!next);
+      }
+    };
+    return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 10 }, "data-testid": "listed-card" }, /* @__PURE__ */ React.createElement(Section, { label: L.label }), /* @__PURE__ */ React.createElement("div", { style: { borderRadius: 11, border: "1px solid var(--line)", overflow: "hidden", background: "var(--panel)" } }, /* @__PURE__ */ React.createElement("label", { style: { display: "flex", alignItems: "center", gap: 13, padding: "14px 16px", cursor: "pointer" } }, /* @__PURE__ */ React.createElement(
+      "input",
+      {
+        type: "checkbox",
+        checked: !!listed,
+        onChange: (e) => flip(e.target.checked),
+        style: { width: 16, height: 16, accentColor: "var(--accent)" }
+      }
+    ), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--mono)", fontSize: 13.5, fontWeight: 600, color: "var(--text)" } }, L.title), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 11.5, color: "var(--dim)", marginTop: 2 } }, listed ? L.on : L.off, saved ? " " + L.later : "")))));
+  }
   var dkBlobUrls = /* @__PURE__ */ new Map();
   var DK_BLOB_MAX = 64 * 1024 * 1024;
   function fileUrl2(name) {
@@ -11114,9 +11159,15 @@ ${peer.address}`
     // wordmark — lead to the product's own site. Someone who arrives here from
     // a friend's link otherwise has no way to read what Beagle is.
     hostBrandHref: "https://beagle.chat",
-    // Registration still needs the phone or desktop app, but binding a wallet
-    // into a name this key already owns is signed here (api-router.js).
+    // beagles.eth from the browser: registering a name, its links, a punk
+    // avatar and wallet binds are all signed here and written to the name
+    // gateway (api-router.js), so the profile shows the register form instead
+    // of "needs the phone or desktop app". Uploading a picture to the record is
+    // still desktop/phone only (the gateway's CORS).
+    hostEnsWrite: true,
     hostWalletBind: true,
+    // Rendered at the end of Profile (beagle-ui DkHostSection calls render()).
+    hostProfileSections: [{ id: "listed", render: (props) => /* @__PURE__ */ React.createElement(DkListedCard, { ...props }) }],
     // The Assistant answers from the desktop server's /api/assistant/* routes,
     // which this client does not have.
     hostAssistant: false

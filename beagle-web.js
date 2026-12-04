@@ -1,4 +1,4 @@
-globalThis.__BEAGLE_BUILD__={"id":"2420b67-mx71q7kw","web":"2420b67","peer":"0.1.189-rc.4","ui":"0.2.57","webrtc":"0.3.3","builtAt":"2026-12-03T04:19:52.928Z"};
+globalThis.__BEAGLE_BUILD__={"id":"f8bb94a-mx9hprrl","web":"f8bb94a","peer":"0.1.189-rc.4","ui":"0.2.57","webrtc":"0.3.3","builtAt":"2026-12-04T21:22:58.641Z"};
 (() => {
   var __create = Object.create;
   var __defProp = Object.defineProperty;
@@ -421,17 +421,17 @@ onmessage = (e) => {
       init_process_global();
       init_worker_timers();
       atitle = (title) => title ? `"${title}" ` : "";
-      aobject = (value2, label) => {
+      aobject = (value2, label2) => {
         if (value2 === null || typeof value2 !== "object" || Array.isArray(value2))
-          throw new TypeError((label === "object" ? "" : `"${label}" `) + "expected object, got type=" + typeof value2);
+          throw new TypeError((label2 === "object" ? "" : `"${label2}" `) + "expected object, got type=" + typeof value2);
       };
-      aopts = (value2, label) => {
-        aobject(value2, label);
+      aopts = (value2, label2) => {
+        aobject(value2, label2);
         const proto = Object.getPrototypeOf(value2);
         if (proto !== Object.prototype && proto !== null)
-          throw new TypeError(`"${label}" expected plain object`);
+          throw new TypeError(`"${label2}" expected plain object`);
         if (Object.hasOwn(value2, "__proto__"))
-          throw new TypeError(`"${label}.__proto__" is not allowed`);
+          throw new TypeError(`"${label2}.__proto__" is not allowed`);
       };
       oidNist = (suffix) => ({
         // Current NIST hashAlgs suffixes used here fit in one DER subidentifier octet.
@@ -11555,8 +11555,8 @@ onmessage = (e) => {
       log_fn = function(message) {
         if (!__privateGet(this, _debug2))
           return;
-        const label = __privateGet(this, _opts).label ? `:${__privateGet(this, _opts).label}` : "";
-        console.log(`[peer-debug:tcp-relay${label}] ${__privateGet(this, _opts).host}:${__privateGet(this, _opts).port} ${message}`);
+        const label2 = __privateGet(this, _opts).label ? `:${__privateGet(this, _opts).label}` : "";
+        console.log(`[peer-debug:tcp-relay${label2}] ${__privateGet(this, _opts).host}:${__privateGet(this, _opts).port} ${message}`);
       };
     }
   });
@@ -11929,8 +11929,8 @@ onmessage = (e) => {
       log_fn2 = function(message) {
         if (!__privateGet(this, _debug3))
           return;
-        const label = __privateGet(this, _opts2).label ? `:${__privateGet(this, _opts2).label}` : "";
-        console.log(`[peer-debug:tcp-pool${label}] ${message}`);
+        const label2 = __privateGet(this, _opts2).label ? `:${__privateGet(this, _opts2).label}` : "";
+        console.log(`[peer-debug:tcp-pool${label2}] ${message}`);
       };
     }
   });
@@ -20619,16 +20619,16 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
         if (!__privateGet(this, _debug4)) {
           return;
         }
-        const label = __privateGet(this, _opts3).debugLabel ? `:${__privateGet(this, _opts3).debugLabel}` : "";
-        console.log(`[peer-debug${label}] ${message}`);
+        const label2 = __privateGet(this, _opts3).debugLabel ? `:${__privateGet(this, _opts3).debugLabel}` : "";
+        console.log(`[peer-debug${label2}] ${message}`);
       };
       _debugVerboseLog = new WeakSet();
       debugVerboseLog_fn = function(message) {
         if (!__privateGet(this, _debugVerbose)) {
           return;
         }
-        const label = __privateGet(this, _opts3).debugLabel ? `:${__privateGet(this, _opts3).debugLabel}` : "";
-        console.log(`[peer-debug${label}] ${message}`);
+        const label2 = __privateGet(this, _opts3).debugLabel ? `:${__privateGet(this, _opts3).debugLabel}` : "";
+        console.log(`[peer-debug${label2}] ${message}`);
       };
       _tracePacket = new WeakSet();
       tracePacket_fn = function(direction, packet, remote) {
@@ -20636,8 +20636,8 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
           return;
         }
         const type2 = packet[0];
-        const label = __privateGet(this, _opts3).debugLabel ? `:${__privateGet(this, _opts3).debugLabel}` : "";
-        console.log(`[peer-packet${label}] ${direction} type=0x${type2.toString(16).padStart(2, "0")} len=${packet.length} peer=${remote.host}:${remote.port}`);
+        const label2 = __privateGet(this, _opts3).debugLabel ? `:${__privateGet(this, _opts3).debugLabel}` : "";
+        console.log(`[peer-packet${label2}] ${direction} type=0x${type2.toString(16).padStart(2, "0")} len=${packet.length} peer=${remote.host}:${remote.port}`);
       };
       _recordNodeSuccess = new WeakSet();
       recordNodeSuccess_fn = function(nodeId) {
@@ -24569,9 +24569,9 @@ ${ts}`);
     if (!data)
       return data;
     if (isBinary(data)) {
-      const placeholder = { _placeholder: true, num: buffers.length };
+      const placeholder2 = { _placeholder: true, num: buffers.length };
       buffers.push(data);
-      return placeholder;
+      return placeholder2;
     } else if (Array.isArray(data)) {
       const newData = new Array(data.length);
       for (let i = 0; i < data.length; i++) {
@@ -28379,6 +28379,8 @@ ${ts}`);
             profile.onboarded = !!req.onboarded;
           if (req.referredBy !== void 0)
             profile.referredBy = req.referredBy ? String(req.referredBy).slice(0, 64) : null;
+          if (req.listed !== void 0)
+            profile.listed = req.listed !== false;
           await kvPut2(PROFILE_KEY, profile);
           try {
             peer.setUserInfo({ name: profile.name, description: profile.description, punkId: profile.punkId ?? null });
@@ -28643,6 +28645,64 @@ ${ts}`);
   init_buffer_global();
   init_process_global();
   init_worker_timers();
+
+  // src/directory.js
+  init_buffer_global();
+  init_process_global();
+  init_worker_timers();
+  var TEST = [
+    /\b(e2e|test|tests|testing|tester|probe|throwaway|soak|demo)\b/i,
+    /test/i,
+    // testflight, test2323, zz-test-g10
+    /^(relay (sender|receiver)|doorbell[-\w]*|safari-side|other-node|exit-check|native call test|version row check|page key)$/i,
+    /^(once|nf|resend|reload|paste|relay|ring|call|file|webkit|ens|takeover|offline|greeting|avatar|profile|doorbell|bridge|express|notify)[ -](alice|bob|carol|dave|sender|receiver|reader|[abc])\b/i
+  ];
+  var DEVICE = [
+    /(^|[^a-z])(iphone|ipad|pixel|galaxy|samsung|android|macbook|mac ?mini|imac|simulator|tablet|tabet|firefox|firfox|safari|chrome|windows|ubuntu|linux|laptop)/i,
+    /(^|[^a-z])win-?\d/i,
+    /\.local$/i,
+    /\b(dev )?node\b/i,
+    /(^|[ -])app$|^app-|^web sim/i,
+    // air-app, app-firfox, "Web sim-0.1.185"
+    /^mac-|-dev$/i,
+    // mac-dev: a development node
+    /-(air|pro|mini)$/i
+    // fego-air: a MacBook
+  ];
+  var isTestName = (s) => !!s && TEST.some((r) => r.test(String(s).trim()));
+  var isDeviceName = (s) => !!s && DEVICE.some((r) => r.test(String(s).trim()));
+  var tooShort = (s) => (String(s || "").match(/\p{L}/gu) || []).length < 2 || /^(\p{L})\1{2,}\p{L}{0,2}$/iu.test(String(s || "").trim());
+  var hidden = (...names) => names.some((n) => isTestName(n) || isDeviceName(n));
+  var HERE_DAYS = 14;
+  function hereList(list, { now = Date.now(), days = HERE_DAYS } = {}) {
+    const seen = /* @__PURE__ */ new Set();
+    return (list || []).filter((p) => {
+      const name = String(p?.name || "").trim();
+      if (!name || tooShort(name) || hidden(name))
+        return false;
+      return !!p.online || now - (Number(p.lastSeen) || 0) <= days * 864e5;
+    }).sort((a, b) => Number(!!b.online) - Number(!!a.online) || (Number(b.lastSeen) || 0) - (Number(a.lastSeen) || 0)).filter((p) => {
+      const key2 = String(p.name).trim().toLowerCase();
+      if (seen.has(key2))
+        return false;
+      seen.add(key2);
+      return true;
+    });
+  }
+  var label = (e) => String(e?.ens || "").replace(/\.beagles\.eth$/i, "");
+  function namesList(list) {
+    return (list || []).filter((e) => e?.userid && !tooShort(e.name) && !hidden(e.name, label(e)) && !/^\s*test(ing)?\s*$/i.test(e.description || "")).sort((a, b) => String(a.name).localeCompare(String(b.name), "en", { sensitivity: "base" }));
+  }
+  var FEATURED = ["help", "rio", "groups", "proposals", "report", "fill"];
+  var placeholder = (d) => /'s (beagle chat profile|wallet)\s*$/i.test(d) || d.trim().length < 12;
+  function discoverList(list) {
+    const names = namesList(list);
+    const byLabel = new Map(names.map((e) => [label(e), e]));
+    const featured = FEATURED.map((l) => byLabel.get(l)).filter(Boolean);
+    const taken = new Set(featured);
+    const people = names.filter((e) => !taken.has(e) && !placeholder(String(e.description || "")) && (e.punkId != null || !!e.avatarUrl));
+    return [...featured, ...people];
+  }
 
   // src/punks.js
   init_buffer_global();
@@ -29026,17 +29086,17 @@ ${ts}`);
     if (h.outputLen < 1 || h.blockLen < 1)
       throw new Error("hash blockLen / outputLen must be >= 1");
   }
-  var aobject2 = (value2, label) => {
+  var aobject2 = (value2, label2) => {
     if (value2 === null || typeof value2 !== "object" || Array.isArray(value2))
-      throw new TypeError((label === "object" ? "" : `"${label}" `) + "expected object, got type=" + typeof value2);
+      throw new TypeError((label2 === "object" ? "" : `"${label2}" `) + "expected object, got type=" + typeof value2);
   };
-  var aopts2 = (value2, label) => {
-    aobject2(value2, label);
+  var aopts2 = (value2, label2) => {
+    aobject2(value2, label2);
     const proto = Object.getPrototypeOf(value2);
     if (proto !== Object.prototype && proto !== null)
-      throw new TypeError(`"${label}" expected plain object`);
+      throw new TypeError(`"${label2}" expected plain object`);
     if (Object.hasOwn(value2, "__proto__"))
-      throw new TypeError(`"${label}.__proto__" is not allowed`);
+      throw new TypeError(`"${label2}.__proto__" is not allowed`);
   };
   function aexists2(instance, checkFinished = true) {
     if (instance.destroyed)
@@ -29850,16 +29910,16 @@ ${ts}`);
     aobject22(fields, "fields");
     aobject22(optFields, "optFields");
     function checkField(fieldName, expectedType, isOpt) {
-      const label = title === "object" ? `param "${String(fieldName)}"` : `"${title}.${String(fieldName)}"`;
+      const label2 = title === "object" ? `param "${String(fieldName)}"` : `"${title}.${String(fieldName)}"`;
       const val = object[fieldName];
       if (!Object.hasOwn(object, fieldName) && (isOpt ? val !== void 0 : expectedType !== "function")) {
-        throw new TypeError(`${label} is invalid: expected own property`);
+        throw new TypeError(`${label2} is invalid: expected own property`);
       }
       if (isOpt && val === void 0)
         return;
       const current = typeof val;
       if (current !== expectedType || val === null)
-        throw new TypeError(`${label} is invalid: expected ${expectedType}, got ${current}`);
+        throw new TypeError(`${label2} is invalid: expected ${expectedType}, got ${current}`);
     }
     const iter = (f, isOpt) => Object.entries(f).forEach(([k, v]) => checkField(k, v, isOpt));
     iter(fields, false);
@@ -32693,6 +32753,40 @@ ${body.length}`);
     }
     return _ensCache;
   }
+  var PEERS_KEY = "desktop-peers";
+  var _peersSaved = "";
+  var _peersSavedAt = 0;
+  var _peersNext = null;
+  var _peersTimer = null;
+  function savePeerSnapshot(peers2) {
+    const slim = (peers2 || []).map((p) => ({ ...p, online: false }));
+    const j = JSON.stringify(slim);
+    if (j === _peersSaved) {
+      _peersNext = null;
+      return;
+    }
+    _peersNext = { j, slim };
+    if (_peersTimer)
+      return;
+    _peersTimer = setTimeout(() => {
+      _peersTimer = null;
+      const next = _peersNext;
+      _peersNext = null;
+      if (!next || next.j === _peersSaved)
+        return;
+      _peersSaved = next.j;
+      _peersSavedAt = Date.now();
+      void kvPut2(PEERS_KEY, { at: _peersSavedAt, peers: next.slim }).catch(() => {
+      });
+    }, Math.max(0, 15e3 - (Date.now() - _peersSavedAt)));
+  }
+  async function peerSnapshot() {
+    const s = await kvGetSafe(PEERS_KEY, null);
+    return Array.isArray(s?.peers) ? s.peers.map((p) => ({ ...p, online: false })) : [];
+  }
+  var UNSUPPORTED_WHY = {
+    "/api/ens-avatar-upload": "Uploading a picture to your name works from the Beagle phone or desktop app for now. Here you can pick a punk as its avatar."
+  };
   var UNSUPPORTED = /* @__PURE__ */ new Set([
     "/api/update-check",
     "/api/update-run",
@@ -32703,12 +32797,10 @@ ${body.length}`);
     "/api/routes",
     "/api/dora",
     "/api/connect-approve",
-    // Registration and the other record writes stay off in the browser: only
-    // the wallet bind is signed here so far (ensSignAndSet below).
-    "/api/ens-register",
-    "/api/ens-avatar",
-    "/api/ens-avatar-upload",
-    "/api/ens-social"
+    // The name record is written from here (register, links, punk avatar,
+    // wallet bind: ensSignAndSet below). An uploaded picture is not: the
+    // gateway's /avatar takes x-avatar-* headers its CORS does not allow.
+    "/api/ens-avatar-upload"
   ]);
   async function ensOwnRecord(userid) {
     try {
@@ -32737,6 +32829,46 @@ ${body.length}`);
     } catch {
       return WRITE_BLOCKED;
     }
+  }
+  async function ensRecordByName(fullName) {
+    try {
+      const r = await fetch(`${ENS_GATEWAY}/get/${encodeURIComponent(fullName)}`, { cache: "no-store" });
+      if (!r.ok)
+        return r.status === 404 ? null : void 0;
+      const d = await r.json();
+      return d && typeof d === "object" && d.name ? d : null;
+    } catch {
+      return void 0;
+    }
+  }
+  function ensProfileRecord(identity, name, carried, displayName, description, punkId) {
+    const punk = !carried && Number.isInteger(punkId) && punkId >= 0 && punkId <= 9999 ? punkId : null;
+    return {
+      name,
+      owner: identity.userid,
+      addresses: carried?.addresses ?? {},
+      texts: { ...carried?.texts ?? {}, description, displayName, carrierAddress: identity.address, carrierUserId: identity.userid },
+      referee: carried?.referee ?? "",
+      nft: carried ? carried.nft ?? "" : punk != null ? "CryptoPunks" : "",
+      nftid: carried ? carried.nftid ?? 0 : punk ?? 0
+    };
+  }
+  async function ownRecordForWrite(call, refusedHint) {
+    const diag = await call("diag");
+    const identity = diag.data?.identity ?? {};
+    if (!identity.userid)
+      return { error: json({ ok: false, error: "identity unavailable" }, 502) };
+    const mine2 = await ensOwnRecord(identity.userid);
+    if (mine2 === void 0)
+      return { error: json({ ok: false, error: "the beagles.eth name service is unreachable" }, 502) };
+    if (!mine2)
+      return { error: json({ ok: false, error: "register a name first" }, 404) };
+    if (mine2.owner !== identity.userid)
+      return { error: json({ ok: false, error: `this name was registered by your mobile wallet \u2014 ${refusedHint} there` }, 403) };
+    const blocked = await gatewayWriteBlocked();
+    if (blocked)
+      return { error: json({ ok: false, error: blocked }, 403) };
+    return { identity, mine: mine2 };
   }
   function base64ToHex(b642) {
     return Array.from(atob(b642), (c) => c.charCodeAt(0).toString(16).padStart(2, "0")).join("");
@@ -32984,7 +33116,7 @@ ${body.length}`);
       const url2 = new URL(path, location.origin);
       const p = url2.pathname;
       if (UNSUPPORTED.has(p))
-        return json({ ok: false, unsupported: true, error: "not available in the browser client" });
+        return json({ ok: false, unsupported: true, error: UNSUPPORTED_WHY[p] || "not available in the browser client" });
       const punkOne = /^\/api\/punk\/(\d{1,5})$/.exec(p);
       if (method === "GET" && punkOne) {
         try {
@@ -33006,7 +33138,8 @@ ${body.length}`);
           const me = meFrom({ identity: identity ?? {}, online: false, transport: "tcp-relay" }, profile, false, await ensNames());
           me.hasIdentity = !!identity;
           me.ephemeral = !!identity?.ephemeral || storageOk?.() === false;
-          return p === "/api/state" ? json({ me, friends: [], pending: [] }) : json({ me, peers: [], requests: [], exits: [], activeExit: null });
+          const peers2 = identity ? await peerSnapshot() : [];
+          return p === "/api/state" ? json({ me, friends: peers2, pending: [] }) : json({ me, peers: peers2, requests: [], exits: [], activeExit: null });
         }
         case "GET /api/identity-export": {
           try {
@@ -33102,7 +33235,7 @@ ${body.length}`);
       const url2 = new URL(path, location.origin);
       const p = url2.pathname;
       if (UNSUPPORTED.has(p))
-        return json({ ok: false, unsupported: true, error: "not available in the browser client" });
+        return json({ ok: false, unsupported: true, error: UNSUPPORTED_WHY[p] || "not available in the browser client" });
       const hdr = init?.headers || {};
       const forwarded = hdr["x-beagle-forwarded"] || hdr["X-Beagle-Forwarded"] || typeof hdr.get === "function" && hdr.get("x-beagle-forwarded");
       if (forwarded && method !== "GET")
@@ -33133,7 +33266,7 @@ ${body.length}`);
           me.hasIdentity = !!identity;
           me.ephemeral = !!identity?.ephemeral || storageOk?.() === false;
           me.readOnly = true;
-          const peers2 = fromOwner?.peers ?? [];
+          const peers2 = fromOwner?.peers ?? await peerSnapshot();
           return p === "/api/state" ? json({ me, friends: peers2, pending: fromOwner?.requests ?? [], readOnly: true }) : json({ me, peers: peers2, requests: fromOwner?.requests ?? [], exits: [], activeExit: null, readOnly: true });
         }
         case "GET /api/friends-list": {
@@ -33193,7 +33326,7 @@ ${body.length}`);
       const url2 = new URL(path, location.origin);
       const p = url2.pathname;
       if (UNSUPPORTED.has(p))
-        return json({ ok: false, unsupported: true, error: "not available in the browser client" });
+        return json({ ok: false, unsupported: true, error: UNSUPPORTED_WHY[p] || "not available in the browser client" });
       const raw = init?.body;
       let body = {};
       if (typeof raw === "string") {
@@ -33229,6 +33362,7 @@ ${body.length}`);
           const profile = getProfile();
           const me = meFrom(diag.data, profile, diag.data?.autoAccept, ens);
           const peers2 = (flist.data?.friends ?? []).filter((f) => f.status !== "removed").map((f) => peerFrom(f, ens));
+          savePeerSnapshot(peers2);
           const requests = (pend.data?.pending ?? []).map((r, i) => {
             const dir = ens.byUserid.get(r.userid);
             const who = r.name || dir?.name || "";
@@ -33278,7 +33412,7 @@ ${body.length}`);
               ok: true,
               bridge: d.bridge || base2,
               online: d.online || 0,
-              list: (d.peers || []).map((p2) => ({ ...p2, punkId: p2.punk ?? null }))
+              list: hereList(d.peers).map((p2) => ({ ...p2, punkId: p2.punk ?? null }))
             });
           } catch (err) {
             return json({ ok: false, error: String(err?.message || err) });
@@ -33286,21 +33420,11 @@ ${body.length}`);
         }
         case "GET /api/discover-registered": {
           const ens = await ensNames();
-          return json({ ok: true, list: ens.list.filter((e) => e.userid) });
+          return json({ ok: true, list: namesList(ens.list) });
         }
         case "GET /api/discover-recommended": {
-          try {
-            const res = await fetch("https://points.beagle.chat/leaderboard", { cache: "no-store" });
-            if (res.ok) {
-              const d = await res.json();
-              const list = d.list || d || [];
-              if (Array.isArray(list) && list.length)
-                return json({ ok: true, list });
-            }
-          } catch {
-          }
           const ens = await ensNames();
-          return json({ ok: true, list: ens.list.filter((e) => e.userid) });
+          return json({ ok: true, list: discoverList(ens.list) });
         }
         case "GET /api/ens-name": {
           const diag = await call("diag");
@@ -33446,15 +33570,115 @@ ${body.length}`);
           const d = await call("diag");
           return json({ ok: true, data: { userId: d.data?.identity?.userid ?? "", carrier: d.data?.identity?.address ?? "" } });
         }
-        case "POST /api/set-profile":
-          return json(await call("set-profile", {
+        case "POST /api/set-profile": {
+          const r = await call("set-profile", {
             name: body.name,
             description: body.description,
             punkId: body.punkId,
             onboarded: body.onboarded,
             avatarDataUrl: body.avatarDataUrl,
-            referredBy: body.referredBy
-          }));
+            referredBy: body.referredBy,
+            // The onboarding's "Let people on this bridge see you". Dropped here
+            // until 2026-12-04, so unticking it once the peer was up did nothing.
+            listed: body.listed
+          });
+          if (r.ok && (body.name !== void 0 || body.description !== void 0)) {
+            void (async () => {
+              const diag = await call("diag");
+              const identity = diag.data?.identity ?? {};
+              if (!identity.userid)
+                return;
+              const mine2 = await ensOwnRecord(identity.userid);
+              if (!mine2 || mine2.owner !== identity.userid)
+                return;
+              const prof = getProfile();
+              const displayName = String(prof?.name || mine2.texts?.displayName || "").trim().slice(0, 64);
+              const description = String(prof?.description ?? mine2.texts?.description ?? "").trim().slice(0, 200);
+              if (displayName === (mine2.texts?.displayName || "") && description === (mine2.texts?.description || ""))
+                return;
+              if (await gatewayWriteBlocked())
+                return;
+              const w = await ensSignAndSet(call, ensProfileRecord(identity, mine2.name, mine2, displayName || mine2.name.replace(/\.beagles\.eth$/, ""), description));
+              if (!w.ok)
+                console.warn(`beagle-web: profile saved, but the ${mine2.name} record was not updated: ${w.error}`);
+            })().catch(() => {
+            });
+          }
+          return json(r);
+        }
+        case "POST /api/ens-register": {
+          const label2 = String(body.name ?? "").trim().toLowerCase().replace(/\.beagles\.eth$/, "");
+          if (!/^[a-z0-9-]{1,63}$/.test(label2))
+            return json({ ok: false, error: "name must be 1-63 chars of a-z, 0-9, hyphen" }, 400);
+          const fullName = `${label2}.beagles.eth`;
+          const diag = await call("diag");
+          const identity = diag.data?.identity ?? {};
+          if (!identity.userid || !identity.address)
+            return json({ ok: false, error: "identity unavailable" }, 502);
+          const existing = await ensRecordByName(fullName);
+          if (existing === void 0)
+            return json({ ok: false, error: "the beagles.eth name service is unreachable" }, 502);
+          if (existing && existing.owner !== identity.userid)
+            return json({ ok: false, error: `'${fullName}' is already taken` }, 409);
+          const prior = existing ?? await ensOwnRecord(identity.userid);
+          const carried = prior && prior.owner === identity.userid ? prior : null;
+          const prof = getProfile();
+          const displayName = typeof body.displayName === "string" && body.displayName.trim().slice(0, 64) || prof?.name || label2;
+          const description = typeof body.description === "string" && body.description.trim().slice(0, 200) || carried?.texts?.description || prof?.description || "";
+          const blocked = await gatewayWriteBlocked();
+          if (blocked)
+            return json({ ok: false, error: blocked.replace("Binding a wallet", "Registering a name") }, 403);
+          const r = await ensSignAndSet(call, ensProfileRecord(identity, fullName, carried, displayName, description, prof?.punkId));
+          return json(r.ok ? { ok: true, name: fullName } : { ok: false, error: r.error }, r.ok ? 200 : 502);
+        }
+        case "POST /api/ens-social": {
+          const KEYS = { twitter: "com.twitter", linkedin: "com.linkedin", github: "com.github" };
+          const key2 = KEYS[String(body.key ?? "")];
+          if (!key2)
+            return json({ ok: false, error: "key must be twitter, linkedin or github" }, 400);
+          const value2 = String(body.value ?? "").trim().replace(/^https?:\/\/(www\.)?(x\.com|twitter\.com|github\.com|linkedin\.com\/(in|company))\//i, "").replace(/\/+$/, "").replace(/^@/, "");
+          if (value2 && !/^[A-Za-z0-9_.-]{1,64}$/.test(value2))
+            return json({ ok: false, error: "handle may only contain letters, digits, _ . -" }, 400);
+          const own = await ownRecordForWrite(call, "edit links");
+          if (own.error)
+            return own.error;
+          const texts = { ...own.mine.texts ?? {} };
+          if (value2)
+            texts[key2] = value2;
+          else
+            delete texts[key2];
+          const r = await ensSignAndSet(call, {
+            name: own.mine.name,
+            owner: own.identity.userid,
+            addresses: own.mine.addresses ?? {},
+            texts,
+            referee: own.mine.referee ?? "",
+            nft: own.mine.nft ?? "",
+            nftid: own.mine.nftid ?? 0
+          });
+          return json(r.ok ? { ok: true, key: body.key, value: value2 || null } : { ok: false, error: r.error }, r.ok ? 200 : 502);
+        }
+        case "POST /api/ens-avatar": {
+          const clear = body.nftid === null || body.nftid === void 0;
+          const nftid = Number(body.nftid);
+          if (!clear && (!Number.isInteger(nftid) || nftid < 0 || nftid > 9999))
+            return json({ ok: false, error: "invalid punk id" }, 400);
+          const own = await ownRecordForWrite(call, "pick the avatar");
+          if (own.error)
+            return own.error;
+          const texts = { ...own.mine.texts ?? {} };
+          delete texts.avatar;
+          const r = await ensSignAndSet(call, {
+            name: own.mine.name,
+            owner: own.identity.userid,
+            addresses: own.mine.addresses ?? {},
+            texts,
+            referee: own.mine.referee ?? "",
+            nft: clear ? "" : "CryptoPunks",
+            nftid: clear ? 0 : nftid
+          });
+          return json(r.ok ? { ok: true, nftid: clear ? null : nftid } : { ok: false, error: r.error }, r.ok ? 200 : 502);
+        }
         case "POST /api/file-send": {
           const userid = url2.searchParams.get("userid");
           const name = url2.searchParams.get("name") || "file";
