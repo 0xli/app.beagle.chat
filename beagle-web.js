@@ -1,4 +1,4 @@
-globalThis.__BEAGLE_BUILD__={"id":"796d1cc-mx9vs8mq","web":"796d1cc","peer":"0.1.189-rc.4","ui":"0.2.57","webrtc":"0.3.3","builtAt":"2026-12-05T03:56:48.434Z"};
+globalThis.__BEAGLE_BUILD__={"id":"325c7be-mx9w7hh7","web":"325c7be","peer":"0.1.189-rc.4","ui":"0.2.57","webrtc":"0.3.3","builtAt":"2026-12-05T04:08:39.739Z"};
 (() => {
   var __create = Object.create;
   var __defProp = Object.defineProperty;
@@ -33968,6 +33968,15 @@ ${body.length}`);
       close: "\u5173\u95ED"
     }
   };
+  function walletVerdict({ hidden: hidden2, blurred, focused, phone }) {
+    if (hidden2)
+      return "opened";
+    if (!blurred)
+      return "note";
+    if (!phone)
+      return "opened";
+    return focused ? "note" : "wait";
+  }
   function uiLang(win = globalThis) {
     try {
       const t = JSON.parse(win.localStorage.getItem("decentlan.tweaks") || "{}");
@@ -34128,10 +34137,19 @@ ${body.length}`);
           closeNote();
       }, 2e4);
     };
+    let walletTry = 0;
     const tryWallet = (href) => {
-      let handled = false;
-      const mark = () => {
-        handled = true;
+      const id = ++walletTry;
+      const seen = { hidden: false, blurred: false };
+      const onBlur = () => {
+        seen.blurred = true;
+      };
+      const onHide = () => {
+        seen.hidden = true;
+      };
+      const onVis = function() {
+        if (this.visibilityState === "hidden")
+          seen.hidden = true;
       };
       const wins = [win];
       try {
@@ -34139,15 +34157,45 @@ ${body.length}`);
           wins.push(win.top);
       } catch {
       }
-      const onVis = function() {
-        if (this.visibilityState === "hidden")
-          handled = true;
-      };
+      let onFocus = null;
+      let focusTimer = null;
+      let giveUp = null;
       for (const w of wins) {
-        w.addEventListener("blur", mark);
-        w.addEventListener("pagehide", mark);
+        w.addEventListener("blur", onBlur);
+        w.addEventListener("pagehide", onHide);
         w.document.addEventListener("visibilitychange", onVis);
       }
+      const finish = () => {
+        clearTimeout(focusTimer);
+        clearTimeout(giveUp);
+        for (const w of wins) {
+          w.removeEventListener("blur", onBlur);
+          w.removeEventListener("pagehide", onHide);
+          w.document.removeEventListener("visibilitychange", onVis);
+          if (onFocus)
+            w.removeEventListener("focus", onFocus);
+        }
+      };
+      const focused = () => wins.some((w) => {
+        try {
+          return w.document.hasFocus();
+        } catch {
+          return false;
+        }
+      });
+      const decide = () => {
+        if (id !== walletTry) {
+          finish();
+          return true;
+        }
+        const v = walletVerdict({ ...seen, focused: focused(), phone: mobile() });
+        if (v === "wait")
+          return false;
+        finish();
+        if (v === "note" && doc.visibilityState === "visible")
+          showNote(href, "wallet");
+        return true;
+      };
       if (mobile()) {
         try {
           (wins[1] || win).location.href = href;
@@ -34165,13 +34213,15 @@ ${body.length}`);
         setTimeout(() => f.remove(), 3e3);
       }
       setTimeout(() => {
-        for (const w of wins) {
-          w.removeEventListener("blur", mark);
-          w.removeEventListener("pagehide", mark);
-          w.document.removeEventListener("visibilitychange", onVis);
-        }
-        if (!handled && doc.visibilityState === "visible")
-          showNote(href, "wallet");
+        if (decide())
+          return;
+        onFocus = () => {
+          clearTimeout(focusTimer);
+          focusTimer = setTimeout(decide, 700);
+        };
+        for (const w of wins)
+          w.addEventListener("focus", onFocus);
+        giveUp = setTimeout(finish, 12e4);
       }, 1600);
     };
     doc.addEventListener("click", (e) => {
