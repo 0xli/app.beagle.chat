@@ -1,4 +1,4 @@
-globalThis.__BEAGLE_BUILD__={"id":"f8bb94a-mx9hprrl","web":"f8bb94a","peer":"0.1.189-rc.4","ui":"0.2.57","webrtc":"0.3.3","builtAt":"2026-12-04T21:22:58.641Z"};
+globalThis.__BEAGLE_BUILD__={"id":"796d1cc-mx9vs8mq","web":"796d1cc","peer":"0.1.189-rc.4","ui":"0.2.57","webrtc":"0.3.3","builtAt":"2026-12-05T03:56:48.434Z"};
 (() => {
   var __create = Object.create;
   var __defProp = Object.defineProperty;
@@ -33789,6 +33789,423 @@ ${body.length}`);
     };
   }
 
+  // src/embed-nav.js
+  init_buffer_global();
+  init_process_global();
+  init_worker_timers();
+  var PHONE_MQ = "(max-width: 700px)";
+  function deepLinkAddress(loc) {
+    try {
+      const h = loc.hash || "";
+      const qi = h.indexOf("?");
+      if (qi >= 0) {
+        const a = new URLSearchParams(h.slice(qi + 1)).get("address");
+        if (a && a.trim())
+          return a.trim();
+      }
+      const a2 = new URLSearchParams(loc.search || "").get("address");
+      if (a2 && a2.trim())
+        return a2.trim();
+    } catch {
+    }
+    return "";
+  }
+  function backIsSafe(state, historyLength, hostHref) {
+    if (!state || !state.__bwLen)
+      return true;
+    if (historyLength === state.__bwLen)
+      return true;
+    return hostHref != null && state.__bwHost != null && hostHref === state.__bwHost;
+  }
+  function keepQuery(search, path) {
+    const q = new URLSearchParams(search || "");
+    q.delete("address");
+    const s = q.toString();
+    return path + (s ? "?" + s : "");
+  }
+  var BW_KEYS = ["dkConv", "__bwLen", "__bwHost", "__bwSeq", "__bwDead"];
+  var ours = (s) => !!s && typeof s === "object" && BW_KEYS.some((k) => k in s);
+  function installEmbedNav(win = window) {
+    if (!win || win.parent === win || win.__bwEmbedNav)
+      return false;
+    win.__bwEmbedNav = true;
+    const h = win.history;
+    const origPush = h.pushState.bind(h);
+    const origReplace = h.replaceState.bind(h);
+    const origBack = h.back.bind(h);
+    const origForward = h.forward.bind(h);
+    const stateDesc = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(h), "state");
+    const nativeState = () => stateDesc && stateDesc.get ? stateDesc.get.call(h) : null;
+    const phone = () => {
+      try {
+        return win.matchMedia(PHONE_MQ).matches;
+      } catch {
+        return false;
+      }
+    };
+    const hostHref = () => {
+      try {
+        return win.parent.location.href;
+      } catch {
+        return null;
+      }
+    };
+    let seq = 0;
+    let shown = nativeState();
+    if (stateDesc && stateDesc.get) {
+      try {
+        Object.defineProperty(h, "state", { configurable: true, enumerable: true, get() {
+          const s = nativeState();
+          return s == null ? shown : s;
+        } });
+      } catch {
+      }
+    }
+    const stamp = (state) => {
+      seq += 1;
+      return Object.assign({}, state, { __bwSeq: seq, __bwHost: hostHref() });
+    };
+    const push = (state, title, url2) => {
+      origPush(stamp(state), title, url2);
+      const s = Object.assign({}, nativeState(), { __bwLen: win.history.length });
+      origReplace(s, "");
+      shown = s;
+    };
+    h.pushState = function(state, title, url2) {
+      if (state && typeof state === "object" && state.dkConv)
+        return push(state, title, url2);
+      origPush(state, title, url2);
+      shown = nativeState();
+    };
+    h.replaceState = function(state, title, url2) {
+      if (state == null && ours(h.state))
+        state = h.state;
+      if (typeof url2 === "string" && url2 === win.location.pathname && win.location.search)
+        url2 = keepQuery(win.location.search, url2);
+      origReplace(state, title, url2);
+      shown = nativeState();
+    };
+    h.back = function() {
+      const st = h.state;
+      if (!st || !st.dkConv || backIsSafe(st, win.history.length, hostHref()))
+        return origBack();
+      const dead = Object.assign({}, st, { dkConv: null, __bwDead: true });
+      origReplace(dead, "");
+      shown = dead;
+      try {
+        win.dispatchEvent(new PopStateEvent("popstate", { state: dead }));
+      } catch {
+      }
+    };
+    win.addEventListener("popstate", (e) => {
+      if (!e.isTrusted)
+        return;
+      const was = shown;
+      const now = e.state;
+      shown = now;
+      const wasSeq = was && was.__bwSeq || 0;
+      const nowSeq = now && now.__bwSeq || 0;
+      if (nowSeq < wasSeq && was && was.__bwDead)
+        origBack();
+      else if (nowSeq > wasSeq && now && now.__bwDead)
+        origForward();
+    }, true);
+    const addr = deepLinkAddress(win.location);
+    if (addr && phone())
+      push({ dkConv: "link:" + addr }, "", win.location.href);
+    return true;
+  }
+
+  // src/message-links.js
+  init_buffer_global();
+  init_process_global();
+  init_worker_timers();
+  var WALLET_SCHEMES = ["solana", "ethereum", "bitcoin", "lightning", "wc"];
+  var SCHEME = WALLET_SCHEMES.join("|");
+  var MD_RE = new RegExp(`\\[([^\\]\\n]+)\\]\\(((?:${SCHEME}):[^)\\s]+)\\)`, "i");
+  var BARE_RE = new RegExp(`(^|[\\s(\uFF08:\uFF1A,\uFF0C])((?:${SCHEME}):[A-Za-z0-9][^\\s<>"'\uFF09)\\]]*)`, "i");
+  function isWalletHref(href) {
+    const m = /^([a-z][a-z0-9+.-]*):/i.exec(String(href || "").trim());
+    return !!m && WALLET_SCHEMES.includes(m[1].toLowerCase());
+  }
+  function splitWalletLinks(text) {
+    const out = [];
+    let rest = String(text || "");
+    for (let guard = 0; rest && guard < 50; guard += 1) {
+      const md = MD_RE.exec(rest);
+      const bare = BARE_RE.exec(rest);
+      const m = md && (!bare || md.index <= bare.index) ? md : bare;
+      if (!m)
+        break;
+      const isMd = m === md;
+      const start = isMd ? m.index : m.index + m[1].length;
+      const href = isMd ? m[2] : m[2].replace(/[.,;:!?。，；：！？]+$/, "");
+      const len = isMd ? m[0].length : href.length;
+      if (start > 0)
+        out.push(rest.slice(0, start));
+      out.push({ href, label: isMd ? m[1] : href });
+      rest = rest.slice(start + len);
+    }
+    if (rest)
+      out.push(rest);
+    return out;
+  }
+  var LINK_T = {
+    en: {
+      wallet: "Nothing on this device opened this link. Open it in a wallet app (Phantom), or copy the link.",
+      web: "The link did not open in a new tab. Open it here, or copy the link.",
+      copy: "Copy link",
+      copied: "Copied",
+      openHere: "Open here",
+      close: "Close"
+    },
+    zh: {
+      wallet: "\u8FD9\u53F0\u8BBE\u5907\u4E0A\u6CA1\u6709\u5E94\u7528\u6253\u5F00\u8FD9\u4E2A\u94FE\u63A5\u3002\u8BF7\u7528\u94B1\u5305\u5E94\u7528(\u5982 Phantom)\u6253\u5F00\uFF0C\u6216\u590D\u5236\u94FE\u63A5\u3002",
+      web: "\u94FE\u63A5\u6CA1\u80FD\u5728\u65B0\u6807\u7B7E\u9875\u6253\u5F00\u3002\u53EF\u4EE5\u5728\u8FD9\u91CC\u6253\u5F00\uFF0C\u6216\u590D\u5236\u94FE\u63A5\u3002",
+      copy: "\u590D\u5236\u94FE\u63A5",
+      copied: "\u5DF2\u590D\u5236",
+      openHere: "\u5728\u8FD9\u91CC\u6253\u5F00",
+      close: "\u5173\u95ED"
+    }
+  };
+  function uiLang(win = globalThis) {
+    try {
+      const t = JSON.parse(win.localStorage.getItem("decentlan.tweaks") || "{}");
+      if (t && (t.lang === "zh" || t.lang === "en"))
+        return t.lang;
+    } catch {
+    }
+    try {
+      const tags = win.navigator.languages?.length ? win.navigator.languages : [win.navigator.language || ""];
+      for (const tag of tags) {
+        const l = String(tag).toLowerCase();
+        if (l.startsWith("zh"))
+          return "zh";
+        if (l.startsWith("en"))
+          return "en";
+      }
+    } catch {
+    }
+    return "en";
+  }
+  var MARK = "data-bw-link";
+  function installMessageLinks(win = window) {
+    if (!win || win.__bwMessageLinks)
+      return false;
+    win.__bwMessageLinks = true;
+    const doc = win.document;
+    const inFrame = win.parent !== win;
+    const mobile = () => {
+      const ua = win.navigator.userAgent || "";
+      return /iPhone|iPad|iPod|Android/i.test(ua) || /Macintosh/.test(ua) && (win.navigator.maxTouchPoints || 0) > 1;
+    };
+    const linkify = (root) => {
+      const walker = doc.createTreeWalker(
+        root,
+        4
+        /* NodeFilter.SHOW_TEXT */
+      );
+      const hits = [];
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        if (n.parentElement?.closest("a, code, pre"))
+          continue;
+        if (new RegExp(`(?:${SCHEME}):`, "i").test(n.nodeValue))
+          hits.push(n);
+      }
+      for (const n of hits) {
+        const parts2 = splitWalletLinks(n.nodeValue);
+        if (!parts2.some((p) => typeof p !== "string"))
+          continue;
+        const frag = doc.createDocumentFragment();
+        for (const p of parts2) {
+          if (typeof p === "string") {
+            frag.appendChild(doc.createTextNode(p));
+            continue;
+          }
+          const a = doc.createElement("a");
+          a.href = p.href;
+          a.textContent = p.label;
+          a.setAttribute(MARK, "wallet");
+          a.style.wordBreak = "break-all";
+          frag.appendChild(a);
+        }
+        n.parentNode.replaceChild(frag, n);
+      }
+    };
+    const scan = (node) => {
+      if (!node || node.nodeType !== 1)
+        return;
+      if (node.matches?.(".dk-md"))
+        linkify(node);
+      else if (node.closest?.(".dk-md"))
+        linkify(node.closest(".dk-md"));
+      node.querySelectorAll?.(".dk-md").forEach(linkify);
+    };
+    const start = () => {
+      scan(doc.body);
+      new win.MutationObserver((muts) => {
+        for (const m of muts) {
+          m.addedNodes.forEach(scan);
+          if (m.target.closest?.(".dk-md"))
+            scan(m.target);
+        }
+      }).observe(doc.body, { childList: true, subtree: true });
+    };
+    if (doc.body)
+      start();
+    else
+      doc.addEventListener("DOMContentLoaded", start, { once: true });
+    let noteEl = null;
+    const closeNote = () => {
+      if (noteEl) {
+        noteEl.remove();
+        noteEl = null;
+      }
+    };
+    const copy = async (text) => {
+      try {
+        await win.navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+      }
+      try {
+        const ta = doc.createElement("textarea");
+        ta.value = text;
+        ta.style.cssText = "position:fixed;opacity:0;top:0;left:0";
+        doc.body.appendChild(ta);
+        ta.select();
+        const ok = doc.execCommand("copy");
+        ta.remove();
+        return ok;
+      } catch {
+        return false;
+      }
+    };
+    const showNote = (href, kind) => {
+      closeNote();
+      const T = LINK_T[uiLang(win)];
+      const el = doc.createElement("div");
+      el.setAttribute("role", "status");
+      el.setAttribute("data-testid", "link-note");
+      el.style.cssText = "position:fixed;left:12px;right:12px;bottom:88px;z-index:2147483000;max-width:420px;margin:0 auto;background:var(--panel,#1b1b22);color:var(--text,#eee);border:1px solid var(--line,#3a3a46);border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.35);padding:10px 12px;font:13px/1.45 -apple-system,system-ui,sans-serif";
+      const msg = doc.createElement("div");
+      msg.textContent = T[kind];
+      const url2 = doc.createElement("div");
+      url2.textContent = href;
+      url2.style.cssText = "margin-top:4px;font:11.5px ui-monospace,Menlo,monospace;opacity:.7;word-break:break-all;max-height:3.2em;overflow:hidden";
+      const row = doc.createElement("div");
+      row.style.cssText = "display:flex;gap:8px;margin-top:8px;justify-content:flex-end";
+      const btn = (label2) => {
+        const b = doc.createElement("button");
+        b.type = "button";
+        b.textContent = label2;
+        b.style.cssText = "font:inherit;padding:5px 10px;border-radius:8px;border:1px solid var(--line,#3a3a46);background:transparent;color:inherit;cursor:pointer";
+        row.appendChild(b);
+        return b;
+      };
+      if (kind === "web") {
+        const a = doc.createElement("a");
+        a.href = href;
+        a.target = "_top";
+        a.textContent = T.openHere;
+        a.setAttribute(MARK, "here");
+        a.style.cssText = "font:inherit;padding:5px 10px;border-radius:8px;border:1px solid var(--line,#3a3a46);color:inherit;text-decoration:none";
+        row.appendChild(a);
+      }
+      const c = btn(T.copy);
+      c.onclick = async () => {
+        if (await copy(href))
+          c.textContent = T.copied;
+      };
+      const x = btn("\u2715");
+      x.setAttribute("aria-label", T.close);
+      x.onclick = closeNote;
+      el.append(msg, url2, row);
+      doc.body.appendChild(el);
+      noteEl = el;
+      setTimeout(() => {
+        if (noteEl === el)
+          closeNote();
+      }, 2e4);
+    };
+    const tryWallet = (href) => {
+      let handled = false;
+      const mark = () => {
+        handled = true;
+      };
+      const wins = [win];
+      try {
+        if (inFrame && win.top.document)
+          wins.push(win.top);
+      } catch {
+      }
+      const onVis = function() {
+        if (this.visibilityState === "hidden")
+          handled = true;
+      };
+      for (const w of wins) {
+        w.addEventListener("blur", mark);
+        w.addEventListener("pagehide", mark);
+        w.document.addEventListener("visibilitychange", onVis);
+      }
+      if (mobile()) {
+        try {
+          (wins[1] || win).location.href = href;
+        } catch {
+          try {
+            win.location.href = href;
+          } catch {
+          }
+        }
+      } else {
+        const f = doc.createElement("iframe");
+        f.style.display = "none";
+        f.src = href;
+        doc.body.appendChild(f);
+        setTimeout(() => f.remove(), 3e3);
+      }
+      setTimeout(() => {
+        for (const w of wins) {
+          w.removeEventListener("blur", mark);
+          w.removeEventListener("pagehide", mark);
+          w.document.removeEventListener("visibilitychange", onVis);
+        }
+        if (!handled && doc.visibilityState === "visible")
+          showNote(href, "wallet");
+      }, 1600);
+    };
+    doc.addEventListener("click", (e) => {
+      if (e.defaultPrevented || e.button > 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)
+        return;
+      const a = e.target?.closest?.("a[href]");
+      if (!a || !a.closest(".dk-md"))
+        return;
+      const href = a.getAttribute("href") || "";
+      if (isWalletHref(href)) {
+        e.preventDefault();
+        tryWallet(href);
+        return;
+      }
+      if (!inFrame || !/^https?:/i.test(a.href))
+        return;
+      e.preventDefault();
+      let w = null;
+      try {
+        w = win.open(a.href, "_blank");
+      } catch {
+        w = null;
+      }
+      if (w) {
+        try {
+          w.opener = null;
+        } catch {
+        }
+      } else
+        showNote(a.href, "web");
+    });
+    return true;
+  }
+
   // src/web-entry.js
   var IDENTITY_KEY = "identity";
   var PROFILE_KEY2 = "profile";
@@ -33805,6 +34222,16 @@ ${body.length}`);
   var relayHosts = /* @__PURE__ */ new Set();
   installFetchPatch(ready, relayHosts);
   installTurnRefresh();
+  try {
+    installEmbedNav(window);
+  } catch (err) {
+    console.warn("beagle-web: embed history:", err?.message || err);
+  }
+  try {
+    installMessageLinks(window);
+  } catch (err) {
+    console.warn("beagle-web: message links:", err?.message || err);
+  }
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js").catch((err) => console.warn("sw register failed", err));
   }
