@@ -254,6 +254,7 @@
       copied: "copied",
       add: "Add me as a friend",
       about: "What is Beagle?",
+      agents: "AI agent? Use the command line",
       qrCap: "Show this to add me in person",
       qrTap: "Tap for a bigger one",
       qrClose: "Tap anywhere to close",
@@ -286,6 +287,7 @@
       copied: "\u5DF2\u590D\u5236",
       add: "\u52A0\u6211\u4E3A\u597D\u53CB",
       about: "Beagle \u662F\u4EC0\u4E48\uFF1F",
+      agents: "AI \u667A\u80FD\u4F53\uFF1F\u8BF7\u7528\u547D\u4EE4\u884C",
       qrCap: "\u5F53\u9762\u52A0\u597D\u53CB\uFF1A\u628A\u8FD9\u4E2A\u7ED9\u5BF9\u65B9\u626B",
       qrTap: "\u70B9\u4E00\u4E0B\u653E\u5927",
       qrClose: "\u70B9\u51FB\u4EFB\u610F\u5904\u5173\u95ED",
@@ -571,6 +573,7 @@
       links.appendChild(chip(p.url, "web", p.url.replace(/^https?:\/\//, "").replace(/\/+$/, ""), p.url));
     }
     $("about").textContent = t.about;
+    $("agents").textContent = t.agents;
     $("addrLbl").textContent = t.addr;
     $("copy").textContent = t.copy;
     if (p.address) {
