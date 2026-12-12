@@ -10987,7 +10987,121 @@ ${peer.address}`
       dismiss: "\u77E5\u9053\u4E86"
     }
   };
+  var DK_LIMITS_T = {
+    en: {
+      title: "Beagle Web has limits.",
+      items: [
+        "Your Beagle ID lives only in this browser. Clearing site data, a private window, or Safari after 7 days without a visit can erase it. Download your key file now.",
+        "You are online only while this tab is open. The phone and desktop apps stay reachable.",
+        "Files and calls are slower than in the apps.",
+        "Use one tab, and one copy of your ID at a time. After you move your key somewhere else, close this one.",
+        "Agents: use the command line (beagle.chat/agents) or MCP, not this page."
+      ],
+      move: "To keep or move your ID: Key backup \u2192 \u201CDownload key file\u201D here, then \u201CRestore from file\u201D in the other browser, site or command line.",
+      backup: "Open Key backup",
+      more: "more",
+      less: "less",
+      dismiss: "Got it"
+    },
+    zh: {
+      title: "Beagle \u7F51\u9875\u7248\u6709\u8FD9\u4E9B\u9650\u5236\u3002",
+      items: [
+        "\u4F60\u7684 Beagle ID \u53EA\u5B58\u5728\u8FD9\u4E2A\u6D4F\u89C8\u5668\u91CC\u3002\u6E05\u9664\u7F51\u7AD9\u6570\u636E\u3001\u7528\u65E0\u75D5\u7A97\u53E3\uFF0C\u6216\u5728 Safari \u91CC 7 \u5929\u6CA1\u6253\u5F00\uFF0C\u90FD\u53EF\u80FD\u628A\u5B83\u5220\u6389\u3002\u73B0\u5728\u5C31\u4E0B\u8F7D\u5BC6\u94A5\u6587\u4EF6\u3002",
+        "\u53EA\u6709\u8FD9\u4E2A\u6807\u7B7E\u9875\u5F00\u7740\u65F6\uFF0C\u4F60\u624D\u5728\u7EBF\u3002\u624B\u673A\u548C\u684C\u9762 app \u4E00\u76F4\u80FD\u6536\u5230\u6D88\u606F\u3002",
+        "\u6587\u4EF6\u548C\u901A\u8BDD\u6BD4 app \u91CC\u6162\u3002",
+        "\u53EA\u5F00\u4E00\u4E2A\u6807\u7B7E\u9875\uFF0C\u540C\u4E00\u4E2A ID \u540C\u4E00\u65F6\u95F4\u53EA\u7528\u4E00\u5904\u3002\u628A\u5BC6\u94A5\u642C\u5230\u522B\u5904\u540E\uFF0C\u5173\u6389\u8FD9\u91CC\u3002",
+        "Agent \u8BF7\u7528\u547D\u4EE4\u884C\uFF08beagle.chat/agents\uFF09\u6216 MCP\uFF0C\u4E0D\u8981\u7528\u8FD9\u4E2A\u7F51\u9875\u3002"
+      ],
+      move: "\u4FDD\u5B58\u6216\u642C\u8D70\u4F60\u7684 ID\uFF1A\u5728\u300C\u5BC6\u94A5\u5907\u4EFD\u300D\u91CC\u70B9\u300C\u4E0B\u8F7D\u5BC6\u94A5\u6587\u4EF6\u300D\uFF0C\u518D\u5230\u53E6\u4E00\u4E2A\u6D4F\u89C8\u5668\u3001\u7F51\u7AD9\u6216\u547D\u4EE4\u884C\u91CC\u300C\u4ECE\u6587\u4EF6\u6062\u590D\u300D\u3002",
+      backup: "\u6253\u5F00\u5BC6\u94A5\u5907\u4EFD",
+      more: "\u66F4\u591A",
+      less: "\u6536\u8D77",
+      dismiss: "\u77E5\u9053\u4E86"
+    }
+  };
+  var DK_KEY_NAV = { profile: ["Profile", "\u6211\u7684"], card: ["Key backup", "\u5BC6\u94A5\u5907\u4EFD"] };
+  function dkOpenKeyBackup() {
+    const find = () => [...document.querySelectorAll("span")].find((s) => DK_KEY_NAV.card.includes((s.textContent || "").trim()));
+    const show = (label) => {
+      const card = label.parentElement && label.parentElement.parentElement;
+      if (!card)
+        return;
+      card.setAttribute("data-testid", "key-backup-card");
+      card.scrollIntoView({ block: "center", behavior: "smooth" });
+      const box = label.parentElement.nextElementSibling || card;
+      const was = box.style.boxShadow;
+      box.style.boxShadow = "0 0 0 2px var(--accent, #7c5cff)";
+      setTimeout(() => {
+        box.style.boxShadow = was;
+      }, 2400);
+    };
+    const now = find();
+    if (now) {
+      show(now);
+      return;
+    }
+    const btn = [...document.querySelectorAll("button[title]")].find((b) => DK_KEY_NAV.profile.includes(b.title));
+    if (btn)
+      btn.click();
+    let tries = 0;
+    const poll = setInterval(() => {
+      const l = find();
+      if (l || ++tries > 40) {
+        clearInterval(poll);
+        if (l)
+          show(l);
+      }
+    }, 75);
+  }
+  function DkLimitsNotice({ lang }) {
+    const W = DK_LIMITS_T[lang === "zh" ? "zh" : "en"];
+    const key = "dk-browser-notice-limits";
+    const [hidden, setHidden] = React.useState(() => {
+      try {
+        return localStorage.getItem(key) === "1";
+      } catch (e) {
+        return false;
+      }
+    });
+    const narrow = typeof window !== "undefined" && window.innerWidth < 640;
+    const [expanded, setExpanded] = React.useState(!narrow);
+    React.useEffect(() => {
+      obInstallCss();
+    }, []);
+    if (hidden)
+      return null;
+    const linkBtn = { background: "none", border: "none", cursor: "pointer", padding: "2px 6px", fontFamily: "var(--ui)", fontSize: 12, color: "var(--faint)" };
+    return /* @__PURE__ */ React.createElement("div", { "data-testid": "limits-notice", style: {
+      display: "flex",
+      alignItems: "flex-start",
+      gap: 12,
+      padding: "10px 16px",
+      background: "var(--chip)",
+      borderBottom: "1px solid var(--line)",
+      flexShrink: 0,
+      maxHeight: "45vh",
+      overflowY: "auto"
+    } }, /* @__PURE__ */ React.createElement("span", { style: { paddingTop: 2 } }, /* @__PURE__ */ React.createElement(Icon, { name: "alert", size: 15, stroke: 2, color: "var(--faint)" })), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0, fontFamily: "var(--ui)", fontSize: 12.5, color: "var(--text)", lineHeight: 1.5 } }, /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 600 } }, W.title, " ", /* @__PURE__ */ React.createElement("button", { onClick: () => setExpanded((v) => !v), style: { ...linkBtn, padding: 0, textDecoration: "underline" } }, expanded ? W.less : W.more)), expanded && /* @__PURE__ */ React.createElement("ul", { style: { margin: "4px 0 0", paddingLeft: 18 } }, W.items.map((x, i) => /* @__PURE__ */ React.createElement("li", { key: i }, x))), expanded && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 4, color: "var(--dim)" } }, W.move), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 6 } }, /* @__PURE__ */ React.createElement("button", { "data-testid": "limits-key-backup", onClick: dkOpenKeyBackup, style: {
+      padding: "5px 12px",
+      borderRadius: 8,
+      border: "1px solid var(--line)",
+      background: "var(--accent)",
+      color: "#fff",
+      fontFamily: "var(--ui)",
+      fontSize: 12,
+      cursor: "pointer"
+    } }, W.backup))), /* @__PURE__ */ React.createElement("button", { onClick: () => {
+      try {
+        localStorage.setItem(key, "1");
+      } catch (e) {
+      }
+      setHidden(true);
+    }, style: linkBtn }, W.dismiss));
+  }
   function DkBrowserNotice2({ lang }) {
+    return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(DkLimitsNotice, { lang }), /* @__PURE__ */ React.createElement(DkBrowserNote, { lang }));
+  }
+  function DkBrowserNote({ lang }) {
     const browser = React.useMemo(dkBrowser, []);
     const [store, setStore] = React.useState(() => dkStorageMode());
     React.useEffect(() => {

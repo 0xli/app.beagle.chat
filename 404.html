@@ -179,11 +179,14 @@ if (location.protocol === "http:" && !/^(localhost|127\.|10\.|192\.168\.|172\.(1
     <div id="qrFullClose" class="qr-full-close"></div>
   </div>
 
-  <p class="foot"><a id="about" href="https://beagle.chat" target="_blank" rel="noopener">What is Beagle?</a> · <a href="/">app.beagle.chat</a> · <a href="/privacy.html">privacy</a></p>
+  <!-- The web app's name is web.beagle.chat (Weili 2026-12-12: "app" was taken
+       for the phone app). href stays "/": this page is served on app.beagle.chat
+       too, and an existing user's identity lives in that origin's storage. -->
+  <p class="foot"><a id="about" href="https://beagle.chat" target="_blank" rel="noopener">What is Beagle?</a> · <a href="/">web.beagle.chat</a> · <a href="/privacy.html">privacy</a></p>
 
 <!-- The QR generator the app already ships (src/ui/vendor). Deferred: the
      card must not wait on 56 KB to draw a person. -->
 <script defer src="/vendor/qrcode.js"></script>
 <script>globalThis.__BEAGLE_BRIDGE__ = "wss://bridge.beagle.chat/relay-ws,wss://im.beagle.chat/relay-ws";</script>
-<script src="/profile/profile.js?v=42da70815b"></script>
+<script src="/profile/profile.js?v=33e0178541"></script>
 </body></html>
