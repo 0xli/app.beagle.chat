@@ -1,4 +1,4 @@
-globalThis.__BEAGLE_BUILD__={"id":"325c7be-mx9w7hh7","web":"325c7be","peer":"0.1.189-rc.4","ui":"0.2.57","webrtc":"0.3.3","builtAt":"2026-12-05T04:08:39.739Z"};
+globalThis.__BEAGLE_BUILD__={"id":"52d4048-mxjzxoqa","web":"52d4048","peer":"0.1.189-rc.4","ui":"0.2.57","webrtc":"0.3.3","builtAt":"2026-12-12T05:50:42.802Z"};
 (() => {
   var __create = Object.create;
   var __defProp = Object.defineProperty;
@@ -28924,6 +28924,41 @@ ${ts}`);
     };
   }
 
+  // src/thread-page.js
+  init_buffer_global();
+  init_process_global();
+  init_worker_timers();
+  function createThreadPager({
+    windowMs = 5 * 6e4,
+    slackMs = 3e4,
+    maxAgeMs = 24 * 36e5,
+    max = 1e3,
+    now = () => Date.now()
+  } = {}) {
+    const lastAsked = /* @__PURE__ */ new Map();
+    return async function threadPage2({ peer, limit, before, read }) {
+      if (before !== void 0 && before !== null)
+        return read(limit);
+      const t = now();
+      const key2 = `${peer}|${limit}`;
+      const prev = lastAsked.get(key2);
+      lastAsked.set(key2, t);
+      if (lastAsked.size > 500)
+        lastAsked.delete(lastAsked.keys().next().value);
+      let from2 = t - windowMs;
+      if (prev !== void 0 && t - prev < maxAgeMs)
+        from2 = Math.min(from2, prev - slackMs);
+      const rows = await read(limit) || [];
+      if (rows.length < limit || !(rows[0]?.ts > from2))
+        return rows;
+      const wide = await read(Math.max(limit, max)) || [];
+      let i = wide.findIndex((m) => (m?.ts ?? 0) >= from2);
+      if (i < 0)
+        i = wide.length;
+      return wide.slice(Math.max(0, Math.min(i, wide.length - limit)));
+    };
+  }
+
   // node_modules/@decentnetwork/beagle-ui/dist/wallet-proof.js
   init_buffer_global();
   init_process_global();
@@ -33040,6 +33075,7 @@ ${body.length}`);
       return messages;
     }
   }
+  var threadPage = createThreadPager();
   function historyPage(url2, fallbackLimit) {
     const n = Number(url2.searchParams.get("limit"));
     const b = Number(url2.searchParams.get("before"));
@@ -33282,7 +33318,7 @@ ${body.length}`);
           if (!peer)
             return json({ chats: {} });
           const { limit, before } = historyPage(url2, 500);
-          const messages = await historyFor2(peer, limit, before);
+          const messages = await threadPage({ peer, limit, before, read: (n) => historyFor2(peer, n, before) });
           return json({ chats: { [peer]: await withGreetings(peer, messages, { limit, before }) } });
         }
         case "GET /api/punk-list": {
@@ -33493,10 +33529,10 @@ ${body.length}`);
         case "GET /api/chat-history": {
           const peer = url2.searchParams.get("peer") || void 0;
           const { limit, before } = historyPage(url2, 200);
-          const r = await call("chat-history", { userid: peer, limit, before });
-          const messages = r.data?.messages ?? [];
           if (!peer)
             return json({ chats: {} });
+          const read = async (n) => (await call("chat-history", { userid: peer, limit: n, before })).data?.messages ?? [];
+          const messages = await threadPage({ peer, limit, before, read });
           return json({ chats: { [peer]: await withGreetings(peer, messages, { limit, before }) } });
         }
         case "POST /api/chat-send":
