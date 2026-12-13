@@ -1,4 +1,4 @@
-globalThis.__BEAGLE_BUILD__={"id":"4e989a6-mxksr5g9","web":"4e989a6","peer":"0.1.189-rc.4","ui":"0.2.57","webrtc":"0.3.3","builtAt":"2026-12-12T19:17:26.745Z"};
+globalThis.__BEAGLE_BUILD__={"id":"dda9b69-mxl7lb0m","web":"dda9b69","peer":"0.1.189-rc.4","ui":"0.2.57","webrtc":"0.3.3","builtAt":"2026-12-13T02:12:48.262Z"};
 (() => {
   var __create = Object.create;
   var __defProp = Object.defineProperty;
@@ -28821,6 +28821,43 @@ ${ts}`);
     return out;
   }
 
+  // src/keyfile-friends.js
+  init_buffer_global();
+  init_process_global();
+  init_worker_timers();
+  var USERID_RE = /^[1-9A-HJ-NP-Za-km-z]{43,45}$/;
+  var ADDRESS_RE = /^[1-9A-HJ-NP-Za-km-z]{50,54}$/;
+  var MAX_FRIENDS = 2e3;
+  var MAX_NAME = 128;
+  function keyFileFriends(rows) {
+    const out = [];
+    const seen = /* @__PURE__ */ new Set();
+    for (const f of Array.isArray(rows) ? rows : []) {
+      if (!f || typeof f !== "object" || f.status === "removed")
+        continue;
+      const userid = String(f.userid ?? f.userId ?? f.id ?? "");
+      if (!USERID_RE.test(userid) || seen.has(userid))
+        continue;
+      seen.add(userid);
+      const e = { userid };
+      if (typeof f.address === "string" && ADDRESS_RE.test(f.address))
+        e.address = f.address;
+      const name = [f.alias, f.name].find((n) => typeof n === "string" && n && n !== userid);
+      if (name)
+        e.name = name.slice(0, MAX_NAME);
+      if (f.pending === true || f.status === "requested")
+        e.pending = true;
+      out.push(e);
+      if (out.length >= MAX_FRIENDS)
+        break;
+    }
+    return out;
+  }
+  function withFriends(blob, rows) {
+    const friends = keyFileFriends(rows);
+    return friends.length ? { ...blob, friends } : blob;
+  }
+
   // src/friend-greetings.js
   init_buffer_global();
   init_process_global();
@@ -28975,15 +29012,15 @@ ${ts}`);
   var PROOF_KEY = { eth: "proof.eth", sol: "proof.sol" };
   var HEAD = "Beagle wallet binding";
   var LINE = "I bind this wallet to my Beagle identity.";
-  var ADDRESS_RE = { eth: /^0x[0-9a-fA-F]{40}$/, sol: /^[1-9A-HJ-NP-Za-km-z]{32,44}$/ };
-  var USERID_RE = /^[1-9A-HJ-NP-Za-km-z]{32,48}$/;
+  var ADDRESS_RE2 = { eth: /^0x[0-9a-fA-F]{40}$/, sol: /^[1-9A-HJ-NP-Za-km-z]{32,44}$/ };
+  var USERID_RE2 = /^[1-9A-HJ-NP-Za-km-z]{32,48}$/;
   var ISSUED_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
   function isWalletAddress(chain, address) {
-    const re2 = ADDRESS_RE[chain];
+    const re2 = ADDRESS_RE2[chain];
     return !!re2 && typeof address === "string" && re2.test(address);
   }
   function walletProofMessage({ userid, chain, address, issued }) {
-    if (!USERID_RE.test(String(userid || "")))
+    if (!USERID_RE2.test(String(userid || "")))
       throw new Error("wallet proof: bad userid");
     if (!isWalletAddress(chain, address))
       throw new Error("wallet proof: bad chain or address");
@@ -33182,7 +33219,7 @@ ${body.length}`);
             const blob = host.exportBlob();
             if (!blob?.secretKey)
               return json({ ok: false, error: "no identity yet" });
-            return json({ ok: true, data: blob });
+            return json({ ok: true, data: withFriends(blob, await peerSnapshot()) });
           } catch (err) {
             return json({ ok: false, error: String(err?.message || err) });
           }
@@ -33589,7 +33626,13 @@ ${body.length}`);
             const blob = host.exportBlob();
             if (!blob?.secretKey)
               return json({ ok: false, error: "no identity yet" });
-            return json({ ok: true, data: blob });
+            let rows = null;
+            try {
+              rows = (await call("friends-list"))?.data?.friends ?? null;
+            } catch {
+              rows = null;
+            }
+            return json({ ok: true, data: withFriends(blob, rows ?? await peerSnapshot()) });
           } catch (err) {
             return json({ ok: false, error: String(err?.message || err) });
           }
