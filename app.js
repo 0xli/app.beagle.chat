@@ -3495,7 +3495,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       display: "flex",
       alignItems: "flex-start",
       gap: 8
-    } }, /* @__PURE__ */ React.createElement("span", { style: { flex: 1 } }, T.deepLinkConfirm || "\u901A\u8FC7\u94FE\u63A5\u6DFB\u52A0\u8FD9\u4F4D\u597D\u53CB? \u70B9\u300C\u6DFB\u52A0\u300D\u53D1\u9001\u597D\u53CB\u8BF7\u6C42 / Add this contact from the link? Tap Add to send a friend request."), /* @__PURE__ */ React.createElement(Btn, { size: "sm", icon: "x", title: T.cancel || "Dismiss", onClick: dismissDeepLink, style: { flexShrink: 0 } })), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 7 } }, /* @__PURE__ */ React.createElement(
+    } }, /* @__PURE__ */ React.createElement("span", { style: { flex: 1 } }, T.deepLinkConfirm || "Add this contact from the link? Tap Add to send a friend request."), /* @__PURE__ */ React.createElement(Btn, { size: "sm", icon: "x", title: T.cancel || "Dismiss", onClick: dismissDeepLink, style: { flexShrink: 0 } })), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 7 } }, /* @__PURE__ */ React.createElement(
       "input",
       {
         value: addr,
@@ -4187,7 +4187,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
         "button",
         {
           onClick: () => onTheater({ kind: rtcFile.media, url: rtcFile.url, name: rtcFile.name }),
-          title: "theater / \u7F51\u9875\u5168\u5C4F",
+          title: T.mediaTheater || "theater",
           style: mediaBtnStyle
         },
         /* @__PURE__ */ React.createElement(Icon, { name: "theater", size: 16, stroke: 2, color: "#fff" })
@@ -4200,7 +4200,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
             if (el && el.requestFullscreen)
               el.requestFullscreen();
           },
-          title: "fullscreen / \u5168\u5C4F",
+          title: T.mediaFullscreen || "fullscreen",
           style: mediaBtnStyle
         },
         /* @__PURE__ */ React.createElement(Icon, { name: "maximize", size: 16, stroke: 2, color: "#fff" })
@@ -4254,7 +4254,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
             "button",
             {
               onClick: () => onTheater({ kind: m.file.media, url: dkFileUrl(m.file.name), name: m.file.name }),
-              title: "theater / \u7F51\u9875\u5168\u5C4F",
+              title: T.mediaTheater || "theater",
               style: mediaBtnStyle
             },
             /* @__PURE__ */ React.createElement(Icon, { name: "theater", size: 16, stroke: 2, color: "#fff" })
@@ -4267,14 +4267,14 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
                 if (el && el.requestFullscreen)
                   el.requestFullscreen();
               },
-              title: "fullscreen / \u5168\u5C4F",
+              title: T.mediaFullscreen || "fullscreen",
               style: mediaBtnStyle
             },
             /* @__PURE__ */ React.createElement(Icon, { name: "maximize", size: 16, stroke: 2, color: "#fff" })
           ))), m.file.media === "audio" && m.file.voice && /* @__PURE__ */ React.createElement("span", { style: { display: "inline-flex", alignItems: "center", gap: 6, padding: "0 2px", fontFamily: "var(--ui)", fontSize: 12, color: "var(--dim)" } }, /* @__PURE__ */ React.createElement(Icon, { name: "mic", size: 14, stroke: 2, color: "var(--accent)" }), T && T.voiceMessage || "Voice message", m.file.durationMs ? " \xB7 " + formatDuration(m.file.durationMs) : ""), m.file.media === "audio" && /* @__PURE__ */ React.createElement("audio", { src: dkFileUrl(m.file.name), controls: true, style: { width: "100%" } }), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, padding: "0 2px" } }, /* @__PURE__ */ React.createElement("span", { style: { flex: 1, minWidth: 0, fontFamily: "var(--mono)", fontSize: 11, color: "var(--faint)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, m.file.name), /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 11, color: "var(--faint)", flexShrink: 0 } }, m.file.size), onReveal && /* @__PURE__ */ React.createElement(
             "button",
             {
-              title: T.revealInFinder || "\u5728\u6587\u4EF6\u7BA1\u7406\u5668\u4E2D\u663E\u793A / Show in file manager",
+              title: T.revealInFinder || "Show in file manager",
               onClick: (e) => {
                 e.stopPropagation();
                 onReveal(m.file.name);
@@ -4314,7 +4314,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
               onReveal && /* @__PURE__ */ React.createElement(
                 "button",
                 {
-                  title: T.revealInFinder || "\u5728\u6587\u4EF6\u7BA1\u7406\u5668\u4E2D\u663E\u793A / Show in file manager",
+                  title: T.revealInFinder || "Show in file manager",
                   onClick: (e) => {
                     e.stopPropagation();
                     onReveal(m.file.name);
@@ -4377,7 +4377,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
             onReveal && /* @__PURE__ */ React.createElement(
               "button",
               {
-                title: T.revealInFinder || "\u5728\u6587\u4EF6\u7BA1\u7406\u5668\u4E2D\u663E\u793A / Show in file manager",
+                title: T.revealInFinder || "Show in file manager",
                 onClick: (e) => {
                   e.stopPropagation();
                   onReveal(m.file.name);
@@ -4471,8 +4471,8 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
         const via = !mine ? m.via : sentDone ? m.via === "offline" ? "offline" : "online" : null;
         if (!via)
           return null;
-        const title = mine ? via === "offline" ? T.viaOutOffline || "posted to the offline relay \u2014 they get it when they come online" : T.viaOutOnline || "sent over a live session (online)" : via === "offline" ? "delivered via express relay (offline)" : "delivered over a live session (online)";
-        return /* @__PURE__ */ React.createElement("span", { title, style: { fontFamily: "var(--mono)", fontSize: 9, color: via === "offline" ? "#f59e0b" : "var(--faint)" } }, via === "offline" ? "\u79BB\u7EBF" : "\u5728\u7EBF");
+        const title = mine ? via === "offline" ? T.viaOutOffline || "posted to the offline relay \u2014 they get it when they come online" : T.viaOutOnline || "sent over a live session (online)" : via === "offline" ? T.viaInOffline || "delivered via express relay (offline)" : T.viaInOnline || "delivered over a live session (online)";
+        return /* @__PURE__ */ React.createElement("span", { title, style: { fontFamily: "var(--mono)", fontSize: 9, color: via === "offline" ? "#f59e0b" : "var(--faint)" } }, via === "offline" ? T.viaOffline || "offline" : T.viaOnline || "online");
       })(), !selMode && copyText && /* @__PURE__ */ React.createElement(
         "button",
         {
@@ -5542,6 +5542,46 @@ ${peer.address}`
     }
     return { name, ens, description, avatarUrl, punkId, userid, address, rows, links, client };
   }
+  var PLUS_STATUS_BASE = "https://mcp.beagle.chat/pro/";
+  var lang2 = (lang) => lang === "zh" ? "zh" : "en";
+  function plusAskLink(userid, lang) {
+    const id = String(userid || "").trim();
+    if (!id)
+      return "";
+    return `https://beagle.chat/${lang2(lang)}/plus/?for=${encodeURIComponent(id)}`;
+  }
+  function plusAskText(userid, lang) {
+    const link = plusAskLink(userid, lang);
+    if (!link)
+      return "";
+    return lang2(lang) === "zh" ? `\u5E2E\u6211\u5F00\u901A Beagle Plus\uFF08\u4E00\u5E74 US$9.99\uFF0C\u53EF\u7528\u5FAE\u4FE1\u652F\u4ED8\u3001\u652F\u4ED8\u5B9D\u6216\u94F6\u884C\u5361\uFF09\uFF1A${link}` : `Help me get Beagle Plus (US$9.99 for a year; WeChat Pay, Alipay or card): ${link}`;
+  }
+  function plusActive(status, now = Date.now()) {
+    if (!status || typeof status !== "object" || typeof status.pro !== "boolean")
+      return null;
+    if (!status.pro)
+      return false;
+    const end = status.expiresAt ? Date.parse(status.expiresAt) : NaN;
+    return Number.isFinite(end) ? end > now : true;
+  }
+  async function fetchPlusStatus(userid, { fetchImpl = globalThis.fetch, timeoutMs = 8e3 } = {}) {
+    const id = String(userid || "").trim();
+    if (!id || typeof fetchImpl !== "function")
+      return null;
+    const ctl = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : null;
+    try {
+      const r = await fetchImpl(PLUS_STATUS_BASE + encodeURIComponent(id), { credentials: "omit", signal: ctl ? ctl.signal : void 0 });
+      if (!r || !r.ok)
+        return null;
+      return await r.json();
+    } catch (e) {
+      return null;
+    } finally {
+      if (timer)
+        clearTimeout(timer);
+    }
+  }
   function CopyBtn({ value, copiedText = "Copied", copyFailedText = "Copy failed", copyTitle = "Copy" }) {
     const [status, setStatus] = React.useState(null);
     const timer = React.useRef(null);
@@ -5634,6 +5674,46 @@ ${peer.address}`
     const share = () => navigator.share({ title: (me.name || "Beagle") + " \xB7 Beagle", text: zh ? "\u5728 Beagle \u4E0A\u52A0\u6211\u4E3A\u597D\u53CB" : "Add me on Beagle", url: link }).catch(() => {
     });
     return /* @__PURE__ */ React.createElement("div", { onClick: onClose, style: { position: "fixed", inset: 0, zIndex: 90, background: "color-mix(in oklab, #000, transparent 38%)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 } }, /* @__PURE__ */ React.createElement("div", { onClick: (e) => e.stopPropagation(), style: { width: 360, maxWidth: "100%", background: "var(--panel)", border: "1px solid var(--line)", borderRadius: 16, padding: 18, display: "flex", flexDirection: "column", alignItems: "center", gap: 14 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10, alignSelf: "stretch" } }, /* @__PURE__ */ React.createElement(DkAvatar, { peer: { ...me, id: me.userId, agent: false }, size: 34, radius: 9, dot: false }), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--mono)", fontSize: 13.5, fontWeight: 700, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, zh ? "\u5206\u4EAB\u6211\u7684\u94FE\u63A5" : "Share my link"), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 11.5, color: "var(--faint)" } }, zh ? "\u5BF9\u65B9\u6253\u5F00\u5373\u53EF\u52A0\u4F60\u4E3A\u597D\u53CB" : "Anyone who opens it can add you")), /* @__PURE__ */ React.createElement(Btn, { icon: "x", size: "sm", onClick: onClose })), link ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(DkQr, { value: link, px: 220 }), /* @__PURE__ */ React.createElement("div", { style: { alignSelf: "stretch", fontFamily: "var(--mono)", fontSize: 12, color: "var(--text)", wordBreak: "break-all", textAlign: "center", lineHeight: 1.5, padding: "8px 10px", borderRadius: 8, background: "var(--panel-2)", border: "1px solid var(--line)" } }, link), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 8, alignSelf: "stretch" } }, /* @__PURE__ */ React.createElement(Btn, { tone: "solid", icon: copied ? "check" : "copy", size: "lg", onClick: copy, style: { flex: 1 } }, copied ? zh ? "\u5DF2\u590D\u5236" : "Copied" : zh ? "\u590D\u5236\u94FE\u63A5" : "Copy link"), canShare && /* @__PURE__ */ React.createElement(Btn, { icon: "share", size: "lg", onClick: share, style: { flex: 1 } }, zh ? "\u5206\u4EAB" : "Share"))) : /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 12.5, color: "var(--faint)", padding: 24 } }, zh ? "\u8EAB\u4EFD\u8FD8\u6CA1\u51C6\u5907\u597D" : "Your identity is not ready yet.")));
+  }
+  function DkPlusAsk({ me, zh }) {
+    const userid = me && me.userId;
+    const [active, setActive] = React.useState(null);
+    const [copied, setCopied] = React.useState(false);
+    const timer = React.useRef(null);
+    React.useEffect(() => {
+      let live = true;
+      setActive(null);
+      if (userid)
+        fetchPlusStatus(userid).then((st) => {
+          if (live)
+            setActive(plusActive(st));
+        });
+      return () => {
+        live = false;
+      };
+    }, [userid]);
+    React.useEffect(() => () => {
+      if (timer.current)
+        clearTimeout(timer.current);
+    }, []);
+    if (active !== false)
+      return null;
+    const text = plusAskText(userid, zh ? "zh" : "en");
+    const ask = () => {
+      dkCopy(text);
+      setCopied(true);
+      if (timer.current)
+        clearTimeout(timer.current);
+      timer.current = setTimeout(() => setCopied(false), 1800);
+      if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+        try {
+          navigator.share({ text }).catch(() => {
+          });
+        } catch (e) {
+        }
+      }
+    };
+    return /* @__PURE__ */ React.createElement(Card, { label: "Beagle Plus" }, /* @__PURE__ */ React.createElement("div", { className: "dk-wrap", style: { display: "flex", alignItems: "center", gap: 13, rowGap: 10, padding: "14px 16px" } }, /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 180 } }, /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 12.5, color: "var(--dim)" } }, zh ? "\u522B\u4EBA\u53EF\u4EE5\u5E2E\u4F60\u4ED8\uFF0C\u5BF9\u65B9\u4E0D\u9700\u8981 Beagle \u8D26\u53F7\u3002" : "Someone else can pay for it. They do not need a Beagle account.")), /* @__PURE__ */ React.createElement("span", { "aria-live": "polite", style: { display: "inline-flex", flexShrink: 0 } }, /* @__PURE__ */ React.createElement(Btn, { tone: copied ? "ok" : "solid", icon: copied ? "check" : "share", size: "sm", onClick: ask }, copied ? zh ? "\u5DF2\u590D\u5236" : "Copied" : zh ? "\u8BF7\u522B\u4EBA\u5E2E\u6211\u4ED8" : "Ask someone to pay"))));
   }
   function Card({ label, children, trailing }) {
     return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 10 } }, /* @__PURE__ */ React.createElement(Section, { label, trailing }), /* @__PURE__ */ React.createElement("div", { style: { borderRadius: 11, border: "1px solid var(--line)", overflow: "hidden", background: "var(--panel)" } }, children));
@@ -6377,7 +6457,7 @@ ${peer.address}`
       },
       upAvatar ? /* @__PURE__ */ React.createElement("img", { src: upAvatar, alt: "", width: 68, height: 68, style: { width: 68, height: 68, borderRadius: 16, objectFit: "cover", background: "var(--panel-2)" } }) : punkId != null ? /* @__PURE__ */ React.createElement(DkPunkAvatar, { id: punkId, size: 68, radius: 16, fallbackSeed: me.userId }) : /* @__PURE__ */ React.createElement(DkIdenticon, { seed: me.userId, size: 68, radius: 16 }),
       canSetAvatar ? /* @__PURE__ */ React.createElement("span", { style: { position: "absolute", right: -5, bottom: -5, width: 24, height: 24, borderRadius: 999, background: "var(--accent)", border: "3px solid var(--panel)", display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box" } }, /* @__PURE__ */ React.createElement(Icon, { name: "camera", size: 12, stroke: 2.2, color: "#fff" })) : /* @__PURE__ */ React.createElement("span", { style: { position: "absolute", right: -3, bottom: -3, width: 18, height: 18, borderRadius: 999, background: "var(--online)", border: "3px solid var(--panel)" } })
-    ), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { className: "dk-wrap", style: { display: "flex", alignItems: "center", gap: 10, rowGap: 4 } }, /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 22, fontWeight: 700, letterSpacing: -0.5, color: "var(--text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0, maxWidth: "100%" } }, me.name), /* @__PURE__ */ React.createElement(Tag, { tone: "ok" }, "online"), me.isExit && /* @__PURE__ */ React.createElement(Tag, { tone: "warn" }, "exit", me.exitRegion ? ` \xB7 ${me.exitRegion.toUpperCase()}` : "")), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--mono)", fontSize: 13, color: "var(--dim)", marginTop: 4, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, me.handle), me.description ? /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 12.5, color: "var(--faint)", marginTop: 3 } }, me.description) : null), /* @__PURE__ */ React.createElement(Btn, { icon: "edit", onClick: () => setEditing(true) }, T.editProfile)), /* @__PURE__ */ React.createElement(Card, { label: T.identity }, /* @__PURE__ */ React.createElement(FieldRow, { T, label: T.userId, value: me.userId, copy: true, qr: true, onQr: (v, l) => setQr({ value: v, label: l }) }), /* @__PURE__ */ React.createElement(FieldRow, { T, label: T.carrierAddr, value: me.carrier, copy: true, qr: true, onQr: (v, l) => setQr({ value: v, label: l }) }), /* @__PURE__ */ React.createElement(FieldRow, { T, label: T.netKey, value: me.netKey, copy: true, last: true })), /* @__PURE__ */ React.createElement(DkEnsCard, { T, me, onRecord: setEnsRec }), typeof me.autoAccept === "boolean" && /* @__PURE__ */ React.createElement(Card, { label: T && T.friendsSettings || "Friends" }, /* @__PURE__ */ React.createElement("label", { style: { display: "flex", alignItems: "center", gap: 13, padding: "14px 16px", cursor: "pointer" } }, /* @__PURE__ */ React.createElement(
+    ), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { className: "dk-wrap", style: { display: "flex", alignItems: "center", gap: 10, rowGap: 4 } }, /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 22, fontWeight: 700, letterSpacing: -0.5, color: "var(--text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0, maxWidth: "100%" } }, me.name), /* @__PURE__ */ React.createElement(Tag, { tone: "ok" }, "online"), me.isExit && /* @__PURE__ */ React.createElement(Tag, { tone: "warn" }, "exit", me.exitRegion ? ` \xB7 ${me.exitRegion.toUpperCase()}` : "")), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--mono)", fontSize: 13, color: "var(--dim)", marginTop: 4, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, me.handle), me.description ? /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 12.5, color: "var(--faint)", marginTop: 3 } }, me.description) : null), /* @__PURE__ */ React.createElement(Btn, { icon: "edit", onClick: () => setEditing(true) }, T.editProfile)), /* @__PURE__ */ React.createElement(Card, { label: T.identity }, /* @__PURE__ */ React.createElement(FieldRow, { T, label: T.userId, value: me.userId, copy: true, qr: true, onQr: (v, l) => setQr({ value: v, label: l }) }), /* @__PURE__ */ React.createElement(FieldRow, { T, label: T.carrierAddr, value: me.carrier, copy: true, qr: true, onQr: (v, l) => setQr({ value: v, label: l }) }), /* @__PURE__ */ React.createElement(FieldRow, { T, label: T.netKey, value: me.netKey, copy: true, last: true })), /* @__PURE__ */ React.createElement(DkEnsCard, { T, me, onRecord: setEnsRec }), /* @__PURE__ */ React.createElement(DkPlusAsk, { me, zh: t && t.lang === "zh" }), typeof me.autoAccept === "boolean" && /* @__PURE__ */ React.createElement(Card, { label: T && T.friendsSettings || "Friends" }, /* @__PURE__ */ React.createElement("label", { style: { display: "flex", alignItems: "center", gap: 13, padding: "14px 16px", cursor: "pointer" } }, /* @__PURE__ */ React.createElement(
       "input",
       {
         type: "checkbox",
@@ -8969,6 +9049,14 @@ ${peer.address}`
       brandAbout: "What is Beagle?",
       viaOutOffline: "posted to the offline relay \u2014 they get it when they come online",
       viaOutOnline: "sent over a live session (online)",
+      viaOnline: "online",
+      viaOffline: "offline",
+      viaInOnline: "delivered over a live session (online)",
+      viaInOffline: "delivered via express relay (offline)",
+      mediaTheater: "theater",
+      mediaFullscreen: "fullscreen",
+      revealInFinder: "Show in file manager",
+      deepLinkConfirm: "Add this contact from the link? Tap Add to send a friend request.",
       updNow: "Update now",
       updRestart: "Restart",
       updBusy: "Updating\u2026 (about a minute)",
@@ -9221,6 +9309,14 @@ ${peer.address}`
       brandAbout: "Beagle \u662F\u4EC0\u4E48?",
       viaOutOffline: "\u5DF2\u5B58\u5230\u79BB\u7EBF\u4E2D\u8F6C\u2014\u2014\u5BF9\u65B9\u4E0A\u7EBF\u540E\u6536\u5230",
       viaOutOnline: "\u5728\u7EBF\u76F4\u63A5\u9001\u8FBE",
+      viaOnline: "\u5728\u7EBF",
+      viaOffline: "\u79BB\u7EBF",
+      viaInOnline: "\u5728\u7EBF\u76F4\u63A5\u6536\u5230",
+      viaInOffline: "\u7ECF\u79BB\u7EBF\u4E2D\u8F6C\u6536\u5230",
+      mediaTheater: "\u7F51\u9875\u5168\u5C4F",
+      mediaFullscreen: "\u5168\u5C4F",
+      revealInFinder: "\u5728\u6587\u4EF6\u7BA1\u7406\u5668\u4E2D\u663E\u793A",
+      deepLinkConfirm: "\u901A\u8FC7\u94FE\u63A5\u6DFB\u52A0\u8FD9\u4F4D\u597D\u53CB? \u70B9\u300C\u6DFB\u52A0\u300D\u53D1\u9001\u597D\u53CB\u8BF7\u6C42",
       updNow: "\u7ACB\u5373\u66F4\u65B0",
       updRestart: "\u91CD\u542F",
       updBusy: "\u66F4\u65B0\u4E2D\u2026(\u7EA6\u4E00\u5206\u949F)",
