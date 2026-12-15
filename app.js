@@ -3233,6 +3233,56 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       }
     }, [peers, loaded, activeId]);
   }
+  function handOffToBig(small) {
+    if (!small || typeof small.pause !== "function")
+      return null;
+    const wasPlaying = !small.paused && !small.ended;
+    const time = Number(small.currentTime) || 0;
+    small.pause();
+    return { small, time, wasPlaying };
+  }
+  function startBig(big, handoff) {
+    if (!big || typeof big.play !== "function")
+      return;
+    const time = handoff ? handoff.time : 0;
+    const seekAndPlay = () => {
+      if (time > 0) {
+        try {
+          big.currentTime = time;
+        } catch (e) {
+        }
+      }
+      const p = big.play();
+      if (p && typeof p.catch === "function")
+        p.catch(() => {
+        });
+    };
+    if (time > 0 && Number(big.readyState) < 1 && typeof big.addEventListener === "function") {
+      big.addEventListener("loadedmetadata", seekAndPlay, { once: true });
+    } else {
+      seekAndPlay();
+    }
+  }
+  function handBack(big, handoff) {
+    if (big && typeof big.pause === "function")
+      big.pause();
+    const small = handoff && handoff.small;
+    if (!small || small.isConnected === false)
+      return;
+    const time = big ? Number(big.currentTime) : NaN;
+    if (Number.isFinite(time)) {
+      try {
+        small.currentTime = time;
+      } catch (e) {
+      }
+    }
+    if (handoff.wasPlaying && typeof small.play === "function") {
+      const p = small.play();
+      if (p && typeof p.catch === "function")
+        p.catch(() => {
+        });
+    }
+  }
   function dkNotFriendText(T, peer) {
     const name = verifiedLabel(peer && !peer.app ? peer.userId : null, peer && peer.alias) || peer && shortKey(peer.userId || peer.id || "", 8, 4) || "";
     return (T && T.notFriendRow || "You're no longer friends with {name}").replace("{name}", name);
@@ -3495,7 +3545,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       display: "flex",
       alignItems: "flex-start",
       gap: 8
-    } }, /* @__PURE__ */ React.createElement("span", { style: { flex: 1 } }, T.deepLinkConfirm || "\u901A\u8FC7\u94FE\u63A5\u6DFB\u52A0\u8FD9\u4F4D\u597D\u53CB? \u70B9\u300C\u6DFB\u52A0\u300D\u53D1\u9001\u597D\u53CB\u8BF7\u6C42 / Add this contact from the link? Tap Add to send a friend request."), /* @__PURE__ */ React.createElement(Btn, { size: "sm", icon: "x", title: T.cancel || "Dismiss", onClick: dismissDeepLink, style: { flexShrink: 0 } })), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 7 } }, /* @__PURE__ */ React.createElement(
+    } }, /* @__PURE__ */ React.createElement("span", { style: { flex: 1 } }, T.deepLinkConfirm || "Add this contact from the link? Tap Add to send a friend request."), /* @__PURE__ */ React.createElement(Btn, { size: "sm", icon: "x", title: T.cancel || "Dismiss", onClick: dismissDeepLink, style: { flexShrink: 0 } })), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 7 } }, /* @__PURE__ */ React.createElement(
       "input",
       {
         value: addr,
@@ -4186,8 +4236,11 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       ), /* @__PURE__ */ React.createElement("div", { style: { position: "absolute", top: 8, right: 8, display: "flex", gap: 6 } }, /* @__PURE__ */ React.createElement(
         "button",
         {
-          onClick: () => onTheater({ kind: rtcFile.media, url: rtcFile.url, name: rtcFile.name }),
-          title: "theater / \u7F51\u9875\u5168\u5C4F",
+          onClick: (e) => {
+            var _a;
+            return onTheater({ kind: rtcFile.media, url: rtcFile.url, name: rtcFile.name, handoff: rtcFile.media === "video" ? handOffToBig((_a = e.currentTarget.closest("[data-media]")) == null ? void 0 : _a.querySelector("video")) : null });
+          },
+          title: T.mediaTheater || "theater",
           style: mediaBtnStyle
         },
         /* @__PURE__ */ React.createElement(Icon, { name: "theater", size: 16, stroke: 2, color: "#fff" })
@@ -4200,7 +4253,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
             if (el && el.requestFullscreen)
               el.requestFullscreen();
           },
-          title: "fullscreen / \u5168\u5C4F",
+          title: T.mediaFullscreen || "fullscreen",
           style: mediaBtnStyle
         },
         /* @__PURE__ */ React.createElement(Icon, { name: "maximize", size: 16, stroke: 2, color: "#fff" })
@@ -4253,8 +4306,11 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
           ), /* @__PURE__ */ React.createElement("div", { style: { position: "absolute", top: 8, right: 8, display: "flex", gap: 6 } }, /* @__PURE__ */ React.createElement(
             "button",
             {
-              onClick: () => onTheater({ kind: m.file.media, url: dkFileUrl(m.file.name), name: m.file.name }),
-              title: "theater / \u7F51\u9875\u5168\u5C4F",
+              onClick: (e) => {
+                var _a;
+                return onTheater({ kind: m.file.media, url: dkFileUrl(m.file.name), name: m.file.name, handoff: m.file.media === "video" ? handOffToBig((_a = e.currentTarget.closest("[data-media]")) == null ? void 0 : _a.querySelector("video")) : null });
+              },
+              title: T.mediaTheater || "theater",
               style: mediaBtnStyle
             },
             /* @__PURE__ */ React.createElement(Icon, { name: "theater", size: 16, stroke: 2, color: "#fff" })
@@ -4267,14 +4323,14 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
                 if (el && el.requestFullscreen)
                   el.requestFullscreen();
               },
-              title: "fullscreen / \u5168\u5C4F",
+              title: T.mediaFullscreen || "fullscreen",
               style: mediaBtnStyle
             },
             /* @__PURE__ */ React.createElement(Icon, { name: "maximize", size: 16, stroke: 2, color: "#fff" })
           ))), m.file.media === "audio" && m.file.voice && /* @__PURE__ */ React.createElement("span", { style: { display: "inline-flex", alignItems: "center", gap: 6, padding: "0 2px", fontFamily: "var(--ui)", fontSize: 12, color: "var(--dim)" } }, /* @__PURE__ */ React.createElement(Icon, { name: "mic", size: 14, stroke: 2, color: "var(--accent)" }), T && T.voiceMessage || "Voice message", m.file.durationMs ? " \xB7 " + formatDuration(m.file.durationMs) : ""), m.file.media === "audio" && /* @__PURE__ */ React.createElement("audio", { src: dkFileUrl(m.file.name), controls: true, style: { width: "100%" } }), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, padding: "0 2px" } }, /* @__PURE__ */ React.createElement("span", { style: { flex: 1, minWidth: 0, fontFamily: "var(--mono)", fontSize: 11, color: "var(--faint)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, m.file.name), /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 11, color: "var(--faint)", flexShrink: 0 } }, m.file.size), onReveal && /* @__PURE__ */ React.createElement(
             "button",
             {
-              title: T.revealInFinder || "\u5728\u6587\u4EF6\u7BA1\u7406\u5668\u4E2D\u663E\u793A / Show in file manager",
+              title: T.revealInFinder || "Show in file manager",
               onClick: (e) => {
                 e.stopPropagation();
                 onReveal(m.file.name);
@@ -4314,7 +4370,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
               onReveal && /* @__PURE__ */ React.createElement(
                 "button",
                 {
-                  title: T.revealInFinder || "\u5728\u6587\u4EF6\u7BA1\u7406\u5668\u4E2D\u663E\u793A / Show in file manager",
+                  title: T.revealInFinder || "Show in file manager",
                   onClick: (e) => {
                     e.stopPropagation();
                     onReveal(m.file.name);
@@ -4377,7 +4433,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
             onReveal && /* @__PURE__ */ React.createElement(
               "button",
               {
-                title: T.revealInFinder || "\u5728\u6587\u4EF6\u7BA1\u7406\u5668\u4E2D\u663E\u793A / Show in file manager",
+                title: T.revealInFinder || "Show in file manager",
                 onClick: (e) => {
                   e.stopPropagation();
                   onReveal(m.file.name);
@@ -4471,8 +4527,8 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
         const via = !mine ? m.via : sentDone ? m.via === "offline" ? "offline" : "online" : null;
         if (!via)
           return null;
-        const title = mine ? via === "offline" ? T.viaOutOffline || "posted to the offline relay \u2014 they get it when they come online" : T.viaOutOnline || "sent over a live session (online)" : via === "offline" ? "delivered via express relay (offline)" : "delivered over a live session (online)";
-        return /* @__PURE__ */ React.createElement("span", { title, style: { fontFamily: "var(--mono)", fontSize: 9, color: via === "offline" ? "#f59e0b" : "var(--faint)" } }, via === "offline" ? "\u79BB\u7EBF" : "\u5728\u7EBF");
+        const title = mine ? via === "offline" ? T.viaOutOffline || "posted to the offline relay \u2014 they get it when they come online" : T.viaOutOnline || "sent over a live session (online)" : via === "offline" ? T.viaInOffline || "delivered via express relay (offline)" : T.viaInOnline || "delivered over a live session (online)";
+        return /* @__PURE__ */ React.createElement("span", { title, style: { fontFamily: "var(--mono)", fontSize: 9, color: via === "offline" ? "#f59e0b" : "var(--faint)" } }, via === "offline" ? T.viaOffline || "offline" : T.viaOnline || "online");
       })(), !selMode && copyText && /* @__PURE__ */ React.createElement(
         "button",
         {
@@ -4878,6 +4934,20 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     const [sending, setSending] = React.useState(null);
     const [sendResults, setSendResults] = React.useState([]);
     const [theater, setTheater] = React.useState(null);
+    const theaterRef = React.useRef(null);
+    theaterRef.current = theater;
+    const bigVideoRef = React.useRef(null);
+    const theaterVideo = React.useCallback((el) => {
+      bigVideoRef.current = el;
+      if (el)
+        startBig(el, theaterRef.current && theaterRef.current.handoff);
+    }, []);
+    const closeTheater = React.useCallback(() => {
+      const th = theaterRef.current;
+      if (th && th.kind === "video")
+        handBack(bigVideoRef.current, th.handoff);
+      setTheater(null);
+    }, []);
     React.useEffect(() => {
       setDraft("");
     }, [peer.id]);
@@ -4964,14 +5034,14 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       }
     };
     React.useEffect(() => {
-      setTheater(null);
+      closeTheater();
     }, [peer.id]);
     React.useEffect(() => {
       if (!theater)
         return;
       const onKey = (e) => {
         if (e.key === "Escape")
-          setTheater(null);
+          closeTheater();
       };
       window.addEventListener("keydown", onKey);
       return () => window.removeEventListener("keydown", onKey);
@@ -5375,7 +5445,7 @@ ${peer.address}`
           style: { flex: 1, minHeight: 38, maxHeight: 180, boxSizing: "border-box", resize: "none", overflowY: "auto", borderRadius: 9, border: "1px solid var(--line)", background: "var(--panel-2)", color: "var(--text)", fontFamily: "var(--ui)", fontSize: 13.5, lineHeight: "18px", padding: "9px 14px", outline: "none", minWidth: 0 }
         }
       )), /* @__PURE__ */ React.createElement(Btn, { tone: "solid", icon: "arrowUp", title: T.send, onClick: sendDraft }))),
-      theater && /* @__PURE__ */ React.createElement("div", { onClick: () => setTheater(null), style: {
+      theater && /* @__PURE__ */ React.createElement("div", { onClick: closeTheater, style: {
         position: "absolute",
         inset: 0,
         zIndex: 60,
@@ -5398,17 +5468,18 @@ ${peer.address}`
         "button",
         {
           title: (lang === "zh" ? "\u5173\u95ED" : "close") + " \xB7 Esc",
-          onClick: () => setTheater(null),
+          onClick: closeTheater,
           style: { width: 34, height: 34, borderRadius: 8, border: "none", background: "rgba(255,255,255,0.14)", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }
         },
         /* @__PURE__ */ React.createElement(Icon, { name: "x", size: 20, stroke: 2.2, color: "#fff" })
-      ))), /* @__PURE__ */ React.createElement("div", { onClick: () => setTheater(null), style: { flex: 1, minHeight: 0, display: "flex", alignItems: "center", justifyContent: "center", padding: "0 16px 16px" } }, theater.kind === "video" ? /* @__PURE__ */ React.createElement(
+      ))), /* @__PURE__ */ React.createElement("div", { onClick: closeTheater, style: { flex: 1, minHeight: 0, display: "flex", alignItems: "center", justifyContent: "center", padding: "0 16px 16px" } }, theater.kind === "video" ? /* @__PURE__ */ React.createElement(
         "video",
         {
           id: "dk-theater-media",
+          key: theater.url,
+          ref: theaterVideo,
           src: theater.url,
           controls: true,
-          autoPlay: true,
           onClick: (e) => e.stopPropagation(),
           style: { maxWidth: "100%", maxHeight: "100%", objectFit: "contain", borderRadius: 6, background: "#000" }
         }
@@ -8969,6 +9040,14 @@ ${peer.address}`
       brandAbout: "What is Beagle?",
       viaOutOffline: "posted to the offline relay \u2014 they get it when they come online",
       viaOutOnline: "sent over a live session (online)",
+      viaOnline: "online",
+      viaOffline: "offline",
+      viaInOnline: "delivered over a live session (online)",
+      viaInOffline: "delivered via express relay (offline)",
+      mediaTheater: "theater",
+      mediaFullscreen: "fullscreen",
+      revealInFinder: "Show in file manager",
+      deepLinkConfirm: "Add this contact from the link? Tap Add to send a friend request.",
       updNow: "Update now",
       updRestart: "Restart",
       updBusy: "Updating\u2026 (about a minute)",
@@ -9221,6 +9300,14 @@ ${peer.address}`
       brandAbout: "Beagle \u662F\u4EC0\u4E48?",
       viaOutOffline: "\u5DF2\u5B58\u5230\u79BB\u7EBF\u4E2D\u8F6C\u2014\u2014\u5BF9\u65B9\u4E0A\u7EBF\u540E\u6536\u5230",
       viaOutOnline: "\u5728\u7EBF\u76F4\u63A5\u9001\u8FBE",
+      viaOnline: "\u5728\u7EBF",
+      viaOffline: "\u79BB\u7EBF",
+      viaInOnline: "\u5728\u7EBF\u76F4\u63A5\u6536\u5230",
+      viaInOffline: "\u7ECF\u79BB\u7EBF\u4E2D\u8F6C\u6536\u5230",
+      mediaTheater: "\u7F51\u9875\u5168\u5C4F",
+      mediaFullscreen: "\u5168\u5C4F",
+      revealInFinder: "\u5728\u6587\u4EF6\u7BA1\u7406\u5668\u4E2D\u663E\u793A",
+      deepLinkConfirm: "\u901A\u8FC7\u94FE\u63A5\u6DFB\u52A0\u8FD9\u4F4D\u597D\u53CB? \u70B9\u300C\u6DFB\u52A0\u300D\u53D1\u9001\u597D\u53CB\u8BF7\u6C42",
       updNow: "\u7ACB\u5373\u66F4\u65B0",
       updRestart: "\u91CD\u542F",
       updBusy: "\u66F4\u65B0\u4E2D\u2026(\u7EA6\u4E00\u5206\u949F)",
