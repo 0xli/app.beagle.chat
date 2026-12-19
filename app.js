@@ -419,6 +419,13 @@
     const m = /^([^:\n]{1,48}):\s([\s\S]+)$/.exec(text);
     return m ? { sender: m[1], body: m[2] } : null;
   }
+  function parseGroupRelay(text) {
+    const { body, ts } = stripGroupTs(String(text == null ? "" : text));
+    if (!ts)
+      return null;
+    const split = splitGroupSender(body.trim());
+    return split ? { sender: split.sender, body: split.body.trim(), ts } : null;
+  }
   function nativeMediaKind(type, ext) {
     const t = String(type || "").toLowerCase();
     if (t === "image" || t === "photo" || t === "picture")
@@ -2812,9 +2819,8 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       } catch (e) {
       }
     }
-    const noTs = stripGroupTs(t).body.trim();
-    const split = splitGroupSender(noTs);
-    return split ? { body: split.body.trim(), sender: clean(split.sender), senderId: null } : { body: noTs, sender: null, senderId: null };
+    const relay = parseGroupRelay(t);
+    return relay ? { body: relay.body, sender: clean(relay.sender), senderId: null } : { body: stripGroupTs(t).body.trim(), sender: null, senderId: null };
   }
   function looksLikeGroupText(text) {
     const t = String(text == null ? "" : text);
@@ -2860,7 +2866,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     const rest = v.slice(q.end).replace(/^\s+/, "");
     return { value: v.slice(0, q.start) + ins + rest, caret: q.start + ins.length };
   }
-  function memberCandidates(rows, { myUserId = "", myNames = [] } = {}) {
+  function memberCandidates(rows, { myUserId = "", myNames = [], roster = null } = {}) {
     const mine = new Set(myNames.map((n) => n.toLowerCase()));
     const seen = /* @__PURE__ */ new Map();
     for (let i = (rows || []).length - 1; i >= 0; i--) {
@@ -2884,7 +2890,72 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       if (!seen.has(key))
         seen.set(key, { key, sender: sender || senderId.slice(0, 10), senderId });
     }
-    return [...seen.values()];
+    const listed = rosterMembers(roster).filter((m) => !mine.has(m.name.toLowerCase()));
+    if (!listed.length)
+      return [...seen.values()];
+    const seenList = [...seen.values()];
+    const used = /* @__PURE__ */ new Set();
+    const fromRoster = (m) => {
+      const hit = seenList.find((c) => !used.has(c.key) && c.sender && sameMemberName(m.name, c.sender));
+      if (hit)
+        used.add(hit.key);
+      return { key: "member:" + m.index, sender: hit ? hit.sender : m.name, senderId: hit ? hit.senderId : null, online: m.online };
+    };
+    const online = listed.filter((m) => m.online).map(fromRoster);
+    const offline = listed.filter((m) => !m.online).map(fromRoster);
+    const rest = seenList.filter((c) => !used.has(c.key));
+    return [...online, ...rest, ...offline];
+  }
+  function sameMemberName(listed, seen) {
+    const a = listed.toLowerCase(), b = seen.toLowerCase();
+    if (a === b)
+      return true;
+    return a.endsWith("\u2026") && a.length > 4 && b.startsWith(a.slice(0, -1));
+  }
+  var LIST_HEAD_RE = /^Members (\d+)\s*[\u2013-]\s*(\d+) of (\d+) \((\d+) online\)[ \t]*$/;
+  var LIST_LINE_RE = /^-[ \t]+(\d+):[ \t](.*?)([ \t]\(online\))?[ \t]*$/;
+  function parseMemberList(text) {
+    const t = String(text == null ? "" : text).replace(/\0+$/, "").replace(/\r\n?/g, "\n").trim();
+    if (!t.startsWith("Members ") || stripGroupTs(t).ts)
+      return null;
+    const lines = t.split("\n");
+    const h = LIST_HEAD_RE.exec(lines[0].trim());
+    if (!h)
+      return null;
+    const first = +h[1], last = +h[2], total = +h[3], online = +h[4];
+    if (first < 1 || last < first || last > total)
+      return null;
+    const members = [];
+    for (const line of lines.slice(1)) {
+      const m = LIST_LINE_RE.exec(line.trim());
+      if (!m)
+        continue;
+      const name = clean(m[2]);
+      if (!name || name === "(no name)")
+        continue;
+      members.push({ index: +m[1], name, online: !!m[3] });
+    }
+    return members.length ? { first, last, total, online, members } : null;
+  }
+  function mergeRoster(prev, rows) {
+    let roster = prev && prev.members ? { total: prev.total || 0, members: { ...prev.members } } : null;
+    for (const r of rows || []) {
+      if (!r || r.day || r.file || r.from === "me" || r.dir === "out" || typeof r.text !== "string")
+        continue;
+      const page = parseMemberList(r.text);
+      if (!page)
+        continue;
+      const whole = page.first === 1 && page.last === page.total;
+      roster = { total: page.total, members: whole || !roster ? {} : roster.members };
+      for (const m of page.members)
+        roster.members[m.index] = { name: m.name, online: m.online };
+    }
+    return roster;
+  }
+  function rosterMembers(roster) {
+    if (!roster || !roster.members)
+      return [];
+    return Object.entries(roster.members).map(([k, v]) => ({ index: +k, name: clean(v && v.name), online: !!(v && v.online) })).filter((m) => Number.isFinite(m.index) && m.name).sort((a, b) => a.index - b.index);
   }
   function mentionInsertName(member, record) {
     const reg = record && typeof record.name === "string" ? clean(record.name) : "";
@@ -3232,6 +3303,101 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
         });
       }
     }, [peers, loaded, activeId]);
+  }
+  var FENCE = "beagle-buttons";
+  var MAX_BUTTONS = 4;
+  var MAX_SEND_BYTES = 200;
+  var FENCE_RE = /```[ \t]*beagle-buttons[ \t]*\r?\n([\s\S]*?)(?:\r?\n)?(?:```|$)/;
+  var FENCE_RE_G = new RegExp(FENCE_RE.source, "g");
+  var RELAY_STAMP_RE = /\n?\[(20\d{2}-\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}:\d{2})\]\s*$/;
+  var utf8Len = (s) => typeof TextEncoder !== "undefined" ? new TextEncoder().encode(s).length : unescape(encodeURIComponent(s)).length;
+  function hasFence(text) {
+    return typeof text === "string" && text.includes("```" + FENCE);
+  }
+  function stripFence(text) {
+    if (!hasFence(text))
+      return text;
+    return text.replace(/\0+$/, "").replace(FENCE_RE_G, "").replace(/\s+$/, "");
+  }
+  function parseButtons(text) {
+    if (!hasFence(text))
+      return [];
+    const m = FENCE_RE.exec(text.replace(/\0+$/, ""));
+    if (!m)
+      return [];
+    let o = null;
+    try {
+      o = JSON.parse(m[1].trim());
+    } catch (e) {
+      return [];
+    }
+    if (!o || typeof o !== "object" || o.v !== 1 || o.type !== "beagle_buttons")
+      return [];
+    const arr = o.buttons;
+    if (!Array.isArray(arr) || arr.length < 1 || arr.length > MAX_BUTTONS)
+      return [];
+    const out = [];
+    for (const b of arr) {
+      if (!b || typeof b !== "object")
+        return [];
+      const label = typeof b.label === "string" ? b.label.trim() : "";
+      const labelZh = typeof b.label_zh === "string" ? b.label_zh.trim() : "";
+      const send = typeof b.send === "string" ? b.send : "";
+      if (!label && !labelZh || !send.trim() || utf8Len(send) > MAX_SEND_BYTES)
+        return [];
+      const style = b.style === "primary" || b.style === "danger" ? b.style : "default";
+      out.push({ label, labelZh: labelZh || null, send, style });
+    }
+    return out;
+  }
+  function buttonLabel(b, chinese) {
+    if (!b)
+      return "";
+    if (chinese && b.labelZh)
+      return b.labelZh;
+    return b.label || b.labelZh || "";
+  }
+  function isOwnCard(raw) {
+    return hasFence(raw) && !RELAY_STAMP_RE.test(raw);
+  }
+  function cardAnswers(rows, keyOf = (r) => r && r.id, taps = null) {
+    const out = /* @__PURE__ */ new Map();
+    const open = [];
+    const tapOf = (key) => taps && taps.has(key) ? taps.get(key) : null;
+    (rows || []).forEach((r, i) => {
+      if (!r || r.day || typeof r.text !== "string")
+        return;
+      if (r.from === "me" || r.dir === "out") {
+        const t = r.text.trim();
+        let k = -1;
+        for (let j = open.length - 1; j >= 0 && k < 0; j--) {
+          const c = open[j];
+          if (c.tap != null && c.buttons[c.tap] && c.buttons[c.tap].send.trim() === t)
+            k = j;
+        }
+        for (let j = open.length - 1; j >= 0 && k < 0; j--) {
+          if (open[j].tap == null && open[j].buttons.some((b) => b.send.trim() === t))
+            k = j;
+        }
+        if (k >= 0) {
+          const c = open[k];
+          out.set(c.key, c.tap != null ? c.tap : c.buttons.findIndex((b) => b.send.trim() === t));
+          open.splice(k, 1);
+        }
+        return;
+      }
+      if (!isOwnCard(r.text))
+        return;
+      const buttons = parseButtons(r.text);
+      const key = keyOf(r, i);
+      if (!buttons.length || key == null)
+        return;
+      const tap = tapOf(key);
+      if (tap != null && buttons[tap])
+        out.set(key, tap);
+      open.push({ key, buttons, tap: tap != null && buttons[tap] ? tap : null });
+    });
+    return out;
   }
   function handOffToBig(small) {
     if (!small || typeof small.pause !== "function")
@@ -3696,7 +3862,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     const card = dkContactPreview(text);
     if (card)
       return card;
-    const s = String(text == null ? "" : text);
+    const s = String(stripFence(text == null ? "" : String(text)));
     const mine = /^you:\s*/i.test(s);
     const media = nativeMediaFromText(s.replace(/^you:\s*/i, ""));
     if (media)
@@ -3778,6 +3944,8 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
           i += 1;
         if (lang === "beagle-contact")
           continue;
+        if (lang === "beagle-buttons")
+          continue;
         html += "<pre><code>" + dkHtmlEscape(code.join("\n")) + "</code></pre>";
         continue;
       }
@@ -3831,12 +3999,10 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     const cgp = dkParseCGP1(text);
     if (cgp)
       return cgp;
-    const t = String(text || "");
-    const { body: noTs, ts } = stripGroupTs(t);
-    const split = splitGroupSender(noTs.trim());
-    if (!split)
+    const relay = parseGroupRelay(text);
+    if (!relay)
       return null;
-    return { sender: split.sender, senderId: null, body: split.body.trim(), ts, strong: !!ts };
+    return { sender: relay.sender, senderId: null, body: relay.body, ts: relay.ts, strong: true };
   }
   function DkGroupSender({ grp, T, avatar }) {
     const [open, setOpen] = React.useState(false);
@@ -4107,6 +4273,63 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       return null;
     }), err && /* @__PURE__ */ React.createElement("div", { style: { color: "var(--danger, #ff6b6b)", fontSize: 11.5, fontFamily: "var(--mono)" } }, err));
   }
+  function dkLoadCardTaps(key) {
+    try {
+      const o = JSON.parse(localStorage.getItem(key) || "{}");
+      return new Map(Object.entries(o).filter(([, v]) => Number.isInteger(v)));
+    } catch (e) {
+      return /* @__PURE__ */ new Map();
+    }
+  }
+  function DkCardButtons({ buttons, chosen, lang, onPick }) {
+    const zh = String(lang || "").toLowerCase().startsWith("zh");
+    const done = chosen != null;
+    return /* @__PURE__ */ React.createElement(
+      "div",
+      {
+        "data-testid": "beagle-buttons",
+        "data-answered": done ? "1" : void 0,
+        style: { display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }
+      },
+      buttons.map((b, i) => {
+        const picked = done && chosen === i;
+        const filled = !done && (b.style === "primary" || b.style === "danger");
+        const tone = b.style === "danger" ? "var(--danger, #e5484d)" : b.style === "primary" ? "var(--accent)" : "var(--text)";
+        return /* @__PURE__ */ React.createElement(
+          "button",
+          {
+            key: i,
+            type: "button",
+            disabled: done,
+            "data-send": b.send,
+            "aria-pressed": picked ? "true" : void 0,
+            onClick: (e) => {
+              e.stopPropagation();
+              if (!done && onPick)
+                onPick(i, b);
+            },
+            style: {
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 5,
+              padding: "6px 14px",
+              borderRadius: 9,
+              fontFamily: "var(--ui)",
+              fontSize: 13,
+              fontWeight: 600,
+              cursor: done ? "default" : "pointer",
+              border: "1px solid " + (filled ? "transparent" : picked ? tone : "var(--line)"),
+              background: filled ? tone : "var(--bub-them)",
+              color: filled ? "#fff" : picked ? tone : done ? "var(--faint)" : tone,
+              opacity: done && !picked ? 0.55 : 1
+            }
+          },
+          picked && /* @__PURE__ */ React.createElement(Icon, { name: "check", size: 13, stroke: 2.6, color: tone }),
+          buttonLabel(b, zh)
+        );
+      })
+    );
+  }
   function Msg(props) {
     if (isGreetingItem(props.m))
       return /* @__PURE__ */ React.createElement(DkGreetingMsg, { m: props.m, peer: props.peer, T: props.T });
@@ -4144,13 +4367,17 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       textOverflow: "ellipsis"
     } }, label), /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--ui)", fontSize: 11, color: "var(--faint)", lineHeight: 1.35 } }, file.size != null ? dkFileSize(file.size) + " \xB7 " : "", T && T.groupFileNotDelivered || "Not delivered to this device: the group sends agents only a description of files.")));
   }
-  function DkMsgBody({ m, peer, T, lang, onTheater, onDelete, onCancel, onRetry, onRetryMsg, onReveal, onOpenFile, onCall, onFormSubmit, onNameCard, onAssistantRemove, onAssistantAdopt, answered, selMode, selected, onToggleSel, busy, isGroup }) {
+  function DkMsgBody({ m, peer, T, lang, onTheater, onDelete, onCancel, onRetry, onRetryMsg, onReveal, onOpenFile, onCall, onFormSubmit, onNameCard, onAssistantRemove, onAssistantAdopt, answered, cardChosen, onCardButton, selMode, selected, onToggleSel, busy, isGroup }) {
     const mine = m.from === "me";
     const nativeMedia = !m.file ? nativeMediaFromText(m.text) : null;
     const grp = isGroup && m.dir !== "out" && !m.file && !nativeMedia ? dkGroupParse(m.text) : null;
     const fileSender = !mine && m.file && m.origin && (m.origin.userid || m.origin.nickname) ? { sender: m.origin.nickname || (m.origin.userid || "").slice(0, 10), senderId: m.origin.userid || null } : null;
     const grpSender = grp || fileSender || (nativeMedia && nativeMedia.sender ? { sender: nativeMedia.sender, senderId: nativeMedia.senderId || null } : null);
-    const read = window.ChatComponents ? window.ChatComponents.readMessage((grp ? grp.body : m.text) || "") : { text: grp ? grp.body : m.text, form: null, interaction: null };
+    const shownSrc = stripFence((grp ? grp.body : m.text) || "");
+    const read = window.ChatComponents ? window.ChatComponents.readMessage(shownSrc || "") : { text: shownSrc, form: null, interaction: null };
+    const cardButtons = !mine && !m.file && !grp && !nativeMedia && isOwnCard(m.text) ? parseButtons(m.text) : [];
+    const [tappedCard, setTappedCard] = React.useState(null);
+    const cardPick = cardChosen != null ? cardChosen : tappedCard;
     const submitted = read.form && answered ? answered.get(read.form.custom_id) : null;
     const rtcFile = !mine && !m.file ? dkRtcFileFromText(peer.userId || peer.id, m.text) : null;
     const callRec = !m.file ? dkCallFromText(m.text) : null;
@@ -4355,7 +4582,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
             cursor: mine ? "default" : "pointer"
           };
           const icon = /* @__PURE__ */ React.createElement("div", { style: { width: 34, height: 34, borderRadius: 7, flexShrink: 0, background: mine ? "rgba(255,255,255,0.16)" : "var(--chip)", display: "flex", alignItems: "center", justifyContent: "center", color: mine ? "#fff" : "var(--accent)" } }, /* @__PURE__ */ React.createElement(Icon, { name: m.file.media === "image" ? "image" : m.file.media === "video" ? "video" : m.file.media === "audio" ? "play" : "file", size: 18, stroke: 1.9 }));
-          const meta = /* @__PURE__ */ React.createElement("div", { style: { minWidth: 0, flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--mono)", fontSize: 12.5, fontWeight: 600, color: mine ? "#fff" : "var(--text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, m.file.name), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--mono)", fontSize: 11, color: mine ? "rgba(255,255,255,0.7)" : "var(--faint)", marginTop: 1 } }, busy === "cancel" ? `${m.file.size} \xB7 ${T.cancelling || "Cancelling\u2026"}` : busy === "retry" ? `${m.file.size} \xB7 ${T.retrying || "Retrying\u2026"}` : m.file.status === "queued" ? `${m.file.size} \xB7 ${mine ? T.fileWaitsHere || "waits on this computer until they are online" : T.queued || "queued"}` : m.file.status === "sending" ? `${m.file.size} \xB7 ${dkPct(m.file.pct)}${m.file.kbps ? " \xB7 " + dkSpeed(m.file.kbps) : ""}` : m.file.status === "failed" && m.failReason === "not_friend" ? `${m.file.size} \xB7 ${dkNotFriendText(T, peer)}` : m.file.status === "failed" ? `${m.file.size} \xB7 failed` : m.file.status === "cancelled" ? `${m.file.size} \xB7 ${T.cancelled || "cancelled"}` : mine && m.via === "offline" ? `${m.file.size} \xB7 ${T.fileOnExpress || "offline \xB7 stored on Express"}` : mine ? `${m.file.size} \xB7 sent` : `${m.file.size} \xB7 ${T.open || "open"}`));
+          const meta = /* @__PURE__ */ React.createElement("div", { style: { minWidth: 0, flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--mono)", fontSize: 12.5, fontWeight: 600, color: mine ? "#fff" : "var(--text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, m.file.name), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--mono)", fontSize: 11, color: mine ? "rgba(255,255,255,0.7)" : "var(--faint)", marginTop: 1 } }, busy === "cancel" ? `${m.file.size} \xB7 ${T.cancelling || "Cancelling\u2026"}` : busy === "retry" ? `${m.file.size} \xB7 ${T.retrying || "Retrying\u2026"}` : m.file.status === "queued" ? `${m.file.size} \xB7 ${mine ? T.fileWaitsHere || "waits on this computer until they are online" : T.queued || "queued"}` : m.file.status === "sending" ? `${m.file.size} \xB7 ${dkPct(m.file.pct)}${m.file.kbps ? " \xB7 " + dkSpeed(m.file.kbps) : ""}` : m.file.status === "failed" && m.failReason === "not_friend" ? `${m.file.size} \xB7 ${dkNotFriendText(T, peer)}` : m.file.status === "failed" && m.failReason === "source_changed" ? `${m.file.size} \xB7 ${T.fileSourceChanged || "not sent: the file was moved or changed \xB7 retry"}` : m.file.status === "failed" ? `${m.file.size} \xB7 failed` : m.file.status === "cancelled" ? `${m.file.size} \xB7 ${T.cancelled || "cancelled"}` : mine && m.via === "offline" ? `${m.file.size} \xB7 ${T.fileOnExpress || "offline \xB7 stored on Express"}` : mine ? `${m.file.size} \xB7 sent` : `${m.file.size} \xB7 ${T.open || "open"}`));
           if (mine) {
             const btnBusy = !!busy;
             return /* @__PURE__ */ React.createElement(
@@ -4521,7 +4748,19 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
           letterSpacing: -0.1,
           wordBreak: "break-word"
         } }, /* @__PURE__ */ React.createElement(MarkdownText, { text: read.text, onNameCard })));
-      })(), read.form && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 6 } }, /* @__PURE__ */ React.createElement(DkChatForm, { form: read.form, submitted, peer, onSubmit: onFormSubmit })), m.assistant && onAssistantRemove && /* @__PURE__ */ React.createElement(AssistantPanel, { m, T, lang, onRemove: onAssistantRemove, onAdopt: onAssistantAdopt }), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 4, margin: "3px 3px 0" } }, /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 10, color: "var(--faint)" } }, m.time), (() => {
+      })(), read.form && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 6 } }, /* @__PURE__ */ React.createElement(DkChatForm, { form: read.form, submitted, peer, onSubmit: onFormSubmit })), cardButtons.length > 0 && /* @__PURE__ */ React.createElement(
+        DkCardButtons,
+        {
+          buttons: cardButtons,
+          chosen: cardPick,
+          lang,
+          onPick: (i, b) => {
+            setTappedCard(i);
+            if (onCardButton)
+              onCardButton(i, b.send);
+          }
+        }
+      ), m.assistant && onAssistantRemove && /* @__PURE__ */ React.createElement(AssistantPanel, { m, T, lang, onRemove: onAssistantRemove, onAdopt: onAssistantAdopt }), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 4, margin: "3px 3px 0" } }, /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 10, color: "var(--faint)" } }, m.time), (() => {
         const st = m.file ? m.file.status : m.status;
         const sentDone = mine && st && st !== "queued" && st !== "sending" && st !== "failed" && st !== "cancelled";
         const via = !mine ? m.via : sentDone ? m.via === "offline" ? "offline" : "online" : null;
@@ -4680,6 +4919,25 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
         thread.filter((m) => m.from === "me").map((m) => m.text || "")
       );
     }, [thread]);
+    const tapsKey = "beagle.cardTaps." + (peer.userId || peer.id);
+    const [cardTaps, setCardTaps] = React.useState(() => dkLoadCardTaps(tapsKey));
+    React.useEffect(() => {
+      setCardTaps(dkLoadCardTaps(tapsKey));
+    }, [tapsKey]);
+    const tapCard = (msgId, idx) => {
+      if (!msgId)
+        return;
+      setCardTaps((prev) => {
+        const next = new Map(prev);
+        next.set(msgId, idx);
+        try {
+          localStorage.setItem(tapsKey, JSON.stringify(Object.fromEntries([...next].slice(-200))));
+        } catch (e) {
+        }
+        return next;
+      });
+    };
+    const cardChosen = React.useMemo(() => cardAnswers(thread, (r) => r.id || r, cardTaps), [thread, cardTaps]);
     const scrollToBottom = () => {
       const el = scrollRef.current;
       if (el)
@@ -4839,7 +5097,25 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     const [mq, setMq] = React.useState(null);
     const [mSel, setMSel] = React.useState(0);
     const [, bumpEns] = React.useState(0);
-    const members = React.useMemo(() => isGroup ? memberCandidates(threadProp || [], { myUserId: mentionUserId(), myNames: mentionNames() }) : [], [isGroup, threadProp]);
+    const rosterKey = "beagle.groupRoster." + (peer.userId || peer.id);
+    const roster = React.useMemo(() => {
+      let prev = null;
+      try {
+        prev = JSON.parse(localStorage.getItem(rosterKey) || "null");
+      } catch (e) {
+        prev = null;
+      }
+      return isGroup ? mergeRoster(prev, threadProp || []) : prev;
+    }, [rosterKey, isGroup, threadProp]);
+    React.useEffect(() => {
+      if (!isGroup || !roster)
+        return;
+      try {
+        localStorage.setItem(rosterKey, JSON.stringify(roster));
+      } catch (e) {
+      }
+    }, [rosterKey, isGroup, roster]);
+    const members = React.useMemo(() => isGroup ? memberCandidates(threadProp || [], { myUserId: mentionUserId(), myNames: mentionNames(), roster }) : [], [isGroup, threadProp, roster]);
     React.useEffect(() => {
       if (!mq)
         return void 0;
@@ -4856,7 +5132,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
         live = false;
       };
     }, [!!mq, members]);
-    const mCands = mq ? filterCandidates(members.map((mm) => ({ ...mm, insert: mentionInsertName(mm, mm.senderId ? ensVerifier.peek(mm.senderId) : null) })), mq.query).slice(0, 8) : [];
+    const mCands = mq ? filterCandidates(members.map((mm) => ({ ...mm, insert: mentionInsertName(mm, mm.senderId ? ensVerifier.peek(mm.senderId) : null) })), mq.query).slice(0, 200) : [];
     const pickMention = (c) => {
       if (!mq || !c)
         return;
@@ -5232,6 +5508,13 @@ ${peer.address}`
           onFormSubmit: () => onReloadThread && onReloadThread(),
           onNameCard: (card) => setNameCardProf(card),
           answered,
+          cardChosen: cardChosen.get(m.id || m),
+          onCardButton: (idx, text) => {
+            tapCard(m.id, idx);
+            followScrollRef.current = true;
+            onSend(text);
+            requestAnimationFrame(scrollToBottom);
+          },
           busy: m.id ? fileBusy[m.id] : void 0,
           selMode,
           selected: sel.has(m.id),
@@ -5363,7 +5646,7 @@ ${peer.address}`
         borderRadius: 10,
         boxShadow: "0 14px 40px rgba(0,0,0,0.35)",
         padding: 4
-      } }, /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 10.5, color: "var(--faint)", padding: "4px 8px" } }, T && T.mentionPickerHint || "Mention someone who has written in this group"), mCands.map((c, i) => /* @__PURE__ */ React.createElement(
+      } }, /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 10.5, color: "var(--faint)", padding: "4px 8px" } }, T && T.mentionPickerHint || "Mention a member"), mCands.map((c, i) => /* @__PURE__ */ React.createElement(
         "button",
         {
           key: c.key,
@@ -5390,7 +5673,8 @@ ${peer.address}`
         },
         /* @__PURE__ */ React.createElement(DkEnsAvatar, { userid: c.senderId, name: c.sender, fallbackSeed: c.senderId || c.sender, size: 22, radius: 6 }),
         /* @__PURE__ */ React.createElement("span", { style: { fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, "@", c.insert),
-        c.insert !== c.sender && /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, color: "var(--faint)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, c.sender)
+        c.insert !== c.sender && /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, color: "var(--faint)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, c.sender),
+        c.online && /* @__PURE__ */ React.createElement("span", { title: T && T.online || "online", style: { width: 7, height: 7, borderRadius: 4, background: "var(--ok, #46d17f)", flexShrink: 0, marginLeft: "auto" } })
       ))), /* @__PURE__ */ React.createElement(
         "textarea",
         {
@@ -9125,7 +9409,8 @@ ${peer.address}`
       cardNoEns: "No beagles.eth name registered.",
       mentionYou: "[@ you]",
       mentionNotifyTitle: "{sender} mentioned you in {group}",
-      mentionPickerHint: "Mention someone who has written in this group",
+      mentionPickerHint: "Mention a member",
+      fileSourceChanged: "not sent: the file was moved or changed \xB7 retry",
       ensVerified: "Verified: this beagles.eth name is registered to this user.",
       ensVerifiedReplaced: "Registered beagles.eth name for this user. Their device shows {claimed}, which is not registered to them.",
       ensSelfClaimed: "self-claimed",
@@ -9387,7 +9672,8 @@ ${peer.address}`
       cardNoEns: "\u5BF9\u65B9\u8FD8\u6CA1\u6709\u6CE8\u518C beagles.eth \u540D\u5B57\u3002",
       mentionYou: "[\u6709\u4EBA@\u4F60]",
       mentionNotifyTitle: "{sender} \u5728 {group} \u4E2D@\u4E86\u4F60",
-      mentionPickerHint: "@ \u5728\u8FD9\u4E2A\u7FA4\u91CC\u53D1\u8FC7\u8A00\u7684\u4EBA",
+      mentionPickerHint: "@ \u7FA4\u6210\u5458",
+      fileSourceChanged: "\u672A\u53D1\u9001:\u6587\u4EF6\u5DF2\u88AB\u79FB\u52A8\u6216\u4FEE\u6539 \xB7 \u91CD\u8BD5",
       ensVerified: "\u5DF2\u9A8C\u8BC1:\u8FD9\u4E2A beagles.eth \u540D\u5B57\u6CE8\u518C\u5728\u6B64\u7528\u6237\u540D\u4E0B\u3002",
       ensVerifiedReplaced: "\u6B64\u7528\u6237\u6CE8\u518C\u7684 beagles.eth \u540D\u5B57\u3002\u5BF9\u65B9\u8BBE\u5907\u663E\u793A\u7684\u662F {claimed},\u5B83\u5E76\u6CA1\u6709\u6CE8\u518C\u5728\u5BF9\u65B9\u540D\u4E0B\u3002",
       ensSelfClaimed: "\u81EA\u79F0",
