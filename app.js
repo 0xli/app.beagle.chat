@@ -5897,6 +5897,232 @@ ${peer.address}`
     }
     return { name, ens, description, avatarUrl, punkId, userid, address, rows, links, client };
   }
+  var PLUS_STATUS_BASE = "https://mcp.beagle.chat/pro/";
+  var PLUS_PRICE = "US$9.99";
+  var lang2 = (lang) => lang === "zh" ? "zh" : "en";
+  function plusPageLink(userid, lang) {
+    const id = String(userid || "").trim();
+    if (!id)
+      return "";
+    return `https://beagle.chat/${lang2(lang)}/plus/?for=${encodeURIComponent(id)}`;
+  }
+  function plusActive(status, now = Date.now()) {
+    if (!status || typeof status !== "object" || typeof status.pro !== "boolean")
+      return null;
+    if (!status.pro)
+      return false;
+    const end = status.expiresAt ? Date.parse(status.expiresAt) : NaN;
+    return Number.isFinite(end) ? end > now : true;
+  }
+  function plusEndDate(status, lang) {
+    const end = status && status.expiresAt ? new Date(status.expiresAt) : null;
+    if (!end || !Number.isFinite(end.getTime()))
+      return "";
+    if (lang2(lang) === "zh")
+      return `${end.getFullYear()}\u5E74${end.getMonth() + 1}\u6708${end.getDate()}\u65E5`;
+    const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    return `${months[end.getMonth()]} ${end.getDate()}, ${end.getFullYear()}`;
+  }
+  function plusPlanName(status, lang) {
+    const zh = lang2(lang) === "zh";
+    const tier = status && status.tier;
+    if (tier === "name")
+      return zh ? "\u6708\u4ED8\u4F1A\u5458" : "Monthly";
+    return zh ? "\u5E74\u4ED8\u4F1A\u5458" : "Yearly";
+  }
+  function plusSource(status) {
+    const s = status && status.source;
+    if (s === "stripe")
+      return "web";
+    if (s === "apple")
+      return "ios";
+    if (s === "google")
+      return "android";
+    return "";
+  }
+  async function fetchPlusStatus(userid, { fetchImpl = globalThis.fetch, timeoutMs = 8e3 } = {}) {
+    const id = String(userid || "").trim();
+    if (!id || typeof fetchImpl !== "function")
+      return null;
+    const ctl = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : null;
+    try {
+      const r = await fetchImpl(PLUS_STATUS_BASE + encodeURIComponent(id), { credentials: "omit", signal: ctl ? ctl.signal : void 0 });
+      if (!r || !r.ok)
+        return null;
+      const j = await r.json();
+      return j && typeof j === "object" ? j : null;
+    } catch (e) {
+      return null;
+    } finally {
+      if (timer)
+        clearTimeout(timer);
+    }
+  }
+  var dkPlusCache = /* @__PURE__ */ new Map();
+  var DK_PLUS_FRESH_MS = 30 * 1e3;
+  function usePlusStatus(userid) {
+    const hit = userid ? dkPlusCache.get(userid) : null;
+    const [status, setStatus] = React.useState(hit ? hit.status : void 0);
+    React.useEffect(() => {
+      if (!userid)
+        return void 0;
+      let live = true;
+      const load = (force) => {
+        const c = dkPlusCache.get(userid);
+        if (c && !force && Date.now() - c.at < DK_PLUS_FRESH_MS) {
+          setStatus(c.status);
+          return;
+        }
+        fetchPlusStatus(userid).then((s) => {
+          const prev = dkPlusCache.get(userid);
+          const next = s || (prev ? prev.status : null);
+          dkPlusCache.set(userid, { at: Date.now(), status: next });
+          if (live)
+            setStatus(next);
+        });
+      };
+      load(false);
+      const onFront = () => {
+        if (document.visibilityState === "visible")
+          load(false);
+      };
+      document.addEventListener("visibilitychange", onFront);
+      window.addEventListener("focus", onFront);
+      return () => {
+        live = false;
+        document.removeEventListener("visibilitychange", onFront);
+        window.removeEventListener("focus", onFront);
+      };
+    }, [userid]);
+    return status;
+  }
+  var PLUS_BENEFITS = [
+    { en: "A short beagles.eth name", enSub: "5\u20137 characters", zh: "beagles.eth \u77ED\u540D\u5B57", zhSub: "5\u20137 \u4E2A\u5B57\u7B26" },
+    { en: "3 free groups", enSub: "Create your own groups", zh: "3 \u4E2A\u514D\u8D39\u7FA4\u7EC4", zhSub: "\u521B\u5EFA\u4F60\u81EA\u5DF1\u7684\u7FA4\u7EC4" },
+    { en: "Group meetings", enSub: "", zh: "\u7FA4\u7EC4\u4F1A\u8BAE", zhSub: "" },
+    { en: "Supporter badge", enSub: "A small mark on your avatar; you can turn it off", zh: "\u652F\u6301\u8005\u5FBD\u7AE0", zhSub: "\u5934\u50CF\u4E0A\u7684\u5C0F\u6807\u8BB0\uFF0C\u53EF\u4EE5\u5173\u95ED" }
+  ];
+  function sourceLine(src, zh) {
+    if (src === "web")
+      return zh ? "\u901A\u8FC7\u7F51\u9875\uFF08\u94F6\u884C\u5361\uFF09\u4ED8\u6B3E" : "Paid on the web";
+    if (src === "ios")
+      return zh ? "\u901A\u8FC7 iPhone app \u4ED8\u6B3E" : "Paid in the iPhone app";
+    if (src === "android")
+      return zh ? "\u901A\u8FC7 Android app \u4ED8\u6B3E" : "Paid in the Android app";
+    return "";
+  }
+  var sx = {
+    title: { fontFamily: "var(--ui)", fontSize: 16, fontWeight: 650, color: "var(--text)" },
+    body: { fontFamily: "var(--ui)", fontSize: 14, color: "var(--text)", lineHeight: 1.5 },
+    note: { fontFamily: "var(--ui)", fontSize: 13, color: "var(--dim)", lineHeight: 1.55 },
+    link: { fontFamily: "var(--ui)", fontSize: 13.5, color: "var(--accent)", background: "none", border: "none", padding: 0, cursor: "pointer", textDecoration: "none" }
+  };
+  function PayButton({ href, children, primary = true, testid }) {
+    return /* @__PURE__ */ React.createElement(
+      "a",
+      {
+        href,
+        target: "_blank",
+        rel: "noopener",
+        "data-testid": testid,
+        style: {
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 8,
+          height: 40,
+          padding: "0 18px",
+          borderRadius: 10,
+          textDecoration: "none",
+          fontFamily: "var(--ui)",
+          fontSize: 14.5,
+          fontWeight: 600,
+          whiteSpace: "nowrap",
+          background: primary ? "var(--accent)" : "transparent",
+          color: primary ? "#fff" : "var(--text)",
+          border: primary ? "1px solid transparent" : "1px solid var(--line)"
+        }
+      },
+      /* @__PURE__ */ React.createElement(Icon, { name: "wallet", size: 16, stroke: 2 }),
+      children
+    );
+  }
+  function Crown({ size = 18 }) {
+    return /* @__PURE__ */ React.createElement("svg", { width: size, height: size, viewBox: "0 0 24 24", "aria-hidden": "true", style: { flexShrink: 0 } }, /* @__PURE__ */ React.createElement("path", { d: "M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5L3 8z", fill: "var(--warn)" }));
+  }
+  function DkPlusMark({ status }) {
+    if (plusActive(status) !== true || status.badge === false)
+      return null;
+    return /* @__PURE__ */ React.createElement("span", { "data-testid": "plus-mark", style: {
+      display: "inline-flex",
+      alignItems: "center",
+      gap: 4,
+      height: 20,
+      padding: "0 7px",
+      borderRadius: 5,
+      background: "color-mix(in oklab, var(--warn), transparent 84%)",
+      color: "var(--warn)",
+      fontFamily: "var(--ui)",
+      fontSize: 11.5,
+      fontWeight: 700,
+      letterSpacing: 0.4,
+      flexShrink: 0
+    } }, /* @__PURE__ */ React.createElement(Crown, { size: 12 }), "PLUS");
+  }
+  function DkPlusCard({ me, zh, status, onDetails }) {
+    const active = plusActive(status);
+    const href = plusPageLink(me.userId, zh ? "zh" : "en");
+    const src = plusSource(status);
+    const shell = { borderRadius: 14, border: "1px solid var(--line)", background: "var(--panel)", padding: "18px 20px", display: "flex", flexDirection: "column", gap: 14 };
+    if (active === true) {
+      const end = plusEndDate(status, zh ? "zh" : "en");
+      const meta = [end && (zh ? `\u6709\u6548\u671F\u81F3 ${end}` : `Until ${end}`), sourceLine(src, zh)].filter(Boolean).join(" \xB7 ");
+      const inApp = src === "ios" || src === "android";
+      return /* @__PURE__ */ React.createElement("div", { "data-testid": "plus-card", "data-plus": "active", style: { ...shell, borderColor: "color-mix(in oklab, var(--warn), var(--line) 60%)" } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" } }, /* @__PURE__ */ React.createElement(Crown, null), /* @__PURE__ */ React.createElement("span", { style: sx.title }, "Beagle Plus \xB7 ", plusPlanName(status, zh ? "zh" : "en")), /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--ui)", fontSize: 13, fontWeight: 600, color: "var(--online)" } }, "\u25CF ", zh ? "\u5DF2\u5F00\u901A" : "Active")), meta && /* @__PURE__ */ React.createElement("div", { style: sx.note }, meta), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" } }, inApp ? /* @__PURE__ */ React.createElement("span", { style: sx.note }, zh ? "\u5728 Beagle app \u91CC\u7EED\u8D39\uFF1A\u8D26\u6237 \u2192 Beagle Plus\u3002" : "It renews in the Beagle app: Account \u2192 Beagle Plus.") : /* @__PURE__ */ React.createElement(PayButton, { href, primary: false, testid: "plus-renew" }, zh ? "\u7528\u94F6\u884C\u5361\u7EED\u4E00\u5E74" : "Pay for another year by card"), /* @__PURE__ */ React.createElement("button", { onClick: onDetails, style: sx.link }, zh ? "\u8BE6\u60C5 \u2192" : "Details \u2192")));
+    }
+    return /* @__PURE__ */ React.createElement("div", { "data-testid": "plus-card", "data-plus": active === false ? "inactive" : "unknown", style: shell }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" } }, /* @__PURE__ */ React.createElement(Crown, null), /* @__PURE__ */ React.createElement("span", { style: sx.title }, "Beagle Plus"), /* @__PURE__ */ React.createElement("span", { style: { ...sx.body, color: "var(--dim)" } }, zh ? `${PLUS_PRICE} / \u5E74` : `${PLUS_PRICE} a year`), /* @__PURE__ */ React.createElement("span", { style: { flex: 1 } }), active === false && /* @__PURE__ */ React.createElement("span", { style: sx.note }, zh ? "\u8FD9\u4E2A Beagle ID \u8FD8\u6CA1\u5F00\u901A" : "Not active on this Beagle ID")), /* @__PURE__ */ React.createElement("ul", { style: { listStyle: "none", margin: 0, padding: 0, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: "8px 18px" } }, PLUS_BENEFITS.map((b) => /* @__PURE__ */ React.createElement("li", { key: b.en, style: { ...sx.body, display: "flex", gap: 8 } }, /* @__PURE__ */ React.createElement("span", { style: { color: "var(--online)" } }, "\u2713"), /* @__PURE__ */ React.createElement("span", null, zh ? b.zh : b.en, b.en === "A short beagles.eth name" ? zh ? "\uFF0C5\u20137 \u4E2A\u5B57\u7B26" : ", 5\u20137 characters" : "")))), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" } }, /* @__PURE__ */ React.createElement(PayButton, { href, testid: "plus-pay" }, zh ? "\u7528\u94F6\u884C\u5361\u4ED8\u6B3E" : "Pay by card"), /* @__PURE__ */ React.createElement("span", { style: { ...sx.note, flex: "1 1 240px" } }, zh ? "\u5728\u65B0\u6807\u7B7E\u9875\u6253\u5F00 beagle.chat\uFF0C\u53EF\u7528\u94F6\u884C\u5361\u3001\u5FAE\u4FE1\u652F\u4ED8\u6216\u652F\u4ED8\u5B9D\u3002Plus \u8BB0\u5230\u8FD9\u4E2A Beagle ID\u3002" : "Opens beagle.chat in a new tab. Credit or debit card, WeChat Pay or Alipay. Plus goes to this Beagle ID.")), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", borderTop: "1px solid var(--line)", paddingTop: 12 } }, /* @__PURE__ */ React.createElement("button", { onClick: onDetails, style: sx.link, "data-testid": "plus-details" }, zh ? "Plus \u5305\u542B\u4EC0\u4E48 \u2192" : "What Plus gives \u2192"), /* @__PURE__ */ React.createElement("span", { style: { ...sx.note, flex: "1 1 260px" } }, zh ? "\u4E5F\u53EF\u4EE5\u5728 iPhone \u548C Android \u7684 Beagle app \u91CC\uFF1A\u8D26\u6237 \u2192 Beagle Plus\u3002\u5728\u90A3\u91CC\u4E70\u7684\uFF0C\u8FD9\u91CC\u540C\u6837\u663E\u793A\u3002" : "Also in the Beagle app on iPhone and Android: Account \u2192 Beagle Plus. A plan bought there shows here too.")));
+  }
+  function DkPlusPanel({ me, zh, status, onClose }) {
+    const active = plusActive(status) === true;
+    const lang = zh ? "zh" : "en";
+    const href = plusPageLink(me.userId, lang);
+    const src = plusSource(status);
+    const inApp = src === "ios" || src === "android";
+    const shortId = me.userId ? `${me.userId.slice(0, 4)}\u2026${me.userId.slice(-3)}` : "";
+    React.useEffect(() => {
+      const onKey = (e) => {
+        if (e.key === "Escape")
+          onClose();
+      };
+      window.addEventListener("keydown", onKey);
+      return () => window.removeEventListener("keydown", onKey);
+    }, [onClose]);
+    const head = { fontFamily: "var(--ui)", fontSize: 13, fontWeight: 600, color: "var(--dim)", margin: "4px 0 0" };
+    return /* @__PURE__ */ React.createElement("div", { onClick: onClose, style: { position: "fixed", inset: 0, zIndex: 90, background: "color-mix(in oklab, #000, transparent 38%)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 } }, /* @__PURE__ */ React.createElement(
+      "div",
+      {
+        role: "dialog",
+        "aria-label": "Beagle Plus",
+        "data-testid": "plus-panel",
+        onClick: (e) => e.stopPropagation(),
+        style: { width: 440, maxWidth: "100%", maxHeight: "92vh", overflow: "auto", background: "var(--panel)", border: "1px solid var(--line)", borderRadius: 16, padding: 22, display: "flex", flexDirection: "column", gap: 14 }
+      },
+      /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10 } }, /* @__PURE__ */ React.createElement(Crown, { size: 20 }), /* @__PURE__ */ React.createElement("span", { style: { ...sx.title, fontSize: 18, flex: 1 } }, "Beagle Plus"), /* @__PURE__ */ React.createElement("button", { onClick: onClose, "aria-label": zh ? "\u5173\u95ED" : "Close", style: { background: "none", border: "none", color: "var(--dim)", cursor: "pointer", padding: 4, display: "flex" } }, /* @__PURE__ */ React.createElement(Icon, { name: "x", size: 18, stroke: 2 }))),
+      active && /* @__PURE__ */ React.createElement("div", { style: { ...sx.body, padding: "10px 12px", borderRadius: 10, background: "color-mix(in oklab, var(--online), transparent 88%)" } }, zh ? `Beagle Plus\uFF08${plusPlanName(status, lang)}\uFF09${plusEndDate(status, lang) ? `\u6709\u6548\u671F\u81F3 ${plusEndDate(status, lang)}` : "\u5DF2\u5F00\u901A"}` : `Beagle Plus (${plusPlanName(status, lang)})${plusEndDate(status, lang) ? ` until ${plusEndDate(status, lang)}` : " is active"}`),
+      /* @__PURE__ */ React.createElement("div", { style: head }, zh ? "\u5305\u542B" : "Included"),
+      /* @__PURE__ */ React.createElement("ul", { style: { listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 10 } }, PLUS_BENEFITS.map((b) => /* @__PURE__ */ React.createElement("li", { key: b.en, style: { display: "flex", gap: 10 } }, /* @__PURE__ */ React.createElement("span", { style: { ...sx.body, color: "var(--online)" } }, "\u2713"), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { style: sx.body }, zh ? b.zh : b.en), (zh ? b.zhSub : b.enSub) && /* @__PURE__ */ React.createElement("div", { style: sx.note }, zh ? b.zhSub : b.enSub))))),
+      !active && /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 14px", borderRadius: 10, border: "1px solid var(--accent)" } }, /* @__PURE__ */ React.createElement("span", { style: { ...sx.body, fontWeight: 600 } }, zh ? "\u5E74\u4ED8" : "Yearly"), /* @__PURE__ */ React.createElement("span", { style: sx.body }, zh ? `${PLUS_PRICE} / \u5E74` : `${PLUS_PRICE} / year`)),
+      !(active && inApp) && /* @__PURE__ */ React.createElement(PayButton, { href, primary: !active, testid: "plus-panel-pay" }, active ? zh ? "\u7528\u94F6\u884C\u5361\u7EED\u4E00\u5E74" : "Pay for another year by card" : zh ? `\u7528\u94F6\u884C\u5361\u4ED8\u6B3E\uFF1A${PLUS_PRICE} / \u5E74` : `Pay by card: ${PLUS_PRICE} / year`),
+      /* @__PURE__ */ React.createElement("div", { style: sx.note }, active ? zh ? "\u5728\u65B0\u6807\u7B7E\u9875\u6253\u5F00 beagle.chat\uFF0C\u7EED\u7684\u4E00\u5E74\u63A5\u5728\u73B0\u6709\u6709\u6548\u671F\u4E4B\u540E\u3002\u5728 iPhone \u6216 Android app \u91CC\u4E70\u7684\uFF0C\u8BF7\u5728\u90A3\u91CC\u7BA1\u7406\uFF1A\u8D26\u6237 \u2192 Beagle Plus\u3002" : "Opens beagle.chat in a new tab; the year is added after your current end date. Bought in the iPhone or Android app? Manage it there, in Account \u2192 Beagle Plus." : zh ? `\u5728\u65B0\u6807\u7B7E\u9875\u6253\u5F00 beagle.chat\uFF0C\u53EF\u7528\u94F6\u884C\u5361\u3001\u5FAE\u4FE1\u652F\u4ED8\u6216\u652F\u4ED8\u5B9D\u3002Plus \u8BB0\u5230\u8FD9\u4E2A Beagle ID\uFF1A${shortId}\u3002` : `Opens beagle.chat in a new tab. Credit or debit card, WeChat Pay or Alipay. Plus goes to ${shortId}, this Beagle ID.`),
+      !active && /* @__PURE__ */ React.createElement("div", { style: sx.note }, zh ? "\u4E5F\u53EF\u4EE5\u5728 iPhone \u6216 Android \u7684 Beagle app \u91CC\uFF1A\u8D26\u6237 \u2192 Beagle Plus\uFF0C\u7531 Apple \u6216 Google \u4ED8\u6B3E\uFF0C\u5F00\u901A\u540E\u8FD9\u91CC\u540C\u6837\u663E\u793A\u3002" : "In the Beagle app on iPhone or Android: Account \u2192 Beagle Plus. Apple or Google handle that payment, and it shows here too."),
+      /* @__PURE__ */ React.createElement("div", { style: sx.note }, zh ? "Plus \u6709\u6548\u671F\u5185\u53CA\u7ED3\u675F\u540E 30 \u5929\uFF0C\u4F60\u7684 5\u20137 \u4E2A\u5B57\u7B26\u540D\u5B57\u90FD\u4FDD\u7559\u7ED9\u4F60\u3002\u4E0D\u63D0\u4F9B 4 \u4E2A\u5B57\u7B26\u53CA\u4EE5\u4E0B\u7684\u540D\u5B57\u3002" : "Your 5\u20137 character name stays yours while Plus lasts and for 30 days after it ends. Names of 4 characters or fewer are not offered."),
+      /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 18 } }, /* @__PURE__ */ React.createElement("a", { href: "https://beagle.chat/terms", target: "_blank", rel: "noopener", style: sx.link }, zh ? "Beagle \u6761\u6B3E" : "Beagle Terms"), /* @__PURE__ */ React.createElement("a", { href: zh ? "https://beagle.chat/zh/privacy/" : "https://beagle.chat/privacy", target: "_blank", rel: "noopener", style: sx.link }, zh ? "\u9690\u79C1\u653F\u7B56" : "Privacy Policy"))
+    ));
+  }
+  var DK_SYS_FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif";
+  var DK_CODE_FONT = "'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace";
+  var DK_LBL = { width: 130, flexShrink: 0, fontFamily: "var(--ui)", fontSize: 13, fontWeight: 500, color: "var(--dim)" };
   function CopyBtn({ value, copiedText = "Copied", copyFailedText = "Copy failed", copyTitle = "Copy" }) {
     const [status, setStatus] = React.useState(null);
     const timer = React.useRef(null);
@@ -5930,21 +6156,21 @@ ${peer.address}`
     ));
   }
   function FieldRow({ T, label, value, mono = true, copy, qr, onQr, last }) {
-    return /* @__PURE__ */ React.createElement("div", { className: "dk-row", style: { display: "flex", alignItems: "center", gap: 14, padding: "13px 16px", borderBottom: last ? "none" : "1px solid var(--line)" } }, /* @__PURE__ */ React.createElement("span", { className: "dk-lbl", style: { width: 130, flexShrink: 0, fontFamily: "var(--mono)", fontSize: 11.5, fontWeight: 600, color: "var(--faint)", textTransform: "uppercase", letterSpacing: 0.5 } }, label), /* @__PURE__ */ React.createElement("span", { style: { flex: 1, minWidth: 0, fontFamily: mono ? "var(--mono)" : "var(--ui)", fontSize: 13.5, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, value), copy && /* @__PURE__ */ React.createElement(CopyBtn, { value, copiedText: T.copied, copyFailedText: T.copyFailed, copyTitle: T.copy }), qr && /* @__PURE__ */ React.createElement(Btn, { icon: "qr", size: "sm", onClick: () => onQr && onQr(value, label) }));
+    return /* @__PURE__ */ React.createElement("div", { className: "dk-row", style: { display: "flex", alignItems: "center", gap: 14, padding: "13px 16px", borderBottom: last ? "none" : "1px solid var(--line)" } }, /* @__PURE__ */ React.createElement("span", { className: "dk-lbl", style: DK_LBL }, label), /* @__PURE__ */ React.createElement("span", { style: { flex: 1, minWidth: 0, fontFamily: mono ? "var(--code, var(--mono))" : "var(--ui)", fontSize: 13.5, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, value), copy && /* @__PURE__ */ React.createElement(CopyBtn, { value, copiedText: T.copied, copyFailedText: T.copyFailed, copyTitle: T.copy }), qr && /* @__PURE__ */ React.createElement(Btn, { icon: "qr", size: "sm", onClick: () => onQr && onQr(value, label) }));
   }
   function DkVersionRow({ T, me }) {
     const unsure = me.verFromBackend === false;
-    const pill = (name, ver, mark) => /* @__PURE__ */ React.createElement("span", { key: name, style: { display: "inline-flex", alignItems: "baseline", gap: 5 } }, /* @__PURE__ */ React.createElement("span", { style: { color: "var(--faint)" } }, name), /* @__PURE__ */ React.createElement("span", { title: mark && unsure ? T.verInstalledHint : void 0 }, ver || "\u2014", mark && unsure && ver ? /* @__PURE__ */ React.createElement("span", { style: { color: "var(--faint)" } }, " ?") : null));
-    const line = (label, items) => /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" } }, /* @__PURE__ */ React.createElement("span", { style: { width: 52, flexShrink: 0, fontSize: 11, color: "var(--faint)" } }, label), /* @__PURE__ */ React.createElement("span", { style: { display: "flex", gap: 12, flexWrap: "wrap" } }, items));
+    const pill = (name, ver, mark) => /* @__PURE__ */ React.createElement("span", { key: name, style: { display: "inline-flex", alignItems: "baseline", gap: 5 } }, /* @__PURE__ */ React.createElement("span", { style: { color: "var(--dim)" } }, name), /* @__PURE__ */ React.createElement("span", { title: mark && unsure ? T.verInstalledHint : void 0 }, ver || "\u2014", mark && unsure && ver ? /* @__PURE__ */ React.createElement("span", { style: { color: "var(--dim)" } }, " ?") : null));
+    const line = (label, items) => /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" } }, /* @__PURE__ */ React.createElement("span", { style: { width: 52, flexShrink: 0, fontSize: 13, color: "var(--dim)" } }, label), /* @__PURE__ */ React.createElement("span", { style: { display: "flex", gap: 12, flexWrap: "wrap" } }, items));
     const embedded = me.backend === "embedded";
-    return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "flex-start", gap: 14, padding: "13px 16px", borderBottom: "1px solid var(--line)" } }, /* @__PURE__ */ React.createElement("span", { className: "dk-lbl", style: { width: 130, flexShrink: 0, fontFamily: "var(--mono)", fontSize: 11.5, fontWeight: 600, color: "var(--faint)", textTransform: "uppercase", letterSpacing: 0.5 } }, T.version), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 6, fontFamily: "var(--mono)", fontSize: 13, color: "var(--text)" } }, line(T.verApp || "app", [
+    return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "flex-start", gap: 14, padding: "13px 16px", borderBottom: "1px solid var(--line)" } }, /* @__PURE__ */ React.createElement("span", { className: "dk-lbl", style: DK_LBL }, T.version), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 6, fontFamily: "var(--mono)", fontSize: 13, color: "var(--text)" } }, line(T.verApp || "app", [
       pill("beagle", me.beagleVer),
       pill("peer-webrtc", me.webrtcVer),
       ...embedded ? [pill("peer", me.peerVer)] : []
     ]), !embedded && line(T.verDaemon || "daemon", [
       pill("lan", me.lanVer, true),
       pill("peer", me.peerVer, true)
-    ]), !embedded && unsure && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "var(--faint)", fontFamily: "var(--ui)" } }, T.verInstalledHint), line(T.verChannel || "channel", [/* @__PURE__ */ React.createElement("span", { key: "ch" }, me.channel)])));
+    ]), !embedded && unsure && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: "var(--dim)", fontFamily: "var(--ui)" } }, T.verInstalledHint), line(T.verChannel || "channel", [/* @__PURE__ */ React.createElement("span", { key: "ch" }, me.channel)])));
   }
   function DkQr({ value, px = 248 }) {
     const qr = React.useMemo(() => {
@@ -5990,8 +6216,8 @@ ${peer.address}`
     });
     return /* @__PURE__ */ React.createElement("div", { onClick: onClose, style: { position: "fixed", inset: 0, zIndex: 90, background: "color-mix(in oklab, #000, transparent 38%)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 } }, /* @__PURE__ */ React.createElement("div", { onClick: (e) => e.stopPropagation(), style: { width: 360, maxWidth: "100%", background: "var(--panel)", border: "1px solid var(--line)", borderRadius: 16, padding: 18, display: "flex", flexDirection: "column", alignItems: "center", gap: 14 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10, alignSelf: "stretch" } }, /* @__PURE__ */ React.createElement(DkAvatar, { peer: { ...me, id: me.userId, agent: false }, size: 34, radius: 9, dot: false }), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--mono)", fontSize: 13.5, fontWeight: 700, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, zh ? "\u5206\u4EAB\u6211\u7684\u94FE\u63A5" : "Share my link"), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 11.5, color: "var(--faint)" } }, zh ? "\u5BF9\u65B9\u6253\u5F00\u5373\u53EF\u52A0\u4F60\u4E3A\u597D\u53CB" : "Anyone who opens it can add you")), /* @__PURE__ */ React.createElement(Btn, { icon: "x", size: "sm", onClick: onClose })), link ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(DkQr, { value: link, px: 220 }), /* @__PURE__ */ React.createElement("div", { style: { alignSelf: "stretch", fontFamily: "var(--mono)", fontSize: 12, color: "var(--text)", wordBreak: "break-all", textAlign: "center", lineHeight: 1.5, padding: "8px 10px", borderRadius: 8, background: "var(--panel-2)", border: "1px solid var(--line)" } }, link), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 8, alignSelf: "stretch" } }, /* @__PURE__ */ React.createElement(Btn, { tone: "solid", icon: copied ? "check" : "copy", size: "lg", onClick: copy, style: { flex: 1 } }, copied ? zh ? "\u5DF2\u590D\u5236" : "Copied" : zh ? "\u590D\u5236\u94FE\u63A5" : "Copy link"), canShare && /* @__PURE__ */ React.createElement(Btn, { icon: "share", size: "lg", onClick: share, style: { flex: 1 } }, zh ? "\u5206\u4EAB" : "Share"))) : /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 12.5, color: "var(--faint)", padding: 24 } }, zh ? "\u8EAB\u4EFD\u8FD8\u6CA1\u51C6\u5907\u597D" : "Your identity is not ready yet.")));
   }
-  function Card({ label, children, trailing }) {
-    return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 10 } }, /* @__PURE__ */ React.createElement(Section, { label, trailing }), /* @__PURE__ */ React.createElement("div", { style: { borderRadius: 11, border: "1px solid var(--line)", overflow: "hidden", background: "var(--panel)" } }, children));
+  function Card({ label, children, trailing, id }) {
+    return /* @__PURE__ */ React.createElement("div", { id, style: { display: "flex", flexDirection: "column", gap: 10, scrollMarginTop: 16 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10, padding: "0 2px" } }, /* @__PURE__ */ React.createElement("h2", { style: { margin: 0, fontFamily: "var(--ui)", fontSize: 15, fontWeight: 650, color: "var(--text)", whiteSpace: "nowrap" } }, label), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }), trailing), /* @__PURE__ */ React.createElement("div", { style: { borderRadius: 11, border: "1px solid var(--line)", overflow: "hidden", background: "var(--panel)" } }, children));
   }
   function DkEditModal({ T, me, onClose, onSave }) {
     const [name, setName] = React.useState(me.name || "");
@@ -6404,7 +6630,7 @@ ${peer.address}`
     };
     const field = { flex: 1, minWidth: 0, height: 34, borderRadius: 8, border: "1px solid var(--line)", background: "var(--panel-2)", color: "var(--text)", fontFamily: "var(--mono)", fontSize: 13, padding: "0 10px", outline: "none" };
     const row = { display: "flex", alignItems: "center", gap: 10, padding: "12px 16px", borderBottom: "1px solid var(--line)" };
-    const rowLbl = { width: 130, flexShrink: 0, fontFamily: "var(--mono)", fontSize: 11.5, fontWeight: 600, color: "var(--faint)", textTransform: "uppercase", letterSpacing: 0.5 };
+    const rowLbl = DK_LBL;
     const SOCIALS = [
       { k: "twitter", base: "https://x.com/" },
       { k: "linkedin", base: "https://www.linkedin.com/in/" },
@@ -6480,8 +6706,8 @@ ${peer.address}`
         return false;
       }
     };
-    const walletRow = (lbl, chain, bound, onBind, last) => /* @__PURE__ */ React.createElement("div", { className: "dk-row", style: { ...row, borderBottom: last ? "none" : row.borderBottom } }, /* @__PURE__ */ React.createElement("span", { className: "dk-lbl", style: { width: 130, flexShrink: 0, fontFamily: "var(--mono)", fontSize: 11.5, fontWeight: 600, color: "var(--faint)", textTransform: "uppercase", letterSpacing: 0.5 } }, lbl), bound ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("span", { style: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 } }, /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 12.5, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, bound), /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--ui)", fontSize: 11, color: proven(chain, bound) ? "var(--online)" : "var(--faint)" } }, proven(chain, bound) ? T.ensProven || "signed by this wallet" : T.ensUnproven || "no wallet signature yet")), /* @__PURE__ */ React.createElement(CopyBtn, { value: bound, copiedText: T.copied, copyFailedText: T.copyFailed, copyTitle: T.copy }), !proven(chain, bound) && /* @__PURE__ */ React.createElement(Btn, { size: "sm", disabled: busy || !canBind, onClick: onBind }, T.ensProve || "sign"), /* @__PURE__ */ React.createElement(Btn, { size: "sm", tone: "danger", disabled: busy || !canBind, onClick: () => bind(chain, "") }, T.ensUnbind || "unbind")) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("span", { style: { flex: 1, fontFamily: "var(--ui)", fontSize: 12, color: "var(--faint)" } }, T.ensNotBound || "not bound"), /* @__PURE__ */ React.createElement(Btn, { size: "sm", disabled: busy || !canBind, onClick: onBind }, T.ensBind || "bind")));
-    return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(Card, { label: T.ensCard || "Name \xB7 beagles.eth" }, st.loading ? /* @__PURE__ */ React.createElement("div", { style: { padding: "14px 16px", fontFamily: "var(--ui)", fontSize: 12.5, color: "var(--faint)" } }, T.dirLoading || "loading\u2026") : /* @__PURE__ */ React.createElement(React.Fragment, null, !hostEnsWrite ? /* @__PURE__ */ React.createElement("div", { className: "dk-row dk-wrap", style: row }, /* @__PURE__ */ React.createElement("span", { className: "dk-lbl", style: { width: 130, flexShrink: 0, fontFamily: "var(--mono)", fontSize: 11.5, fontWeight: 600, color: "var(--faint)", textTransform: "uppercase", letterSpacing: 0.5 } }, T.ensName || "name"), st.registered && rec && rec.name ? /* @__PURE__ */ React.createElement("span", { style: { flex: 1, minWidth: 0, fontFamily: "var(--mono)", fontSize: 13, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, rec.name) : /* @__PURE__ */ React.createElement("span", { style: { flex: 1, minWidth: 0, fontFamily: "var(--ui)", fontSize: 12, lineHeight: 1.5, color: "var(--faint)" } }, T.ensWebOnly || "Registering a beagles.eth name needs the Beagle phone or desktop app. Your avatar can be set above without one.")) : /* @__PURE__ */ React.createElement("div", { className: "dk-row dk-wrap", style: row }, /* @__PURE__ */ React.createElement("span", { className: "dk-lbl", style: { width: 130, flexShrink: 0, fontFamily: "var(--mono)", fontSize: 11.5, fontWeight: 600, color: "var(--faint)", textTransform: "uppercase", letterSpacing: 0.5 } }, T.ensName || "name"), /* @__PURE__ */ React.createElement(
+    const walletRow = (lbl, chain, bound, onBind, last) => /* @__PURE__ */ React.createElement("div", { className: "dk-row", style: { ...row, borderBottom: last ? "none" : row.borderBottom } }, /* @__PURE__ */ React.createElement("span", { className: "dk-lbl", style: DK_LBL }, lbl), bound ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("span", { style: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 } }, /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 13, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, bound), /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--ui)", fontSize: 13, color: proven(chain, bound) ? "var(--online)" : "var(--faint)" } }, proven(chain, bound) ? T.ensProven || "signed by this wallet" : T.ensUnproven || "no wallet signature yet")), /* @__PURE__ */ React.createElement(CopyBtn, { value: bound, copiedText: T.copied, copyFailedText: T.copyFailed, copyTitle: T.copy }), !proven(chain, bound) && /* @__PURE__ */ React.createElement(Btn, { size: "sm", disabled: busy || !canBind, onClick: onBind }, T.ensProve || "sign"), /* @__PURE__ */ React.createElement(Btn, { size: "sm", tone: "danger", disabled: busy || !canBind, onClick: () => bind(chain, "") }, T.ensUnbind || "unbind")) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("span", { style: { flex: 1, fontFamily: "var(--ui)", fontSize: 13, color: "var(--dim)" } }, T.ensNotBound || "not bound"), /* @__PURE__ */ React.createElement(Btn, { size: "sm", disabled: busy || !canBind, onClick: onBind }, T.ensBind || "bind")));
+    return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(Card, { label: T.ensCard || "Name \xB7 beagles.eth" }, st.loading ? /* @__PURE__ */ React.createElement("div", { style: { padding: "14px 16px", fontFamily: "var(--ui)", fontSize: 13, color: "var(--dim)" } }, T.dirLoading || "loading\u2026") : /* @__PURE__ */ React.createElement(React.Fragment, null, !hostEnsWrite ? /* @__PURE__ */ React.createElement("div", { className: "dk-row dk-wrap", style: row }, /* @__PURE__ */ React.createElement("span", { className: "dk-lbl", style: DK_LBL }, T.ensName || "name"), st.registered && rec && rec.name ? /* @__PURE__ */ React.createElement("span", { style: { flex: 1, minWidth: 0, fontFamily: "var(--mono)", fontSize: 13, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, rec.name) : /* @__PURE__ */ React.createElement("span", { style: { flex: 1, minWidth: 0, fontFamily: "var(--ui)", fontSize: 13, lineHeight: 1.5, color: "var(--dim)" } }, T.ensWebOnly || "Registering a beagles.eth name needs the Beagle phone or desktop app. Your avatar can be set above without one.")) : /* @__PURE__ */ React.createElement("div", { className: "dk-row dk-wrap", style: row }, /* @__PURE__ */ React.createElement("span", { className: "dk-lbl", style: DK_LBL }, T.ensName || "name"), /* @__PURE__ */ React.createElement(
       "input",
       {
         value: label,
@@ -6494,7 +6720,7 @@ ${peer.address}`
         },
         style: { ...field, minWidth: 110 }
       }
-    ), /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 12.5, color: "var(--dim)", flexShrink: 0 } }, ".beagles.eth"), /* @__PURE__ */ React.createElement(Btn, { tone: "accent", size: "sm", disabled: busy || !label.trim(), onClick: register }, busy ? "\u2026" : st.registered && st.mineOwned ? T.ensUpdate || "update" : T.ensRegister || "register")), st.registered && !st.mineOwned && /* @__PURE__ */ React.createElement("div", { style: { padding: "10px 16px", borderBottom: "1px solid var(--line)", fontFamily: "var(--ui)", fontSize: 11.5, color: "var(--faint)" } }, (T.ensWalletOwned || "registered via your mobile wallet as") + " ", /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)" } }, rec && rec.name)), st.registered && /* @__PURE__ */ React.createElement("div", { className: "dk-row dk-wrap", style: row }, /* @__PURE__ */ React.createElement("span", { className: "dk-lbl", style: { width: 130, flexShrink: 0, fontFamily: "var(--mono)", fontSize: 11.5, fontWeight: 600, color: "var(--faint)", textTransform: "uppercase", letterSpacing: 0.5 } }, T.ensAvatar || "avatar"), upAvatar ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("img", { src: upAvatar, alt: "", width: 34, height: 34, style: { width: 34, height: 34, borderRadius: 9, objectFit: "cover", flexShrink: 0, background: "var(--panel-2)" } }), /* @__PURE__ */ React.createElement("span", { style: { flex: 1, minWidth: 0, fontFamily: "var(--ui)", fontSize: 12.5, color: "var(--text)" } }, T.ensCustom || "custom image"), /* @__PURE__ */ React.createElement(Btn, { size: "sm", tone: "danger", disabled: busy || !canWrite, onClick: () => post("/api/ens-avatar", { nftid: null }) }, T.ensClear || "clear")) : punkId != null ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(DkPunkAvatar, { id: punkId, size: 34, radius: 9, fallbackSeed: me.userId }), /* @__PURE__ */ React.createElement("span", { style: { flex: 1, minWidth: 0, fontFamily: "var(--mono)", fontSize: 12.5, color: "var(--text)" } }, `CryptoPunk #${punkId}`), /* @__PURE__ */ React.createElement(Btn, { size: "sm", tone: "danger", disabled: busy || !canWrite, onClick: () => post("/api/ens-avatar", { nftid: null }) }, T.ensClear || "clear")) : /* @__PURE__ */ React.createElement("span", { style: { flex: 1, fontFamily: "var(--ui)", fontSize: 12, color: "var(--faint)" } }, T.ensNotSet || "not set"), /* @__PURE__ */ React.createElement(Btn, { size: "sm", disabled: busy || !canWrite, onClick: () => fileRef.current && fileRef.current.click() }, T.ensUpload || "upload"), /* @__PURE__ */ React.createElement(Btn, { size: "sm", disabled: busy || !canWrite, onClick: () => setPicking(true) }, T.ensChoose || "choose"), /* @__PURE__ */ React.createElement("input", { ref: fileRef, type: "file", accept: "image/*", onChange: onUploadFile, style: { display: "none" } })), walletRow(T.ensEth || "ethereum", "eth", boundEth, bindEth, false), walletRow(T.ensSol || "solana", "sol", boundSol, bindSol, !msg && !st.writeBlocked), st.writeBlocked && hostWalletBind && /* @__PURE__ */ React.createElement("div", { style: { padding: "10px 16px", borderBottom: msg ? "1px solid var(--line)" : "none", fontFamily: "var(--ui)", fontSize: 12, lineHeight: 1.5, color: "var(--faint)" } }, st.writeBlocked), msg && /* @__PURE__ */ React.createElement("div", { style: { padding: "10px 16px", fontFamily: "var(--ui)", fontSize: 12, color: msg.tone === "ok" ? "var(--online)" : "var(--danger)" } }, msg.text)), picking && /* @__PURE__ */ React.createElement(DkPunkPicker, { T, onPick: pickPunk, onClose: () => setPicking(false) })), !st.loading && st.registered && /* @__PURE__ */ React.createElement(Card, { label: T.linksCard || "Links" }, SOCIALS.map((s, i) => socialRow(s, i === SOCIALS.length - 1))));
+    ), /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 13, color: "var(--dim)", flexShrink: 0 } }, ".beagles.eth"), /* @__PURE__ */ React.createElement(Btn, { tone: "accent", size: "sm", disabled: busy || !label.trim(), onClick: register }, busy ? "\u2026" : st.registered && st.mineOwned ? T.ensUpdate || "update" : T.ensRegister || "register")), st.registered && !st.mineOwned && /* @__PURE__ */ React.createElement("div", { style: { padding: "10px 16px", borderBottom: "1px solid var(--line)", fontFamily: "var(--ui)", fontSize: 13, color: "var(--dim)" } }, (T.ensWalletOwned || "registered via your mobile wallet as") + " ", /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)" } }, rec && rec.name)), st.registered && /* @__PURE__ */ React.createElement("div", { className: "dk-row dk-wrap", style: row }, /* @__PURE__ */ React.createElement("span", { className: "dk-lbl", style: DK_LBL }, T.ensAvatar || "avatar"), upAvatar ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("img", { src: upAvatar, alt: "", width: 34, height: 34, style: { width: 34, height: 34, borderRadius: 9, objectFit: "cover", flexShrink: 0, background: "var(--panel-2)" } }), /* @__PURE__ */ React.createElement("span", { style: { flex: 1, minWidth: 0, fontFamily: "var(--ui)", fontSize: 13, color: "var(--text)" } }, T.ensCustom || "custom image"), /* @__PURE__ */ React.createElement(Btn, { size: "sm", tone: "danger", disabled: busy || !canWrite, onClick: () => post("/api/ens-avatar", { nftid: null }) }, T.ensClear || "clear")) : punkId != null ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(DkPunkAvatar, { id: punkId, size: 34, radius: 9, fallbackSeed: me.userId }), /* @__PURE__ */ React.createElement("span", { style: { flex: 1, minWidth: 0, fontFamily: "var(--mono)", fontSize: 13, color: "var(--text)" } }, `CryptoPunk #${punkId}`), /* @__PURE__ */ React.createElement(Btn, { size: "sm", tone: "danger", disabled: busy || !canWrite, onClick: () => post("/api/ens-avatar", { nftid: null }) }, T.ensClear || "clear")) : /* @__PURE__ */ React.createElement("span", { style: { flex: 1, fontFamily: "var(--ui)", fontSize: 13, color: "var(--dim)" } }, T.ensNotSet || "not set"), /* @__PURE__ */ React.createElement(Btn, { size: "sm", disabled: busy || !canWrite, onClick: () => fileRef.current && fileRef.current.click() }, T.ensUpload || "upload"), /* @__PURE__ */ React.createElement(Btn, { size: "sm", disabled: busy || !canWrite, onClick: () => setPicking(true) }, T.ensChoose || "choose"), /* @__PURE__ */ React.createElement("input", { ref: fileRef, type: "file", accept: "image/*", onChange: onUploadFile, style: { display: "none" } })), walletRow(T.ensEth || "ethereum", "eth", boundEth, bindEth, false), walletRow(T.ensSol || "solana", "sol", boundSol, bindSol, !msg && !st.writeBlocked), st.writeBlocked && hostWalletBind && /* @__PURE__ */ React.createElement("div", { style: { padding: "10px 16px", borderBottom: msg ? "1px solid var(--line)" : "none", fontFamily: "var(--ui)", fontSize: 13, lineHeight: 1.5, color: "var(--dim)" } }, st.writeBlocked), msg && /* @__PURE__ */ React.createElement("div", { style: { padding: "10px 16px", fontFamily: "var(--ui)", fontSize: 13, color: msg.tone === "ok" ? "var(--online)" : "var(--danger)" } }, msg.text)), picking && /* @__PURE__ */ React.createElement(DkPunkPicker, { T, onPick: pickPunk, onClose: () => setPicking(false) })), !st.loading && st.registered && /* @__PURE__ */ React.createElement(Card, { label: T.linksCard || "Links" }, SOCIALS.map((s, i) => socialRow(s, i === SOCIALS.length - 1))));
   }
   function DkUpdateCheck({ T }) {
     const [st, setSt] = React.useState("idle");
@@ -6510,13 +6736,27 @@ ${peer.address}`
           setSt("latest");
       }).catch(() => setSt("idle"));
     };
-    return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 14, padding: "13px 16px" } }, /* @__PURE__ */ React.createElement("span", { className: "dk-lbl", style: { width: 130, flexShrink: 0, fontFamily: "var(--mono)", fontSize: 11.5, fontWeight: 600, color: "var(--faint)", textTransform: "uppercase", letterSpacing: 0.5 } }, T.updCheckLabel || "updates"), /* @__PURE__ */ React.createElement("span", { style: { flex: 1, fontFamily: "var(--ui)", fontSize: 12, color: st === "latest" ? "var(--online)" : "var(--faint)" } }, st === "latest" ? T.updLatest || "up to date \u2713" : ""), /* @__PURE__ */ React.createElement(Btn, { size: "sm", disabled: st === "busy", onClick: check }, st === "busy" ? "\u2026" : T.updCheck || "check for updates"), info && /* @__PURE__ */ React.createElement(DkUpdateModal, { T, info, onClose: () => setInfo(null) }));
+    return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 14, padding: "13px 16px" } }, /* @__PURE__ */ React.createElement("span", { className: "dk-lbl", style: DK_LBL }, T.updCheckLabel || "updates"), /* @__PURE__ */ React.createElement("span", { style: { flex: 1, fontFamily: "var(--ui)", fontSize: 13, color: st === "latest" ? "var(--online)" : "var(--faint)" } }, st === "latest" ? T.updLatest || "up to date \u2713" : ""), /* @__PURE__ */ React.createElement(Btn, { size: "sm", disabled: st === "busy", onClick: check }, st === "busy" ? "\u2026" : T.updCheck || "check for updates"), info && /* @__PURE__ */ React.createElement(DkUpdateModal, { T, info, onClose: () => setInfo(null) }));
   }
-  function DkKeyBackup({ t }) {
+  var DK_KEY_SAVED = "dk-key-saved-at";
+  function dkDay(ms, zh) {
+    const d = new Date(ms);
+    if (zh)
+      return `${d.getFullYear()}\u5E74${d.getMonth() + 1}\u6708${d.getDate()}\u65E5`;
+    return d.toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
+  }
+  function DkKeyBackup({ t, id }) {
     const zh = t && t.lang === "zh";
     const [busy, setBusy] = React.useState(false);
     const [msg, setMsg] = React.useState(null);
     const fileRef = React.useRef(null);
+    const [saved, setSaved] = React.useState(() => {
+      try {
+        return Number(localStorage.getItem(DK_KEY_SAVED)) || 0;
+      } catch (e) {
+        return 0;
+      }
+    });
     const save = async () => {
       setBusy(true);
       setMsg(null);
@@ -6533,6 +6773,11 @@ ${peer.address}`
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 4e3);
+        try {
+          localStorage.setItem(DK_KEY_SAVED, String(Date.now()));
+        } catch (e) {
+        }
+        setSaved(Date.now());
         setMsg({ kind: "ok", text: zh ? "\u5DF2\u4FDD\u5B58\u3002\u4EFB\u4F55\u62FF\u5230\u8FD9\u4E2A\u6587\u4EF6\u7684\u4EBA\u5C31\u662F\u4F60\u3002" : "Saved. Anyone holding this file IS you." });
       } catch (e) {
         setMsg({ kind: "err", text: String(e && e.message || e) });
@@ -6574,14 +6819,15 @@ ${peer.address}`
           background: primary ? "var(--accent)" : "transparent",
           color: primary ? "#fff" : "var(--text)",
           fontFamily: "var(--ui)",
-          fontSize: 12.5,
+          fontSize: 13.5,
+          fontWeight: 600,
           cursor: busy ? "default" : "pointer",
           opacity: busy ? 0.6 : 1
         }
       },
       label
     );
-    return /* @__PURE__ */ React.createElement(Card, { label: zh ? "\u5BC6\u94A5\u5907\u4EFD" : "Key backup" }, /* @__PURE__ */ React.createElement("div", { style: { padding: "13px 16px", display: "flex", flexDirection: "column", gap: 11 } }, /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 12.5, color: "var(--faint)", lineHeight: 1.6 } }, zh ? "\u4F60\u7684\u5BC6\u94A5\u53EA\u5B58\u5728\u8FD9\u4E00\u4E2A\u6D4F\u89C8\u5668\u91CC\uFF0C\u6CA1\u6709\u670D\u52A1\u5668\u80FD\u8865\u53D1\u3002\u6E05\u9664\u7F51\u7AD9\u6570\u636E\u5C31\u6C38\u4E45\u6CA1\u4E86 \u2014\u2014 \u73B0\u5728\u5B58\u4E00\u4EFD\u3002" : "Your key exists only in this browser. No server can reissue it, and clearing site data destroys it for good. Save a copy now."), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 9, flexWrap: "wrap" } }, btn(zh ? "\u4E0B\u8F7D\u5BC6\u94A5\u6587\u4EF6" : "Download key file", save, true), btn(zh ? "\u4ECE\u6587\u4EF6\u6062\u590D" : "Restore from file", () => fileRef.current && fileRef.current.click()), /* @__PURE__ */ React.createElement(
+    return /* @__PURE__ */ React.createElement(Card, { id, label: zh ? "\u5BC6\u94A5\u5907\u4EFD" : "Key backup" }, /* @__PURE__ */ React.createElement("div", { style: { padding: "13px 16px", display: "flex", flexDirection: "column", gap: 11 } }, /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 14, fontWeight: 600, color: saved ? "var(--text)" : "var(--warn)" }, "data-testid": "key-saved" }, zh ? `\u4E0A\u6B21\u4E0B\u8F7D\uFF1A${saved ? dkDay(saved, true) : "\u4ECE\u672A"}` : `Last downloaded: ${saved ? dkDay(saved, false) : "never"}`), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 13, color: "var(--dim)", lineHeight: 1.6 } }, zh ? "\u5BC6\u94A5\u6587\u4EF6\u5C31\u662F\u4F60\u7684 Beagle ID\u3002\u53EF\u4EE5\u5728\u522B\u7684\u6D4F\u89C8\u5668\u3001app \u6216\u547D\u4EE4\u884C\u91CC\u6062\u590D\u3002" : "The key file is your Beagle ID. Restore it in another browser, the apps or the command line."), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 9, flexWrap: "wrap" } }, btn(zh ? "\u4E0B\u8F7D\u5BC6\u94A5\u6587\u4EF6" : "Download key file", save, true), btn(zh ? "\u4ECE\u6587\u4EF6\u6062\u590D" : "Restore from file", () => fileRef.current && fileRef.current.click()), /* @__PURE__ */ React.createElement(
       "input",
       {
         ref: fileRef,
@@ -6595,16 +6841,16 @@ ${peer.address}`
         }
       }
     )), msg && /* @__PURE__ */ React.createElement("div", { style: {
-      fontFamily: "var(--mono)",
-      fontSize: 11.5,
+      fontFamily: "var(--ui)",
+      fontSize: 13,
       lineHeight: 1.5,
-      color: msg.kind === "ok" ? "var(--text)" : "#f85149"
+      color: msg.kind === "ok" ? "var(--text)" : "var(--danger)"
     } }, msg.text)));
   }
   function DkDisplaySettings({ t, setTweak }) {
     const zh = t.lang === "zh";
     const row = { display: "flex", alignItems: "center", gap: 13, padding: "13px 16px" };
-    const name = { flex: 1, fontFamily: "var(--mono)", fontSize: 13.5, fontWeight: 600, color: "var(--text)" };
+    const name = { flex: 1, fontFamily: "var(--ui)", fontSize: 14, fontWeight: 500, color: "var(--text)" };
     const seg = (value, current, onPick, options) => /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 6 } }, options.map(([v, label]) => /* @__PURE__ */ React.createElement(
       "button",
       {
@@ -6615,7 +6861,7 @@ ${peer.address}`
           borderRadius: 999,
           cursor: "pointer",
           fontFamily: "var(--ui)",
-          fontSize: 12.5,
+          fontSize: 13,
           border: "1px solid var(--line)",
           background: current === v ? "var(--accent)" : "transparent",
           color: current === v ? "#fff" : "var(--dim)"
@@ -6623,17 +6869,17 @@ ${peer.address}`
       },
       label
     )));
-    return /* @__PURE__ */ React.createElement(Card, { label: zh ? "\u663E\u793A" : "Display" }, /* @__PURE__ */ React.createElement("div", { style: { ...row, borderBottom: "1px solid var(--line)" } }, /* @__PURE__ */ React.createElement("span", { style: name }, zh ? "\u8BED\u8A00" : "Language"), seg("lang", t.lang, (v) => setTweak("lang", v), [["en", "EN"], ["zh", "\u4E2D\u6587"]])), /* @__PURE__ */ React.createElement("div", { className: "dk-row dk-wrap", style: row }, /* @__PURE__ */ React.createElement("span", { style: name }, zh ? "\u4E3B\u9898" : "Theme"), seg("theme", t.theme, (v) => setTweak("theme", v), [["dark", zh ? "\u6DF1\u8272" : "Dark"], ["light", zh ? "\u6D45\u8272" : "Light"]])));
+    return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { style: { ...row, borderBottom: "1px solid var(--line)" } }, /* @__PURE__ */ React.createElement("span", { style: name }, zh ? "\u8BED\u8A00" : "Language"), seg("lang", t.lang, (v) => setTweak("lang", v), [["en", "EN"], ["zh", "\u4E2D\u6587"]])), /* @__PURE__ */ React.createElement("div", { className: "dk-row dk-wrap", style: row }, /* @__PURE__ */ React.createElement("span", { style: name }, zh ? "\u4E3B\u9898" : "Theme"), seg("theme", t.theme, (v) => setTweak("theme", v), [["dark", zh ? "\u6DF1\u8272" : "Dark"], ["light", zh ? "\u6D45\u8272" : "Light"]])));
   }
   function DkAlertSettings({ t, setTweak }) {
     const zh = t.lang === "zh";
-    const toggle = (key, label, sub, last) => /* @__PURE__ */ React.createElement("label", { style: {
+    const toggle = (key, label, sub) => /* @__PURE__ */ React.createElement("label", { style: {
       display: "flex",
       alignItems: "center",
       gap: 13,
       padding: "13px 16px",
       cursor: "pointer",
-      borderBottom: last ? "none" : "1px solid var(--line)"
+      borderBottom: "1px solid var(--line)"
     } }, /* @__PURE__ */ React.createElement(
       "input",
       {
@@ -6642,16 +6888,15 @@ ${peer.address}`
         onChange: (e) => setTweak(key, e.target.checked),
         style: { width: 16, height: 16, accentColor: "var(--accent)" }
       }
-    ), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--mono)", fontSize: 13.5, fontWeight: 600, color: "var(--text)" } }, label), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 11.5, color: "var(--dim)", marginTop: 2 } }, sub)));
-    return /* @__PURE__ */ React.createElement(Card, { label: zh ? "\u63D0\u9192" : "Alerts" }, toggle(
+    ), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 14, fontWeight: 500, color: "var(--text)" } }, label), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 13, color: "var(--dim)", marginTop: 2 } }, sub)));
+    return /* @__PURE__ */ React.createElement(React.Fragment, null, toggle(
       "alertSound",
       zh ? "\u65B0\u6D88\u606F\u63D0\u793A\u97F3" : "Sound for new messages",
       zh ? "\u6536\u5230\u65B0\u6D88\u606F\u6216\u597D\u53CB\u8BF7\u6C42\u65F6\u64AD\u653E\u77ED\u4FC3\u63D0\u793A\u97F3\u3002\u6B63\u5728\u770B\u7684\u5F53\u524D\u4F1A\u8BDD\u4E0D\u4F1A\u54CD\u3002" : "A short chime when a message or friend request arrives. Silent for the conversation you are reading."
     ), toggle(
       "alertFlash",
       zh ? "\u6807\u7B7E\u9875\u95EA\u70C1" : "Flash the tab",
-      zh ? "\u7A97\u53E3\u4E0D\u5728\u524D\u53F0\u65F6\uFF0C\u6807\u7B7E\u6807\u9898\u548C\u56FE\u6807\u95EA\u70C1\u63D0\u793A\uFF0C\u56DE\u5230\u7A97\u53E3\u5373\u505C\u6B62\u3002" : "While this window is in the background, the tab title and icon blink until you come back.",
-      true
+      zh ? "\u7A97\u53E3\u4E0D\u5728\u524D\u53F0\u65F6\uFF0C\u6807\u7B7E\u6807\u9898\u548C\u56FE\u6807\u95EA\u70C1\u63D0\u793A\uFF0C\u56DE\u5230\u7A97\u53E3\u5373\u505C\u6B62\u3002" : "While this window is in the background, the tab title and icon blink until you come back."
     ));
   }
   function DkAvatarSheet({ T, me, zh, onSet, onClose }) {
@@ -6723,16 +6968,62 @@ ${peer.address}`
     const punkId = (_a = me.punkId) != null ? _a : pubPunk;
     const upAvatar = me.avatarUrl || pubAvatar;
     const canSetAvatar = !!onSetAvatar && !ensRec;
-    return /* @__PURE__ */ React.createElement("div", { style: { flex: 1, overflow: "auto", background: "var(--bg)" } }, /* @__PURE__ */ React.createElement("div", { className: "dk-page", style: { maxWidth: 760, margin: "0 auto", padding: "24px 28px 60px", display: "flex", flexDirection: "column", gap: 24 } }, /* @__PURE__ */ React.createElement("div", { className: "dk-wrap", style: { display: "flex", alignItems: "center", gap: 18, rowGap: 12, padding: "20px 22px", borderRadius: 14, background: "var(--panel)", border: "1px solid var(--line)" } }, /* @__PURE__ */ React.createElement(
+    const zh = !!(t && t.lang === "zh");
+    const plus = usePlusStatus(me.userId);
+    const [plusPanel, setPlusPanel] = React.useState(false);
+    const hostSecs = Array.isArray(sections) ? sections.filter((sec) => sec && typeof sec.render === "function") : [];
+    const friendSecs = hostSecs.filter((sec) => sec.group === "friends");
+    const otherSecs = hostSecs.filter((sec) => sec.group !== "friends");
+    const hasFriends = typeof me.autoAccept === "boolean" || friendSecs.length > 0;
+    const hasSettings = !!(t && setTweak);
+    const renderSec = (sec) => /* @__PURE__ */ React.createElement(DkHostSection, { key: sec.id, sec, props: sectionProps, lang: t && t.lang });
+    const index = [
+      ["you", zh ? "\u6211" : "You"],
+      ["plus", "Beagle Plus"],
+      ["id", zh ? "ID \u548C\u94B1\u5305" : "ID and wallets"],
+      hasFriends && ["friends", zh ? "\u597D\u53CB" : "Friends"],
+      hostHasKeyBackup && ["key", zh ? "\u5BC6\u94A5\u5907\u4EFD" : "Key backup"],
+      hasSettings && ["alerts", zh ? "\u63D0\u9192\u548C\u663E\u793A" : "Alerts and display"],
+      ["about", hostHasKeyBackup ? zh ? "\u5173\u4E8E\u672C\u6D4F\u89C8\u5668" : "About this browser" : zh ? "\u5173\u4E8E" : "About"]
+    ].filter(Boolean);
+    const scrollRef = React.useRef(null);
+    const jump = (id) => {
+      const el = document.getElementById("dk-pf-" + id);
+      if (el)
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+    };
+    return /* @__PURE__ */ React.createElement("div", { ref: scrollRef, className: "dk-pf", style: {
+      flex: 1,
+      overflow: "auto",
+      background: "var(--bg)",
+      containerType: "inline-size",
+      "--ui": DK_SYS_FONT,
+      "--mono": DK_SYS_FONT,
+      "--code": DK_CODE_FONT,
+      fontFamily: DK_SYS_FONT
+    } }, /* @__PURE__ */ React.createElement("style", null, `
+        .dk-pf-grid { display: grid; grid-template-columns: 184px minmax(0, 1fr); gap: 32px; max-width: 1000px; margin: 0 auto; padding: 24px 28px 60px; }
+        .dk-pf-nav { position: sticky; top: 24px; align-self: start; display: flex; flex-direction: column; gap: 2px; }
+        .dk-pf-nav button { text-align: left; padding: 7px 10px; border-radius: 8px; border: none; background: transparent; color: var(--dim);
+          font-family: var(--ui); font-size: 14px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .dk-pf-nav button:hover { background: var(--panel); color: var(--text); }
+        @container (max-width: 860px) {
+          .dk-pf-grid { display: block; max-width: 760px; }
+          .dk-pf-nav { display: none; }
+        }
+        .dk-pf .dk-lbl { font-size: 13px !important; letter-spacing: 0 !important; }
+        .dk-pf .dk-page button { font-size: 13px !important; }
+        @media (max-width: 720px) { .dk-pf-grid { padding: 14px 12px 40px; } .dk-pf .dk-lbl { width: 96px !important; } }
+      `), /* @__PURE__ */ React.createElement("div", { className: "dk-pf-grid" }, /* @__PURE__ */ React.createElement("nav", { className: "dk-pf-nav", "aria-label": zh ? "\u8D44\u6599\u5206\u533A" : "Profile sections" }, index.map(([id, label]) => /* @__PURE__ */ React.createElement("button", { key: id, onClick: () => jump(id) }, label))), /* @__PURE__ */ React.createElement("div", { className: "dk-page", style: { minWidth: 0, display: "flex", flexDirection: "column", gap: 26 } }, /* @__PURE__ */ React.createElement("div", { id: "dk-pf-you", className: "dk-wrap", style: { scrollMarginTop: 16, display: "flex", alignItems: "center", gap: 18, rowGap: 12, padding: "20px 22px", borderRadius: 14, background: "var(--panel)", border: "1px solid var(--line)" } }, /* @__PURE__ */ React.createElement(
       "div",
       {
         style: { position: "relative", cursor: canSetAvatar ? "pointer" : "default" },
         onClick: canSetAvatar ? () => setAvatarSheet(true) : void 0,
-        title: canSetAvatar ? t && t.lang === "zh" ? "\u66F4\u6362\u5934\u50CF" : "Change avatar" : void 0
+        title: canSetAvatar ? zh ? "\u66F4\u6362\u5934\u50CF" : "Change avatar" : void 0
       },
       upAvatar ? /* @__PURE__ */ React.createElement("img", { src: upAvatar, alt: "", width: 68, height: 68, style: { width: 68, height: 68, borderRadius: 16, objectFit: "cover", background: "var(--panel-2)" } }) : punkId != null ? /* @__PURE__ */ React.createElement(DkPunkAvatar, { id: punkId, size: 68, radius: 16, fallbackSeed: me.userId }) : /* @__PURE__ */ React.createElement(DkIdenticon, { seed: me.userId, size: 68, radius: 16 }),
-      canSetAvatar ? /* @__PURE__ */ React.createElement("span", { style: { position: "absolute", right: -5, bottom: -5, width: 24, height: 24, borderRadius: 999, background: "var(--accent)", border: "3px solid var(--panel)", display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box" } }, /* @__PURE__ */ React.createElement(Icon, { name: "camera", size: 12, stroke: 2.2, color: "#fff" })) : /* @__PURE__ */ React.createElement("span", { style: { position: "absolute", right: -3, bottom: -3, width: 18, height: 18, borderRadius: 999, background: "var(--online)", border: "3px solid var(--panel)" } })
-    ), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { className: "dk-wrap", style: { display: "flex", alignItems: "center", gap: 10, rowGap: 4 } }, /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 22, fontWeight: 700, letterSpacing: -0.5, color: "var(--text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0, maxWidth: "100%" } }, me.name), /* @__PURE__ */ React.createElement(Tag, { tone: "ok" }, "online"), me.isExit && /* @__PURE__ */ React.createElement(Tag, { tone: "warn" }, "exit", me.exitRegion ? ` \xB7 ${me.exitRegion.toUpperCase()}` : "")), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--mono)", fontSize: 13, color: "var(--dim)", marginTop: 4, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, me.handle), me.description ? /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 12.5, color: "var(--faint)", marginTop: 3 } }, me.description) : null), /* @__PURE__ */ React.createElement(Btn, { icon: "edit", onClick: () => setEditing(true) }, T.editProfile)), /* @__PURE__ */ React.createElement(Card, { label: T.identity }, /* @__PURE__ */ React.createElement(FieldRow, { T, label: T.userId, value: me.userId, copy: true, qr: true, onQr: (v, l) => setQr({ value: v, label: l }) }), /* @__PURE__ */ React.createElement(FieldRow, { T, label: T.carrierAddr, value: me.carrier, copy: true, qr: true, onQr: (v, l) => setQr({ value: v, label: l }) }), /* @__PURE__ */ React.createElement(FieldRow, { T, label: T.netKey, value: me.netKey, copy: true, last: true })), /* @__PURE__ */ React.createElement(DkEnsCard, { T, me, onRecord: setEnsRec }), typeof me.autoAccept === "boolean" && /* @__PURE__ */ React.createElement(Card, { label: T && T.friendsSettings || "Friends" }, /* @__PURE__ */ React.createElement("label", { style: { display: "flex", alignItems: "center", gap: 13, padding: "14px 16px", cursor: "pointer" } }, /* @__PURE__ */ React.createElement(
+      canSetAvatar && /* @__PURE__ */ React.createElement("span", { style: { position: "absolute", right: -5, bottom: -5, width: 24, height: 24, borderRadius: 999, background: "var(--accent)", border: "3px solid var(--panel)", display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box" } }, /* @__PURE__ */ React.createElement(Icon, { name: "camera", size: 12, stroke: 2.2, color: "#fff" }))
+    ), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { className: "dk-wrap", style: { display: "flex", alignItems: "center", gap: 10, rowGap: 4 } }, /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--ui)", fontSize: 22, fontWeight: 700, color: "var(--text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0, maxWidth: "100%" } }, me.name), /* @__PURE__ */ React.createElement(DkPlusMark, { status: plus }), me.isExit && /* @__PURE__ */ React.createElement(Tag, { tone: "warn" }, "exit", me.exitRegion ? ` \xB7 ${me.exitRegion.toUpperCase()}` : "")), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 14, color: "var(--dim)", marginTop: 4, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, me.handle), me.description ? /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 14, color: "var(--dim)", marginTop: 3 } }, me.description) : null), /* @__PURE__ */ React.createElement(Btn, { icon: "edit", onClick: () => setEditing(true) }, zh ? "\u7F16\u8F91\u8D44\u6599" : "Edit profile")), /* @__PURE__ */ React.createElement("div", { id: "dk-pf-plus", style: { scrollMarginTop: 16 } }, /* @__PURE__ */ React.createElement(DkPlusCard, { me, zh, status: plus, onDetails: () => setPlusPanel(true) })), /* @__PURE__ */ React.createElement("div", { id: "dk-pf-id", style: { scrollMarginTop: 16, display: "flex", flexDirection: "column", gap: 26 } }, /* @__PURE__ */ React.createElement(Card, { label: zh ? "ID \u548C\u94B1\u5305" : "ID and wallets" }, /* @__PURE__ */ React.createElement(FieldRow, { T, label: "Beagle ID", value: me.userId, copy: true, qr: true, onQr: (v, l) => setQr({ value: v, label: l }) }), /* @__PURE__ */ React.createElement(FieldRow, { T, label: zh ? "\u5730\u5740" : "Address", value: me.carrier, copy: true, qr: true, onQr: (v, l) => setQr({ value: v, label: l }) }), /* @__PURE__ */ React.createElement(FieldRow, { T, label: zh ? "\u7F51\u7EDC\u5BC6\u94A5" : "Network key", value: me.netKey, copy: true, last: true })), /* @__PURE__ */ React.createElement(DkEnsCard, { T, me, onRecord: setEnsRec })), hasFriends && /* @__PURE__ */ React.createElement("div", { id: "dk-pf-friends", style: { scrollMarginTop: 16, display: "flex", flexDirection: "column", gap: 12 } }, typeof me.autoAccept === "boolean" ? /* @__PURE__ */ React.createElement(Card, { label: zh ? "\u597D\u53CB" : "Friends" }, /* @__PURE__ */ React.createElement("label", { style: { display: "flex", alignItems: "center", gap: 13, padding: "14px 16px", cursor: "pointer" } }, /* @__PURE__ */ React.createElement(
       "input",
       {
         type: "checkbox",
@@ -6744,7 +7035,7 @@ ${peer.address}`
         },
         style: { width: 16, height: 16, accentColor: "var(--accent)" }
       }
-    ), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--mono)", fontSize: 13.5, fontWeight: 600, color: "var(--text)" } }, T && T.autoAcceptLabel || "Auto-accept friend requests"), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 11.5, color: "var(--dim)", marginTop: 2 } }, T && T.autoAcceptSub || "Off: requests wait in the sidebar for your approval.")))), hostHasKeyBackup && /* @__PURE__ */ React.createElement(DkKeyBackup, { t: t || {} }), t && setTweak && /* @__PURE__ */ React.createElement(DkAlertSettings, { t, setTweak }), t && setTweak && /* @__PURE__ */ React.createElement(DkDisplaySettings, { t, setTweak }), /* @__PURE__ */ React.createElement(Card, { label: T.network }, /* @__PURE__ */ React.createElement(FieldRow, { T, label: T.virtualIp, value: me.ip, copy: true }), /* @__PURE__ */ React.createElement(FieldRow, { T, label: T.wireLabel, value: `${me.wire} \xB7 lossless`, mono: false }), /* @__PURE__ */ React.createElement(DkVersionRow, { T, me }), /* @__PURE__ */ React.createElement(DkUpdateCheck, { T })), /* @__PURE__ */ React.createElement(Card, { label: T.dangerZone }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 13, padding: "14px 16px" } }, /* @__PURE__ */ React.createElement("div", { style: { width: 34, height: 34, borderRadius: 8, flexShrink: 0, background: "color-mix(in oklab, var(--danger), transparent 86%)", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--danger)" } }, /* @__PURE__ */ React.createElement(Icon, { name: "trash", size: 17, stroke: 2 })), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--mono)", fontSize: 13.5, fontWeight: 600, color: "var(--danger)" } }, T.deleteNode), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 12, color: "var(--faint)", marginTop: 1 } }, T.deleteSub)), /* @__PURE__ */ React.createElement(Btn, { tone: "danger", size: "sm" }, T.delete)))), Array.isArray(sections) && sections.length > 0 && /* @__PURE__ */ React.createElement("div", { style: { maxWidth: 760, margin: "0 auto", padding: "0 20px 40px", display: "flex", flexDirection: "column", gap: 16 } }, sections.map((sec) => sec && typeof sec.render === "function" ? /* @__PURE__ */ React.createElement(DkHostSection, { key: sec.id, sec, props: sectionProps, lang: t && t.lang }) : null)), qr && /* @__PURE__ */ React.createElement(DkQrModal, { T, value: qr.value, label: qr.label, onClose: () => setQr(null) }), avatarSheet && /* @__PURE__ */ React.createElement(DkAvatarSheet, { T, me, zh: t && t.lang === "zh", onSet: onSetAvatar, onClose: () => setAvatarSheet(false) }), editing && /* @__PURE__ */ React.createElement(DkEditModal, { T, me, onClose: () => setEditing(false), onSave: (name, description) => {
+    ), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 14, fontWeight: 500, color: "var(--text)" } }, zh ? "\u81EA\u52A8\u63A5\u53D7\u597D\u53CB\u8BF7\u6C42" : "Accept friend requests by themselves"), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 13, color: "var(--dim)", marginTop: 2 } }, zh ? "\u5173\u95ED\u65F6\uFF0C\u8BF7\u6C42\u7559\u5728\u4FA7\u680F\u7B49\u4F60\u5904\u7406\u3002" : "Off: requests wait in the sidebar for you.")))) : /* @__PURE__ */ React.createElement("h2", { style: { margin: "0 2px", fontFamily: "var(--ui)", fontSize: 15, fontWeight: 650, color: "var(--text)" } }, zh ? "\u597D\u53CB" : "Friends"), friendSecs.map(renderSec)), hostHasKeyBackup && /* @__PURE__ */ React.createElement(DkKeyBackup, { t: t || {}, id: "dk-pf-key" }), hasSettings && /* @__PURE__ */ React.createElement(Card, { id: "dk-pf-alerts", label: zh ? "\u63D0\u9192\u548C\u663E\u793A" : "Alerts and display" }, /* @__PURE__ */ React.createElement(DkAlertSettings, { t, setTweak }), /* @__PURE__ */ React.createElement(DkDisplaySettings, { t, setTweak })), /* @__PURE__ */ React.createElement("div", { id: "dk-pf-about", style: { scrollMarginTop: 16, display: "flex", flexDirection: "column", gap: 26 } }, /* @__PURE__ */ React.createElement(Card, { label: hostHasKeyBackup ? zh ? "\u5173\u4E8E\u672C\u6D4F\u89C8\u5668" : "About this browser" : zh ? "\u5173\u4E8E" : "About" }, /* @__PURE__ */ React.createElement(FieldRow, { T, label: T.virtualIp, value: me.ip, copy: true }), /* @__PURE__ */ React.createElement(FieldRow, { T, label: T.wireLabel, value: `${me.wire} \xB7 lossless`, mono: false }), /* @__PURE__ */ React.createElement(DkVersionRow, { T, me }), /* @__PURE__ */ React.createElement(DkUpdateCheck, { T })), otherSecs.map(renderSec), /* @__PURE__ */ React.createElement(Card, { label: T.dangerZone }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 13, padding: "14px 16px" } }, /* @__PURE__ */ React.createElement("div", { style: { width: 34, height: 34, borderRadius: 8, flexShrink: 0, background: "color-mix(in oklab, var(--danger), transparent 86%)", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--danger)" } }, /* @__PURE__ */ React.createElement(Icon, { name: "trash", size: 17, stroke: 2 })), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 14, fontWeight: 600, color: "var(--danger)" } }, T.deleteNode), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 13, color: "var(--dim)", marginTop: 1 } }, T.deleteSub)), /* @__PURE__ */ React.createElement(Btn, { tone: "danger", size: "sm" }, T.delete)))))), qr && /* @__PURE__ */ React.createElement(DkQrModal, { T, value: qr.value, label: qr.label, onClose: () => setQr(null) }), plusPanel && /* @__PURE__ */ React.createElement(DkPlusPanel, { me, zh, status: plus, onClose: () => setPlusPanel(false) }), avatarSheet && /* @__PURE__ */ React.createElement(DkAvatarSheet, { T, me, zh, onSet: onSetAvatar, onClose: () => setAvatarSheet(false) }), editing && /* @__PURE__ */ React.createElement(DkEditModal, { T, me, onClose: () => setEditing(false), onSave: (name, description) => {
       if (onEdit)
         onEdit(name, description);
       setEditing(false);
@@ -10402,25 +10693,27 @@ ${peer.address}`
 
   // src/ui/onboarding.jsx
   var OB = {
-    bg: "#0b0b0f",
-    elev: "#0e0e13",
-    field: "#121218",
-    subtle: "#15151b",
-    sec: "#1a1a22",
-    hair: "#1b1b22",
-    border: "#23232c",
-    bfield: "#2a2a35",
-    dashed: "#33333f",
-    text: "#f4f2fa",
-    text2: "#c9c6d6",
-    muted: "#8d8b9a",
-    faint: "#6f6d7d",
-    faint2: "#5d5b6a",
-    ph: "#55535f",
-    accent: "#7c5cff",
-    online: "#4ad1a5",
-    ui: "'IBM Plex Sans','Noto Sans SC',ui-sans-serif,system-ui,-apple-system,sans-serif",
-    mono: "'IBM Plex Mono',ui-monospace,'SF Mono',Menlo,monospace"
+    bg: "#0f1115",
+    elev: "#13161b",
+    field: "#171a20",
+    subtle: "#191c22",
+    sec: "#1e2229",
+    hair: "#22252c",
+    border: "#2a2e36",
+    bfield: "#2f3440",
+    dashed: "#3a3f4b",
+    text: "#E9EBF0",
+    text2: "#C9CDD6",
+    muted: "#A3A8B3",
+    faint: "#A3A8B3",
+    faint2: "#A3A8B3",
+    ph: "#7c818c",
+    accent: "#7B6CF6",
+    button: "#6553E0",
+    link: "#B1A6FF",
+    online: "#3FCF8E",
+    ui: "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans CJK SC',sans-serif",
+    mono: "ui-monospace,'SF Mono',Menlo,'JetBrains Mono',monospace"
   };
   var OB_CSS = `
 .ob-root{position:fixed;inset:0;z-index:200;display:flex;background:${OB.bg};
@@ -10431,27 +10724,27 @@ ${peer.address}`
 .ob-in{width:100%;background:${OB.field};border:1px solid ${OB.bfield};border-radius:10px;
   color:${OB.text};font-family:inherit;outline:none;box-sizing:border-box;transition:border-color .12s,background .12s}
 .ob-in::placeholder{color:${OB.ph}}
-.ob-in:focus{border-color:${OB.accent};background:#15131f}
+.ob-in:focus{border-color:${OB.accent};background:#1a1d24}
 .ob-btn{border:none;cursor:pointer;font-family:inherit;font-weight:600;
-  background:${OB.accent};color:${OB.onAccent || "#0b0b0f"};border-radius:10px;transition:background .12s}
-.ob-btn:hover{background:#9179ff}
+  background:${OB.button};color:#fff;border-radius:10px;transition:background .12s}
+.ob-btn:hover{background:#7363ea}
 .ob-btn[disabled]{opacity:.55;cursor:default}
 .ob-sec{background:${OB.sec};border:1px solid ${OB.bfield};color:${OB.text2};
   border-radius:9px;cursor:pointer;font-family:inherit;transition:border-color .12s,color .12s}
 .ob-sec:hover{border-color:${OB.accent};color:#fff}
 .ob-mut{background:none;border:none;padding:0;cursor:pointer;font-family:inherit;
-  color:${OB.faint};transition:color .12s}
-.ob-mut:hover{color:#a8a5b6}
-.ob-link{background:none;border:none;padding:0 0 2px;cursor:pointer;font-family:inherit;
-  color:#9b83ff;border-bottom:1px solid #3a3060;transition:color .12s}
-.ob-link:hover{color:#b8a6ff}
+  color:${OB.muted};transition:color .12s}
+.ob-mut:hover{color:${OB.text}}
+.ob-link{background:none;border:none;padding:0;cursor:pointer;font-family:inherit;
+  color:${OB.link};text-decoration:none;transition:color .12s}
+.ob-link:hover{color:#D3CCFF}
 .ob-tile{padding:0;border:1px solid ${OB.border};border-radius:9px;cursor:pointer;
   background:${OB.subtle};overflow:hidden;transition:outline-color .1s}
 .ob-tile:hover{border-color:${OB.accent}}
 .ob-tile[data-sel="1"]{outline:2px solid ${OB.accent};outline-offset:2px}
-.ob-shuffle{border:1px dashed ${OB.dashed};border-radius:9px;background:none;color:#7e7c8c;
+.ob-shuffle{border:1px dashed ${OB.dashed};border-radius:9px;background:none;color:${OB.muted};
   cursor:pointer;font-family:inherit;transition:border-color .12s,color .12s}
-.ob-shuffle:hover{border-color:${OB.accent};color:#b8a6ff}
+.ob-shuffle:hover{border-color:${OB.accent};color:${OB.link}}
 .ob-dot{width:6px;height:6px;border-radius:999px;background:${OB.online};
   animation:obpulse 2.4s ease-in-out infinite}
 @keyframes obpulse{0%,100%{opacity:0}50%{opacity:1}}
@@ -10489,6 +10782,7 @@ ${peer.address}`
      checkbox label alone is taller than the button, so let it take its own
      line instead of squeezing the two things the user has to press. */
   .ob-foot{flex-wrap:wrap;gap:12px!important}
+  .ob-h1{white-space:normal!important}
   .ob-foot label{max-width:none!important}
 }`;
   function obInstallCss() {
@@ -10529,27 +10823,31 @@ ${peer.address}`
   }
   var OB_T = {
     en: {
-      step: (n) => `${n} of 2`,
+      step: (n) => `Step ${n} of 2`,
       listedTitle: "Let people on this bridge see you",
       listedNote: "You appear in Here, so people with no friends yet can find you. Turn it off any time in Profile.",
       h1: "Tell people who you are.",
-      b1: "Your key is generated right here in this tab, the moment you start typing \u2014 it is never sent anywhere. There is no account to create; a name is all anyone needs to recognise you.",
-      name: "YOUR NAME",
-      nameReq: "required",
-      namePh: "Wei Li",
-      intro: "ONE LINE ABOUT YOU",
+      b1: "Your Beagle ID is made in this tab as you type, and stays on this device. Friends see the name and face you pick here.",
+      name: "Your name",
+      nameReq: "",
+      namePh: "Maya Brooks",
+      intro: "One line about you",
       optional: "optional",
-      introPh: "Building decentralised things in San Francisco",
-      face: "A FACE",
-      faceReq: "required",
-      shuffle: "shuffle",
-      upload: "upload",
-      needFace: "Pick a face \u2014 in a list of names, it is what tells you apart at a glance.",
+      introPh: "Designing small tools for people who build",
+      face: "Pick a face",
+      faceReq: "",
+      shuffle: "Show other faces",
+      upload: "Upload a picture",
+      needFace: "Pick a face. Friends spot you by it in a list.",
       cont: "Continue",
-      skip: "Skip \u2014 use a random name and face",
+      skip: "Use a random name and face",
+      haveKey: "Have a key file?",
+      restore: "Restore your Beagle ID",
+      restored: "Beagle ID restored from your key file. Check your name and face, then continue.",
+      restoreFailed: "Could not read that key file:",
       h2: "Now add one person.",
       b2: "Beagle stays quiet until you do. Send them your link, or let them scan it \u2014 it reaches them wherever they run Beagle.",
-      yourLink: "YOUR LINK",
+      yourLink: "Your link",
       copyLink: "Copy link",
       copied: "Copied",
       share: "Share",
@@ -10564,43 +10862,47 @@ ${peer.address}`
       open: "Open Beagle",
       later: "I'll add someone later",
       privacy: "Privacy",
-      req: "FRIEND REQUEST",
+      req: "Friend request",
       fallName: "Your name",
       fallIntro: "wants to connect",
-      addrSoon: "your address \xB7 created when you continue",
+      addrSoon: "Your address appears when you continue",
       accept: "Accept",
       ignore: "Ignore",
-      cap1: "This is what a friend sees when your request lands on their phone.",
+      cap1: "What a friend sees when your request arrives.",
       cap2: "They accept once. After that you are reachable from any of your devices.",
-      needName: "A name is required \u2014 without one your request is just a key.",
+      needName: "Add a name so friends know who is asking.",
       // 2a status vocabulary
-      keyBusy: "creating your key",
-      keyReady: "key ready",
-      h1Busy: "Pick a name while we set up your key.",
-      b1Busy: "No email, no password, no server \u2014 the key is being generated in this tab and stays on this device. It will be done before you finish typing.",
-      helpBusy: "Keep typing \u2014 this finishes on its own.",
+      keyBusy: "Making your Beagle ID",
+      keyReady: "ID ready",
+      h1Busy: "Tell people who you are.",
+      b1Busy: "Your Beagle ID is made in this tab as you type, and stays on this device. Friends see the name and face you pick here.",
+      helpBusy: "Keep typing. This finishes on its own.",
       ephemeral: "This browser is storing nothing for Beagle, so this identity lasts until you close the tab. Usually all cookies and site data are blocked \u2014 allowing them for this site fixes it. Export your key backup if you want to keep this identity.",
       failed: "Could not create the key here:"
     },
     zh: {
-      step: (n) => `\u7B2C ${n} \u6B65 / \u5171 2 \u6B65`,
+      step: (n) => `\u7B2C ${n} \u6B65\uFF0C\u5171 2 \u6B65`,
       listedTitle: "\u8BA9\u8FD9\u4E2A bridge \u4E0A\u7684\u4EBA\u770B\u5230\u4F60",
       listedNote: "\u4F60\u4F1A\u51FA\u73B0\u5728\u300C\u5728\u573A\u300D\u91CC\uFF0C\u8FD8\u6CA1\u6709\u597D\u53CB\u7684\u4EBA\u5C31\u80FD\u627E\u5230\u4F60\u3002\u968F\u65F6\u53EF\u4EE5\u5728\u300C\u6211\u300D\u91CC\u5173\u6389\u3002",
       h1: "\u5148\u8BA9\u522B\u4EBA\u8BA4\u51FA\u4F60\u3002",
-      b1: "\u4F60\u7684\u5BC6\u94A5\u5C31\u5728\u8FD9\u4E2A\u6807\u7B7E\u9875\u91CC\u751F\u6210 \u2014\u2014 \u4ECE\u4F60\u5F00\u59CB\u8F93\u5165\u7684\u90A3\u4E00\u523B\u8D77\uFF0C\u800C\u4E14\u4E0D\u4F1A\u53D1\u9001\u5230\u4EFB\u4F55\u5730\u65B9\u3002\u6CA1\u6709\u8D26\u53F7\u8981\u6CE8\u518C\uFF0C\u522B\u4EBA\u53EA\u9700\u8981\u4E00\u4E2A\u540D\u5B57\u5C31\u80FD\u8BA4\u51FA\u4F60\u3002",
+      b1: "\u4F60\u4E00\u5F00\u59CB\u8F93\u5165\uFF0CBeagle ID \u5C31\u5728\u8FD9\u4E2A\u6807\u7B7E\u9875\u91CC\u751F\u6210\uFF0C\u5E76\u7559\u5728\u8FD9\u53F0\u8BBE\u5907\u4E0A\u3002\u597D\u53CB\u770B\u5230\u7684\u662F\u4F60\u5728\u8FD9\u91CC\u9009\u7684\u540D\u5B57\u548C\u5934\u50CF\u3002",
       name: "\u4F60\u7684\u540D\u5B57",
-      nameReq: "\u5FC5\u586B",
-      namePh: "\u674E\u4F1F",
+      nameReq: "",
+      namePh: "\u674E\u96E8\u6674",
       intro: "\u4E00\u53E5\u81EA\u6211\u4ECB\u7ECD",
       optional: "\u9009\u586B",
-      introPh: "\u5728\u65E7\u91D1\u5C71\u505A\u53BB\u4E2D\u5FC3\u5316\u7684\u4E1C\u897F",
-      face: "\u5934\u50CF",
-      faceReq: "\u5FC5\u586B",
-      shuffle: "\u6362\u4E00\u6279",
-      upload: "\u4E0A\u4F20",
-      needFace: "\u9009\u4E00\u4E2A\u5934\u50CF \u2014\u2014 \u5728\u4E00\u5217\u540D\u5B57\u91CC\uFF0C\u522B\u4EBA\u4E00\u773C\u5C31\u662F\u9760\u5B83\u8BA4\u51FA\u4F60\u7684\u3002",
+      introPh: "\u7ED9\u505A\u4E1C\u897F\u7684\u4EBA\u505A\u5C0F\u5DE5\u5177",
+      face: "\u9009\u4E00\u4E2A\u5934\u50CF",
+      faceReq: "",
+      shuffle: "\u6362\u4E00\u6279\u5934\u50CF",
+      upload: "\u4E0A\u4F20\u56FE\u7247",
+      needFace: "\u9009\u4E00\u4E2A\u5934\u50CF\uFF0C\u597D\u53CB\u5728\u5217\u8868\u91CC\u9760\u5B83\u8BA4\u51FA\u4F60\u3002",
       cont: "\u7EE7\u7EED",
-      skip: "\u8DF3\u8FC7\uFF0C\u968F\u673A\u53D6\u4E2A\u540D\u5B57\u548C\u5934\u50CF",
+      skip: "\u968F\u673A\u53D6\u4E2A\u540D\u5B57\u548C\u5934\u50CF",
+      haveKey: "\u5DF2\u7ECF\u6709\u5BC6\u94A5\u6587\u4EF6\uFF1F",
+      restore: "\u6062\u590D\u4F60\u7684 Beagle ID",
+      restored: "\u5DF2\u7528\u5BC6\u94A5\u6587\u4EF6\u6062\u590D Beagle ID\u3002\u770B\u4E00\u4E0B\u540D\u5B57\u548C\u5934\u50CF\uFF0C\u7136\u540E\u7EE7\u7EED\u3002",
+      restoreFailed: "\u8BFB\u4E0D\u4E86\u8FD9\u4E2A\u5BC6\u94A5\u6587\u4EF6\uFF1A",
       h2: "\u73B0\u5728\u52A0\u4E00\u4E2A\u4EBA\u3002",
       b2: "\u5728\u6B64\u4E4B\u524D Beagle \u4F1A\u4E00\u76F4\u5B89\u9759\u3002\u628A\u94FE\u63A5\u53D1\u7ED9\u5BF9\u65B9\uFF0C\u6216\u8005\u8BA9\u5BF9\u65B9\u626B\u7801 \u2014\u2014 \u4ED6\u5728\u54EA\u53F0\u8BBE\u5907\u4E0A\u7528 Beagle \u90FD\u6536\u5F97\u5230\u3002",
       yourLink: "\u4F60\u7684\u94FE\u63A5",
@@ -10621,17 +10923,17 @@ ${peer.address}`
       req: "\u597D\u53CB\u8BF7\u6C42",
       fallName: "\u4F60\u7684\u540D\u5B57",
       fallIntro: "\u8BF7\u6C42\u6DFB\u52A0\u4F60\u4E3A\u597D\u53CB",
-      addrSoon: '\u4F60\u7684\u5730\u5740 \xB7 \u70B9\u51FB"\u7EE7\u7EED"\u540E\u751F\u6210',
+      addrSoon: "\u70B9\u300C\u7EE7\u7EED\u300D\u540E\u663E\u793A\u4F60\u7684\u5730\u5740",
       accept: "\u63A5\u53D7",
       ignore: "\u5FFD\u7565",
-      cap1: "\u8FD9\u5C31\u662F\u5BF9\u65B9\u5728\u624B\u673A\u4E0A\u6536\u5230\u4F60\u7684\u8BF7\u6C42\u65F6\u770B\u5230\u7684\u6837\u5B50\u3002",
+      cap1: "\u5BF9\u65B9\u6536\u5230\u4F60\u7684\u597D\u53CB\u8BF7\u6C42\u65F6\uFF0C\u770B\u5230\u7684\u5C31\u662F\u8FD9\u6837\u3002",
       cap2: "\u5BF9\u65B9\u53EA\u9700\u63A5\u53D7\u4E00\u6B21\uFF0C\u4E4B\u540E\u4F60\u5728\u4EFB\u4F55\u8BBE\u5907\u4E0A\u90FD\u80FD\u88AB\u627E\u5230\u3002",
-      needName: "\u540D\u5B57\u662F\u5FC5\u586B\u7684 \u2014\u2014 \u6CA1\u6709\u540D\u5B57\uFF0C\u4F60\u7684\u8BF7\u6C42\u5C31\u53EA\u662F\u4E00\u4E32\u5BC6\u94A5\u3002",
-      keyBusy: "\u6B63\u5728\u751F\u6210\u5BC6\u94A5",
-      keyReady: "\u5BC6\u94A5\u5DF2\u5C31\u7EEA",
-      h1Busy: "\u5148\u53D6\u4E2A\u540D\u5B57\uFF0C\u5BC6\u94A5\u8FD9\u8FB9\u540C\u65F6\u5728\u751F\u6210\u3002",
-      b1Busy: "\u4E0D\u7528\u90AE\u7BB1\u3001\u4E0D\u7528\u5BC6\u7801\u3001\u4E0D\u7528\u670D\u52A1\u5668 \u2014\u2014 \u5BC6\u94A5\u5C31\u5728\u8FD9\u4E2A\u6807\u7B7E\u9875\u91CC\u751F\u6210\uFF0C\u53EA\u7559\u5728\u8FD9\u53F0\u8BBE\u5907\u4E0A\u3002\u4F60\u540D\u5B57\u8FD8\u6CA1\u6253\u5B8C\u5B83\u5C31\u597D\u4E86\u3002",
-      helpBusy: "\u7EE7\u7EED\u8F93\u5165\u5C31\u597D\uFF0C\u8FD9\u4E2A\u4F1A\u81EA\u5DF1\u5B8C\u6210\u3002",
+      needName: "\u586B\u4E00\u4E2A\u540D\u5B57\uFF0C\u597D\u53CB\u624D\u77E5\u9053\u662F\u8C01\u3002",
+      keyBusy: "\u6B63\u5728\u751F\u6210 Beagle ID",
+      keyReady: "ID \u5DF2\u5C31\u7EEA",
+      h1Busy: "\u5148\u8BA9\u522B\u4EBA\u8BA4\u51FA\u4F60\u3002",
+      b1Busy: "\u4F60\u4E00\u5F00\u59CB\u8F93\u5165\uFF0CBeagle ID \u5C31\u5728\u8FD9\u4E2A\u6807\u7B7E\u9875\u91CC\u751F\u6210\uFF0C\u5E76\u7559\u5728\u8FD9\u53F0\u8BBE\u5907\u4E0A\u3002\u597D\u53CB\u770B\u5230\u7684\u662F\u4F60\u5728\u8FD9\u91CC\u9009\u7684\u540D\u5B57\u548C\u5934\u50CF\u3002",
+      helpBusy: "\u7EE7\u7EED\u8F93\u5165\u5C31\u597D\uFF0C\u8FD9\u4E00\u6B65\u4F1A\u81EA\u5DF1\u5B8C\u6210\u3002",
       ephemeral: "\u8FD9\u4E2A\u6D4F\u89C8\u5668\u5B8C\u5168\u6CA1\u6709\u4E3A Beagle \u4FDD\u5B58\u6570\u636E\uFF0C\u6240\u4EE5\u8FD9\u4E2A\u8EAB\u4EFD\u53EA\u5728\u672C\u6807\u7B7E\u9875\u6709\u6548\uFF0C\u5173\u6389\u5C31\u6CA1\u4E86\u3002\u901A\u5E38\u662F\u5C4F\u853D\u4E86\u5168\u90E8 Cookie \u548C\u7F51\u7AD9\u6570\u636E \u2014\u2014 \u4E3A\u672C\u7AD9\u653E\u884C\u5373\u53EF\u3002\u60F3\u4FDD\u7559\u8FD9\u4E2A\u8EAB\u4EFD\uFF0C\u8BF7\u5BFC\u51FA\u5BC6\u94A5\u5907\u4EFD\u3002",
       failed: "\u65E0\u6CD5\u5728\u8FD9\u91CC\u751F\u6210\u5BC6\u94A5\uFF1A"
     }
@@ -10672,8 +10974,8 @@ ${peer.address}`
     } catch (e) {
     }
   }
-  function ObLabel({ children, note }) {
-    return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, marginBottom: 8 } }, /* @__PURE__ */ React.createElement("span", { style: { fontFamily: OB.mono, fontSize: 11, letterSpacing: ".12em", color: OB.muted } }, children), note && /* @__PURE__ */ React.createElement("span", { style: { fontFamily: OB.mono, fontSize: 11, color: note.req ? OB.accent : OB.faint2 } }, note.text));
+  function ObLabel({ children, note, htmlFor }) {
+    return /* @__PURE__ */ React.createElement("label", { htmlFor, style: { display: "block", marginBottom: 8, fontSize: 13, fontWeight: 600, color: OB.text2 } }, children, note && note.text ? /* @__PURE__ */ React.createElement("span", { style: { fontWeight: 400, color: OB.muted } }, " \xB7 ", note.text) : null);
   }
   function ObFace({ url, punk, seed, size, radius }) {
     if (url)
@@ -10727,7 +11029,35 @@ ${peer.address}`
     const [ref] = React.useState(() => dkReadRef());
     const nameRef = React.useRef(null);
     const fileRef = React.useRef(null);
+    const keyFileRef = React.useRef(null);
     const hasKey = !!me.hasIdentity && !!me.carrier;
+    const [restoreMsg, setRestoreMsg] = React.useState(() => {
+      try {
+        if (sessionStorage.getItem("dk-restored") === "1") {
+          sessionStorage.removeItem("dk-restored");
+          return { ok: true };
+        }
+      } catch (e) {
+      }
+      return null;
+    });
+    const restoreKey = async (file) => {
+      if (!file)
+        return;
+      try {
+        const parsed = JSON.parse(await file.text());
+        const r = await fetch("/api/identity-import", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ keyfile: parsed }) }).then((x) => x.json());
+        if (!r || r.ok === false)
+          throw new Error(r && r.error || "import failed");
+        try {
+          sessionStorage.setItem("dk-restored", "1");
+        } catch (e) {
+        }
+        location.reload();
+      } catch (err) {
+        setRestoreMsg({ ok: false, text: String(err && err.message || err) });
+      }
+    };
     React.useEffect(() => {
       obInstallCss();
       try {
@@ -10891,11 +11221,11 @@ ${peer.address}`
       img.onerror = () => URL.revokeObjectURL(url);
       img.src = url;
     };
-    const input = { padding: "14px 16px", fontSize: 18 };
+    const input = { padding: "13px 15px", fontSize: 17 };
     const inputSm = { padding: "13px 16px", fontSize: 15 };
     const body = { fontSize: 15, lineHeight: 1.6, color: OB.muted, margin: 0 };
-    const h = { fontSize: 36, lineHeight: 1.14, letterSpacing: "-0.02em", fontWeight: 600, color: OB.text, margin: 0 };
-    const langToggle = /* @__PURE__ */ React.createElement("div", { role: "radiogroup", style: { display: "flex", gap: 2, background: OB.field, border: `1px solid ${OB.border}`, borderRadius: 8, padding: 3 } }, [["en", "EN"], ["zh", "\u4E2D\u6587"]].map(([v, txt]) => /* @__PURE__ */ React.createElement(
+    const h = { fontSize: 34, lineHeight: 1.14, letterSpacing: "-0.02em", fontWeight: 650, color: OB.text, margin: 0, whiteSpace: "nowrap" };
+    const langToggle = /* @__PURE__ */ React.createElement("div", { role: "radiogroup", "aria-label": "Language", style: { display: "flex", gap: 2, border: `1px solid ${OB.border}`, borderRadius: 8, padding: 3 } }, [["en", "EN"], ["zh", "\u4E2D\u6587"]].map(([v, txt]) => /* @__PURE__ */ React.createElement(
       "button",
       {
         key: v,
@@ -10906,18 +11236,19 @@ ${peer.address}`
           border: "none",
           cursor: "pointer",
           borderRadius: 6,
-          padding: "4px 9px",
-          fontSize: 11,
-          fontFamily: v === "en" ? OB.mono : OB.ui,
-          background: lang === v ? OB.accent : "transparent",
-          color: lang === v ? OB.bg : "#8d8b9a"
+          padding: "5px 10px",
+          fontSize: 13,
+          fontFamily: OB.ui,
+          background: lang === v ? OB.button : "transparent",
+          color: lang === v ? "#fff" : OB.muted
         }
       },
       txt
     )));
-    return /* @__PURE__ */ React.createElement("div", { className: "ob-root" }, /* @__PURE__ */ React.createElement("div", { className: "ob-left", style: { width: 560, flexShrink: 0, boxSizing: "border-box", padding: "44px 44px 32px", borderRight: `1px solid ${OB.hair}`, display: "flex", flexDirection: "column", gap: 28, minHeight: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 12, flexShrink: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 9 } }, /* @__PURE__ */ React.createElement("span", { style: { width: 18, height: 18, borderRadius: 5, background: OB.accent, display: "block" } }), /* @__PURE__ */ React.createElement("span", { style: { fontFamily: OB.mono, fontSize: 13, color: "#a8a5b6" } }, "beagle")), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }), step === 1 && statusVisible && /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10 } }, /* @__PURE__ */ React.createElement("div", { className: "ob-track" }, /* @__PURE__ */ React.createElement("div", { className: "ob-fill", style: { width: `${keyProgress}%` } })), /* @__PURE__ */ React.createElement("span", { style: { fontFamily: OB.mono, fontSize: 11, color: keyReady ? OB.online : OB.faint, whiteSpace: "nowrap", transition: "opacity .4s ease" } }, keyReady ? W.keyReady : `${W.keyBusy} \xB7 ${keyProgress}%`)), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 4 } }, [1, 2].map((n) => /* @__PURE__ */ React.createElement("span", { key: n, style: { width: 38, height: 3, borderRadius: 2, background: step >= n ? OB.accent : "#26262f" } }))), /* @__PURE__ */ React.createElement("span", { style: { fontFamily: OB.mono, fontSize: 11, color: OB.faint, whiteSpace: "nowrap" } }, W.step(step)), langToggle), step === 1 ? /* @__PURE__ */ React.createElement("div", { className: "ob-body", style: { display: "flex", flexDirection: "column", gap: 26 } }, /* @__PURE__ */ React.createElement("h1", { className: "ob-h1", style: h }, keyBusy && !keyReady ? W.h1Busy : W.h1), /* @__PURE__ */ React.createElement("p", { style: body }, keyBusy && !keyReady ? W.b1Busy : W.b1), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement(ObLabel, { note: { text: W.nameReq, req: true } }, W.name), /* @__PURE__ */ React.createElement(
+    return /* @__PURE__ */ React.createElement("div", { className: "ob-root" }, /* @__PURE__ */ React.createElement("div", { className: "ob-left", style: { width: 580, flexShrink: 0, boxSizing: "border-box", padding: "40px 52px 32px", borderRight: `1px solid ${OB.hair}`, display: "flex", flexDirection: "column", gap: 26, minHeight: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 12, flexShrink: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 9 } }, /* @__PURE__ */ React.createElement("span", { style: { width: 20, height: 20, borderRadius: 6, background: OB.accent, display: "block" } }), /* @__PURE__ */ React.createElement("span", { style: { fontSize: 15, fontWeight: 600, color: OB.text } }, "Beagle")), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }), step === 1 && statusVisible && /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10 } }, /* @__PURE__ */ React.createElement("div", { className: "ob-track" }, /* @__PURE__ */ React.createElement("div", { className: "ob-fill", style: { width: `${keyProgress}%` } })), /* @__PURE__ */ React.createElement("span", { style: { fontSize: 13, color: keyReady ? OB.online : OB.muted, whiteSpace: "nowrap", transition: "opacity .4s ease" } }, keyReady ? `\u25CF ${W.keyReady}` : `${W.keyBusy} \xB7 ${keyProgress}%`)), /* @__PURE__ */ React.createElement("span", { style: { fontSize: 13, color: OB.muted, whiteSpace: "nowrap" } }, W.step(step)), langToggle), step === 1 ? /* @__PURE__ */ React.createElement("div", { className: "ob-body", style: { display: "flex", flexDirection: "column", gap: 26 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 10 } }, /* @__PURE__ */ React.createElement("h1", { className: "ob-h1", style: h }, keyBusy && !keyReady ? W.h1Busy : W.h1), /* @__PURE__ */ React.createElement("p", { style: body }, keyBusy && !keyReady ? W.b1Busy : W.b1)), restoreMsg && /* @__PURE__ */ React.createElement("div", { "data-testid": "restore-msg", style: { fontSize: 14, lineHeight: 1.5, color: restoreMsg.ok ? OB.online : "#ff8a5c" } }, restoreMsg.ok ? W.restored : `${W.restoreFailed} ${restoreMsg.text}`), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement(ObLabel, { htmlFor: "ob-name" }, W.name), /* @__PURE__ */ React.createElement(
       "input",
       {
+        id: "ob-name",
         ref: nameRef,
         className: "ob-in",
         style: input,
@@ -10934,9 +11265,10 @@ ${peer.address}`
             advance();
         }
       }
-    ), warn && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 8, fontSize: 13, color: OB.accent } }, W.needName), keyError && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 8, fontSize: 13, color: "#ff8a5c" } }, W.failed, " ", keyError), me.ephemeral && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 8, fontSize: 13, color: "#ffd35c" } }, W.ephemeral)), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement(ObLabel, { note: { text: W.optional } }, W.intro), /* @__PURE__ */ React.createElement(
+    ), warn && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 8, fontSize: 13, color: OB.accent } }, W.needName), keyError && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 8, fontSize: 13, color: "#ff8a5c" } }, W.failed, " ", keyError), me.ephemeral && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 8, fontSize: 13, color: "#ffd35c" } }, W.ephemeral)), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement(ObLabel, { htmlFor: "ob-intro", note: { text: W.optional } }, W.intro), /* @__PURE__ */ React.createElement(
       "input",
       {
+        id: "ob-intro",
         className: "ob-in",
         style: inputSm,
         value: intro,
@@ -10948,7 +11280,7 @@ ${peer.address}`
             advance();
         }
       }
-    )), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement(ObLabel, { note: { text: W.faceReq, req: true } }, W.face), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 9, flexWrap: "wrap" } }, tiles.map((p) => /* @__PURE__ */ React.createElement(
+    )), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement(ObLabel, null, W.face), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 9, flexWrap: "wrap" } }, tiles.map((p) => /* @__PURE__ */ React.createElement(
       "button",
       {
         key: p.id,
@@ -10984,11 +11316,11 @@ ${peer.address}`
         style: { width: 40, height: 40, display: "inline-flex", alignItems: "center", justifyContent: "center" }
       },
       /* @__PURE__ */ React.createElement(Icon, { name: "image", size: 16, stroke: 1.8 })
-    ), /* @__PURE__ */ React.createElement("input", { ref: fileRef, type: "file", accept: "image/*", onChange: onUpload, style: { display: "none" } })), warnFace && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 8, fontSize: 13, color: OB.accent } }, W.needFace))) : /* @__PURE__ */ React.createElement("div", { className: "ob-body", style: { display: "flex", flexDirection: "column", gap: 24 } }, /* @__PURE__ */ React.createElement("h1", { className: "ob-h1", style: h }, W.h2), /* @__PURE__ */ React.createElement("p", { style: body }, W.b2), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 18, alignItems: "flex-start" } }, /* @__PURE__ */ React.createElement(ObQr, { value: link }), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement(ObLabel, null, W.yourLink), /* @__PURE__ */ React.createElement("div", { className: "ob-in", style: { padding: "11px 13px", fontFamily: OB.mono, fontSize: 13, color: OB.text2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, link), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 9, marginTop: 9 } }, /* @__PURE__ */ React.createElement("button", { className: "ob-sec", style: { flex: 1, padding: "11px 14px", fontSize: 13 }, onClick: copyLink }, copied ? W.copied : W.copyLink), /* @__PURE__ */ React.createElement("button", { className: "ob-sec", style: { flex: 1, padding: "11px 14px", fontSize: 13 }, onClick: share }, W.share)))), /* @__PURE__ */ React.createElement("div", { style: { borderTop: `1px solid ${OB.hair}`, paddingTop: 18 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: OB.muted, marginBottom: 10 } }, W.worksOn), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 7, flexWrap: "wrap" } }, OB_PLATFORMS.concat([W.tab]).map((p) => /* @__PURE__ */ React.createElement("span", { key: p, style: { fontFamily: OB.mono, fontSize: 12, color: "#a8a5b6", background: OB.subtle, border: `1px solid ${OB.border}`, padding: "6px 11px", borderRadius: 6 } }, p)))), /* @__PURE__ */ React.createElement("div", { style: { borderTop: `1px solid ${OB.hair}`, paddingTop: 18 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: OB.muted, marginBottom: 10 } }, ref ? W.invitedBy : W.alreadyHere), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 8 } }, contacts.map((c) => /* @__PURE__ */ React.createElement("div", { key: c.key, style: { display: "flex", alignItems: "center", gap: 11, padding: "9px 11px", borderRadius: 9, border: `1px solid ${OB.border}`, background: OB.field } }, c.ref ? /* @__PURE__ */ React.createElement(ObFace, { url: c.avatarUrl, punk: c.punkId, seed: c.userid, size: 30, radius: 8 }) : /* @__PURE__ */ React.createElement(DkEnsAvatar, { userid: c.userid, size: 30, radius: 8, fallbackSeed: c.userid }), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, fontWeight: 600, color: OB.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, c.name), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: OB.mono, fontSize: 10.5, color: OB.faint, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, c.sub)), c.ref ? /* @__PURE__ */ React.createElement("span", { style: { fontFamily: OB.mono, fontSize: 11, color: OB.online, whiteSpace: "nowrap" } }, W.onOpen) : sent[c.key] ? /* @__PURE__ */ React.createElement("span", { style: { fontFamily: OB.mono, fontSize: 11, color: OB.online } }, W.requested) : /* @__PURE__ */ React.createElement(
+    ), /* @__PURE__ */ React.createElement("input", { ref: fileRef, type: "file", accept: "image/*", onChange: onUpload, style: { display: "none" } })), warnFace && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 8, fontSize: 13, color: OB.accent } }, W.needFace))) : /* @__PURE__ */ React.createElement("div", { className: "ob-body", style: { display: "flex", flexDirection: "column", gap: 24 } }, /* @__PURE__ */ React.createElement("h1", { className: "ob-h1", style: h }, W.h2), /* @__PURE__ */ React.createElement("p", { style: body }, W.b2), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 18, alignItems: "flex-start" } }, /* @__PURE__ */ React.createElement(ObQr, { value: link }), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement(ObLabel, null, W.yourLink), /* @__PURE__ */ React.createElement("div", { className: "ob-in", style: { padding: "11px 13px", fontFamily: OB.mono, fontSize: 13, color: OB.text2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, link), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 9, marginTop: 9 } }, /* @__PURE__ */ React.createElement("button", { className: "ob-sec", style: { flex: 1, padding: "11px 14px", fontSize: 13 }, onClick: copyLink }, copied ? W.copied : W.copyLink), /* @__PURE__ */ React.createElement("button", { className: "ob-sec", style: { flex: 1, padding: "11px 14px", fontSize: 13 }, onClick: share }, W.share)))), /* @__PURE__ */ React.createElement("div", { style: { borderTop: `1px solid ${OB.hair}`, paddingTop: 18 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: OB.muted, marginBottom: 10 } }, W.worksOn), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 7, flexWrap: "wrap" } }, OB_PLATFORMS.concat([W.tab]).map((p) => /* @__PURE__ */ React.createElement("span", { key: p, style: { fontSize: 13, color: OB.text2, background: OB.subtle, border: `1px solid ${OB.border}`, padding: "6px 11px", borderRadius: 6 } }, p)))), /* @__PURE__ */ React.createElement("div", { style: { borderTop: `1px solid ${OB.hair}`, paddingTop: 18 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: OB.muted, marginBottom: 10 } }, ref ? W.invitedBy : W.alreadyHere), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 8 } }, contacts.map((c) => /* @__PURE__ */ React.createElement("div", { key: c.key, style: { display: "flex", alignItems: "center", gap: 11, padding: "9px 11px", borderRadius: 9, border: `1px solid ${OB.border}`, background: OB.field } }, c.ref ? /* @__PURE__ */ React.createElement(ObFace, { url: c.avatarUrl, punk: c.punkId, seed: c.userid, size: 30, radius: 8 }) : /* @__PURE__ */ React.createElement(DkEnsAvatar, { userid: c.userid, size: 30, radius: 8, fallbackSeed: c.userid }), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, fontWeight: 600, color: OB.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, c.name), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: OB.muted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, c.sub)), c.ref ? /* @__PURE__ */ React.createElement("span", { style: { fontSize: 13, color: OB.online, whiteSpace: "nowrap" } }, W.onOpen) : sent[c.key] ? /* @__PURE__ */ React.createElement("span", { style: { fontSize: 13, color: OB.online } }, W.requested) : /* @__PURE__ */ React.createElement(
       "button",
       {
         className: "ob-sec",
-        style: { padding: "6px 12px", fontSize: 12 },
+        style: { padding: "6px 12px", fontSize: 13 },
         onClick: () => {
           setSent((s) => Object.assign({}, s, { [c.key]: true }));
           if (onAdd)
@@ -10996,7 +11328,7 @@ ${peer.address}`
         }
       },
       W.add
-    )))), ref && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12.5, color: OB.faint, marginTop: 10, lineHeight: 1.5 } }, W.willAdd))), /* @__PURE__ */ React.createElement("div", { className: "ob-foot", style: { display: "flex", alignItems: "center", gap: 18, flexShrink: 0 } }, step === 2 && /* @__PURE__ */ React.createElement("label", { style: {
+    )))), ref && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: OB.muted, marginTop: 10, lineHeight: 1.5 } }, W.willAdd))), /* @__PURE__ */ React.createElement("div", { className: "ob-foot", style: { display: "flex", alignItems: "center", gap: 18, flexShrink: 0 } }, step === 2 && /* @__PURE__ */ React.createElement("label", { style: {
       display: "flex",
       alignItems: "flex-start",
       gap: 10,
@@ -11012,7 +11344,7 @@ ${peer.address}`
         onChange: (e) => setListed(e.target.checked),
         style: { marginTop: 2, width: 16, height: 16, accentColor: OB.accent, cursor: "pointer", flexShrink: 0 }
       }
-    ), /* @__PURE__ */ React.createElement("span", { style: { fontSize: 13, color: OB.faint, lineHeight: 1.55 } }, /* @__PURE__ */ React.createElement("span", { style: { color: "#f4f3f8" } }, W.listedTitle), /* @__PURE__ */ React.createElement("br", null), W.listedNote)), /* @__PURE__ */ React.createElement(
+    ), /* @__PURE__ */ React.createElement("span", { style: { fontSize: 13, color: OB.faint, lineHeight: 1.55 } }, /* @__PURE__ */ React.createElement("span", { style: { color: OB.text } }, W.listedTitle), /* @__PURE__ */ React.createElement("br", null), W.listedNote)), /* @__PURE__ */ React.createElement(
       "button",
       {
         className: "ob-btn" + (pendingSubmit ? " ob-busy" : ""),
@@ -11029,7 +11361,7 @@ ${peer.address}`
         onClick: () => step === 1 ? advance(obRandomName()) : finish()
       },
       step === 1 ? W.skip : W.later
-    ), /* @__PURE__ */ React.createElement(
+    ), step === 2 && /* @__PURE__ */ React.createElement(
       "a",
       {
         className: "ob-mut",
@@ -11039,7 +11371,20 @@ ${peer.address}`
         style: { fontSize: 13, textDecoration: "none" }
       },
       W.privacy
-    ))), /* @__PURE__ */ React.createElement("div", { className: "ob-right", style: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 16, padding: 40, background: "radial-gradient(600px 400px at 60% 20%, #16132a 0%, #0a0a0e 70%)" } }, /* @__PURE__ */ React.createElement("div", { style: { width: 300, boxSizing: "border-box", background: OB.field, border: "1px solid #262630", borderRadius: 20, padding: 22, display: "flex", flexDirection: "column", gap: 16, boxShadow: "0 28px 60px rgba(0,0,0,.55)" } }, /* @__PURE__ */ React.createElement("span", { style: { fontFamily: OB.mono, fontSize: 10, letterSpacing: ".14em", color: OB.accent } }, W.req), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 12 } }, /* @__PURE__ */ React.createElement(ObFace, { url: upload, punk, seed: me.userId, size: 52, radius: 12 }), /* @__PURE__ */ React.createElement("div", { style: { minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 17, fontWeight: 600, color: OB.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, name.trim() || W.fallName), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: OB.muted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, intro.trim() || W.fallIntro))), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: OB.mono, fontSize: 11, color: OB.faint, background: OB.elev, borderRadius: 8, padding: "9px 11px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, hasKey ? me.carrier : W.addrSoon), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 9 } }, /* @__PURE__ */ React.createElement("span", { style: { flex: 1, textAlign: "center", padding: 10, borderRadius: 9, background: OB.accent, color: OB.bg, fontSize: 13, fontWeight: 600 } }, W.accept), /* @__PURE__ */ React.createElement("span", { style: { flex: 1, textAlign: "center", padding: 10, borderRadius: 9, background: OB.sec, color: "#a8a5b6", fontSize: 13 } }, W.ignore))), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: OB.faint, textAlign: "center", maxWidth: 300, lineHeight: 1.55 } }, step === 1 ? W.cap1 : W.cap2)));
+    )), step === 1 && /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 13, color: OB.muted, borderTop: `1px solid ${OB.hair}`, paddingTop: 16, flexShrink: 0 } }, /* @__PURE__ */ React.createElement("span", null, W.haveKey), /* @__PURE__ */ React.createElement("button", { className: "ob-link", "data-testid": "ob-restore", style: { fontSize: 13 }, onClick: () => keyFileRef.current && keyFileRef.current.click() }, W.restore), /* @__PURE__ */ React.createElement(
+      "input",
+      {
+        ref: keyFileRef,
+        type: "file",
+        accept: "application/json,.json",
+        style: { display: "none" },
+        onChange: (e) => {
+          const f = e.target.files && e.target.files[0];
+          e.target.value = "";
+          restoreKey(f);
+        }
+      }
+    ), /* @__PURE__ */ React.createElement("span", { style: { flex: 1 } }), /* @__PURE__ */ React.createElement("a", { className: "ob-mut", href: "/privacy.html", target: "_blank", rel: "noopener", style: { fontSize: 13, textDecoration: "none" } }, W.privacy))), /* @__PURE__ */ React.createElement("div", { className: "ob-right", style: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 16, padding: 40, background: "#13161b" } }, /* @__PURE__ */ React.createElement("div", { style: { width: 300, boxSizing: "border-box", background: OB.field, border: `1px solid ${OB.border}`, borderRadius: 20, padding: 22, display: "flex", flexDirection: "column", gap: 16, boxShadow: "0 28px 60px rgba(0,0,0,.45)" } }, /* @__PURE__ */ React.createElement("span", { style: { fontSize: 13, fontWeight: 600, color: OB.link } }, W.req), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 12 } }, /* @__PURE__ */ React.createElement(ObFace, { url: upload, punk, seed: me.userId, size: 52, radius: 12 }), /* @__PURE__ */ React.createElement("div", { style: { minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 17, fontWeight: 600, color: OB.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, name.trim() || W.fallName), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: OB.muted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, intro.trim() || W.fallIntro))), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: hasKey ? OB.mono : OB.ui, fontSize: 13, color: OB.muted, background: OB.elev, borderRadius: 8, padding: "9px 11px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, hasKey ? me.carrier : W.addrSoon), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 9 } }, /* @__PURE__ */ React.createElement("span", { style: { flex: 1, textAlign: "center", padding: 10, borderRadius: 9, background: OB.button, color: "#fff", fontSize: 14, fontWeight: 600 } }, W.accept), /* @__PURE__ */ React.createElement("span", { style: { flex: 1, textAlign: "center", padding: 10, borderRadius: 9, background: OB.sec, color: OB.text2, fontSize: 14 } }, W.ignore))), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 14, color: OB.muted, textAlign: "center", maxWidth: 300, lineHeight: 1.55 } }, step === 1 ? W.cap1 : W.cap2)));
   }
   var OB_LOCK_T = {
     en: {
@@ -11362,46 +11707,63 @@ ${peer.address}`
   };
   var DK_LIMITS_T = {
     en: {
-      title: "Beagle Web has limits.",
+      line: "Your Beagle ID is kept only in this browser. Keep a copy of your key file.",
       items: [
-        "Your Beagle ID lives only in this browser. Clearing site data, a private window, or Safari after 7 days without a visit can erase it. Download your key file now.",
-        "You are online only while this tab is open. The phone and desktop apps stay reachable.",
-        "Files and calls are slower than in the apps.",
-        "Use one tab, and one copy of your ID at a time. After you move your key somewhere else, close this one.",
-        "Agents: use the command line (beagle.chat/agents) or MCP, not this page."
+        "Clearing site data, a private window, or Safari after 7 days without a visit can erase the ID here.",
+        "You are online only while this tab is open. The phone and desktop apps receive messages all the time.",
+        "Files and calls are slower than in the apps. Use one ID in one place at a time.",
+        "Agents: use the command line (beagle.chat/agents) or MCP."
       ],
-      move: "To keep or move your ID: Key backup \u2192 \u201CDownload key file\u201D here, then \u201CRestore from file\u201D in the other browser, site or command line.",
-      backup: "Open Key backup",
-      more: "more",
-      less: "less",
-      dismiss: "Got it"
+      download: "Download key file",
+      saved: "Key file saved",
+      more: "Details",
+      less: "Less",
+      close: "Close"
     },
     zh: {
-      title: "Beagle \u7F51\u9875\u7248\u6709\u8FD9\u4E9B\u9650\u5236\u3002",
+      line: "\u4F60\u7684 Beagle ID \u53EA\u4FDD\u5B58\u5728\u8FD9\u4E2A\u6D4F\u89C8\u5668\u91CC\u3002\u8BF7\u7559\u4E00\u4EFD\u5BC6\u94A5\u6587\u4EF6\u3002",
       items: [
-        "\u4F60\u7684 Beagle ID \u53EA\u5B58\u5728\u8FD9\u4E2A\u6D4F\u89C8\u5668\u91CC\u3002\u6E05\u9664\u7F51\u7AD9\u6570\u636E\u3001\u7528\u65E0\u75D5\u7A97\u53E3\uFF0C\u6216\u5728 Safari \u91CC 7 \u5929\u6CA1\u6253\u5F00\uFF0C\u90FD\u53EF\u80FD\u628A\u5B83\u5220\u6389\u3002\u73B0\u5728\u5C31\u4E0B\u8F7D\u5BC6\u94A5\u6587\u4EF6\u3002",
-        "\u53EA\u6709\u8FD9\u4E2A\u6807\u7B7E\u9875\u5F00\u7740\u65F6\uFF0C\u4F60\u624D\u5728\u7EBF\u3002\u624B\u673A\u548C\u684C\u9762 app \u4E00\u76F4\u80FD\u6536\u5230\u6D88\u606F\u3002",
-        "\u6587\u4EF6\u548C\u901A\u8BDD\u6BD4 app \u91CC\u6162\u3002",
-        "\u53EA\u5F00\u4E00\u4E2A\u6807\u7B7E\u9875\uFF0C\u540C\u4E00\u4E2A ID \u540C\u4E00\u65F6\u95F4\u53EA\u7528\u4E00\u5904\u3002\u628A\u5BC6\u94A5\u642C\u5230\u522B\u5904\u540E\uFF0C\u5173\u6389\u8FD9\u91CC\u3002",
-        "Agent \u8BF7\u7528\u547D\u4EE4\u884C\uFF08beagle.chat/agents\uFF09\u6216 MCP\uFF0C\u4E0D\u8981\u7528\u8FD9\u4E2A\u7F51\u9875\u3002"
+        "\u6E05\u9664\u7F51\u7AD9\u6570\u636E\u3001\u65E0\u75D5\u7A97\u53E3\uFF0C\u6216 Safari 7 \u5929\u6CA1\u6253\u5F00\uFF0C\u90FD\u53EF\u80FD\u5220\u6389\u8FD9\u91CC\u7684 ID\u3002",
+        "\u53EA\u6709\u8FD9\u4E2A\u6807\u7B7E\u9875\u5F00\u7740\u65F6\u4F60\u624D\u5728\u7EBF\uFF1B\u624B\u673A\u548C\u684C\u9762 app \u4E00\u76F4\u80FD\u6536\u5230\u6D88\u606F\u3002",
+        "\u6587\u4EF6\u548C\u901A\u8BDD\u6BD4 app \u6162\u3002\u540C\u4E00\u4E2A ID \u540C\u4E00\u65F6\u95F4\u53EA\u5728\u4E00\u5904\u4F7F\u7528\u3002",
+        "Agent \u8BF7\u7528\u547D\u4EE4\u884C\uFF08beagle.chat/agents\uFF09\u6216 MCP\u3002"
       ],
-      move: "\u4FDD\u5B58\u6216\u642C\u8D70\u4F60\u7684 ID\uFF1A\u5728\u300C\u5BC6\u94A5\u5907\u4EFD\u300D\u91CC\u70B9\u300C\u4E0B\u8F7D\u5BC6\u94A5\u6587\u4EF6\u300D\uFF0C\u518D\u5230\u53E6\u4E00\u4E2A\u6D4F\u89C8\u5668\u3001\u7F51\u7AD9\u6216\u547D\u4EE4\u884C\u91CC\u300C\u4ECE\u6587\u4EF6\u6062\u590D\u300D\u3002",
-      backup: "\u6253\u5F00\u5BC6\u94A5\u5907\u4EFD",
-      more: "\u66F4\u591A",
+      download: "\u4E0B\u8F7D\u5BC6\u94A5\u6587\u4EF6",
+      saved: "\u5BC6\u94A5\u6587\u4EF6\u5DF2\u4FDD\u5B58",
+      more: "\u8BE6\u60C5",
       less: "\u6536\u8D77",
-      dismiss: "\u77E5\u9053\u4E86"
+      close: "\u5173\u95ED"
     }
   };
   var DK_KEY_NAV = { profile: ["Profile", "\u6211\u7684"], card: ["Key backup", "\u5BC6\u94A5\u5907\u4EFD"] };
+  var DK_KEY_SAVED2 = "dk-key-saved-at";
+  async function dkDownloadKeyFile() {
+    const r = await fetch("/api/identity-export").then((x) => x.json());
+    if (!r || !r.ok)
+      throw new Error(r && r.error || "export failed");
+    const url = URL.createObjectURL(new Blob([JSON.stringify(r.data, null, 2)], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `beagle-key-${(r.data.publicKey || "").slice(0, 8)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4e3);
+    try {
+      localStorage.setItem(DK_KEY_SAVED2, String(Date.now()));
+    } catch (e) {
+    }
+    return true;
+  }
   function dkOpenKeyBackup() {
-    const find = () => [...document.querySelectorAll("span")].find((s) => DK_KEY_NAV.card.includes((s.textContent || "").trim()));
-    const show = (label) => {
-      const card = label.parentElement && label.parentElement.parentElement;
+    const find = () => document.getElementById("dk-pf-key") || [...document.querySelectorAll("h2, span")].find((s) => DK_KEY_NAV.card.includes((s.textContent || "").trim()));
+    const show = (el) => {
+      const card = el.id === "dk-pf-key" ? el : el.parentElement && el.parentElement.parentElement;
       if (!card)
         return;
       card.setAttribute("data-testid", "key-backup-card");
       card.scrollIntoView({ block: "center", behavior: "smooth" });
-      const box = label.parentElement.nextElementSibling || card;
+      const box = card.lastElementChild || card;
       const was = box.style.boxShadow;
       box.style.boxShadow = "0 0 0 2px var(--accent, #7c5cff)";
       setTimeout(() => {
@@ -11436,40 +11798,50 @@ ${peer.address}`
         return false;
       }
     });
-    const narrow = typeof window !== "undefined" && window.innerWidth < 640;
-    const [expanded, setExpanded] = React.useState(!narrow);
+    const [expanded, setExpanded] = React.useState(false);
+    const [state, setState] = React.useState(null);
     React.useEffect(() => {
       obInstallCss();
     }, []);
     if (hidden)
       return null;
-    const linkBtn = { background: "none", border: "none", cursor: "pointer", padding: "2px 6px", fontFamily: "var(--ui)", fontSize: 12, color: "var(--faint)" };
+    const download = async () => {
+      setState("busy");
+      try {
+        await dkDownloadKeyFile();
+        setState("saved");
+      } catch (e) {
+        setState({ err: String(e && e.message || e) });
+        dkOpenKeyBackup();
+      }
+    };
+    const ghost = { background: "none", border: "none", cursor: "pointer", padding: "4px 6px", fontFamily: OB.ui, fontSize: 13, color: "var(--dim)", whiteSpace: "nowrap" };
     return /* @__PURE__ */ React.createElement("div", { "data-testid": "limits-notice", style: {
-      display: "flex",
-      alignItems: "flex-start",
-      gap: 12,
-      padding: "10px 16px",
-      background: "var(--chip)",
+      padding: "8px 16px",
+      background: "var(--panel)",
       borderBottom: "1px solid var(--line)",
       flexShrink: 0,
       maxHeight: "45vh",
-      overflowY: "auto"
-    } }, /* @__PURE__ */ React.createElement("span", { style: { paddingTop: 2 } }, /* @__PURE__ */ React.createElement(Icon, { name: "alert", size: 15, stroke: 2, color: "var(--faint)" })), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0, fontFamily: "var(--ui)", fontSize: 12.5, color: "var(--text)", lineHeight: 1.5 } }, /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 600 } }, W.title, " ", /* @__PURE__ */ React.createElement("button", { onClick: () => setExpanded((v) => !v), style: { ...linkBtn, padding: 0, textDecoration: "underline" } }, expanded ? W.less : W.more)), expanded && /* @__PURE__ */ React.createElement("ul", { style: { margin: "4px 0 0", paddingLeft: 18 } }, W.items.map((x, i) => /* @__PURE__ */ React.createElement("li", { key: i }, x))), expanded && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 4, color: "var(--dim)" } }, W.move), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 6 } }, /* @__PURE__ */ React.createElement("button", { "data-testid": "limits-key-backup", onClick: dkOpenKeyBackup, style: {
+      overflowY: "auto",
+      fontFamily: OB.ui
+    } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", rowGap: 6 } }, /* @__PURE__ */ React.createElement(Icon, { name: "keyRound", size: 15, stroke: 2, color: "var(--dim)" }), /* @__PURE__ */ React.createElement("span", { style: { flex: "1 1 260px", minWidth: 0, fontFamily: OB.ui, fontSize: 13.5, color: "var(--text)", lineHeight: 1.45 } }, W.line), /* @__PURE__ */ React.createElement("button", { "data-testid": "limits-key-backup", onClick: download, disabled: state === "busy", style: {
       padding: "5px 12px",
       borderRadius: 8,
       border: "1px solid var(--line)",
-      background: "var(--accent)",
-      color: "#fff",
-      fontFamily: "var(--ui)",
-      fontSize: 12,
-      cursor: "pointer"
-    } }, W.backup))), /* @__PURE__ */ React.createElement("button", { onClick: () => {
+      whiteSpace: "nowrap",
+      background: state === "saved" ? "transparent" : "var(--accent)",
+      color: state === "saved" ? "var(--online)" : "#fff",
+      fontFamily: OB.ui,
+      fontSize: 13,
+      fontWeight: 600,
+      cursor: state === "busy" ? "default" : "pointer"
+    } }, state === "saved" ? `\u2713 ${W.saved}` : W.download), /* @__PURE__ */ React.createElement("button", { "data-testid": "limits-details", onClick: () => setExpanded((v) => !v), "aria-expanded": expanded, style: ghost }, expanded ? `${W.less} \u25B4` : `${W.more} \u25BE`), /* @__PURE__ */ React.createElement("button", { "aria-label": W.close, title: W.close, onClick: () => {
       try {
         localStorage.setItem(key, "1");
       } catch (e) {
       }
       setHidden(true);
-    }, style: linkBtn }, W.dismiss));
+    }, style: { ...ghost, fontSize: 16, lineHeight: 1 } }, "\xD7")), expanded && /* @__PURE__ */ React.createElement("ul", { style: { margin: "6px 0 2px", paddingLeft: 43, fontFamily: OB.ui, fontSize: 13, color: "var(--dim)", lineHeight: 1.6 } }, W.items.map((x, i) => /* @__PURE__ */ React.createElement("li", { key: i }, x))), state && state.err && /* @__PURE__ */ React.createElement("div", { style: { paddingLeft: 25, marginTop: 4, fontFamily: OB.ui, fontSize: 13, color: "var(--danger)" } }, state.err));
   }
   function DkBrowserNotice2({ lang }) {
     return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(DkLimitsNotice, { lang }), /* @__PURE__ */ React.createElement(DkBrowserNote, { lang }));
@@ -11556,16 +11928,16 @@ ${peer.address}`
   var LISTED_T = {
     en: {
       label: "Here",
-      title: "Let people on this bridge see you",
-      on: "You appear in Here, so people with no friends yet can find you.",
-      off: "You are not shown in Here. Friends, and anyone with your address or name, can still reach you.",
+      title: "Show me in Here",
+      on: "People on this bridge with no friends yet can find you.",
+      off: "Friends, and anyone with your address or name, can still reach you.",
       later: "Saved. It applies the next time Beagle connects; reload the page to apply it now."
     },
     zh: {
       label: "\u5728\u573A",
-      title: "\u8BA9\u8FD9\u4E2A bridge \u4E0A\u7684\u4EBA\u770B\u5230\u4F60",
-      on: "\u4F60\u4F1A\u51FA\u73B0\u5728\u300C\u5728\u573A\u300D\u91CC\uFF0C\u8FD8\u6CA1\u6709\u597D\u53CB\u7684\u4EBA\u5C31\u80FD\u627E\u5230\u4F60\u3002",
-      off: "\u4F60\u4E0D\u4F1A\u51FA\u73B0\u5728\u300C\u5728\u573A\u300D\u91CC\u3002\u597D\u53CB\uFF0C\u4EE5\u53CA\u77E5\u9053\u4F60\u5730\u5740\u6216\u540D\u5B57\u7684\u4EBA\uFF0C\u4ECD\u7136\u80FD\u8054\u7CFB\u4F60\u3002",
+      title: "\u5728\u300C\u5728\u573A\u300D\u91CC\u663E\u793A\u6211",
+      on: "\u8FD9\u4E2A bridge \u4E0A\u8FD8\u6CA1\u6709\u597D\u53CB\u7684\u4EBA\u80FD\u627E\u5230\u4F60\u3002",
+      off: "\u597D\u53CB\uFF0C\u4EE5\u53CA\u77E5\u9053\u4F60\u5730\u5740\u6216\u540D\u5B57\u7684\u4EBA\uFF0C\u4ECD\u7136\u80FD\u8054\u7CFB\u4F60\u3002",
       later: "\u5DF2\u4FDD\u5B58\u3002\u4E0B\u6B21\u8FDE\u63A5\u65F6\u751F\u6548\uFF1B\u5237\u65B0\u9875\u9762\u53EF\u7ACB\u5373\u751F\u6548\u3002"
     }
   };
@@ -11588,7 +11960,7 @@ ${peer.address}`
         setListed(!next);
       }
     };
-    return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 10 }, "data-testid": "listed-card" }, /* @__PURE__ */ React.createElement(Section, { label: L.label }), /* @__PURE__ */ React.createElement("div", { style: { borderRadius: 11, border: "1px solid var(--line)", overflow: "hidden", background: "var(--panel)" } }, /* @__PURE__ */ React.createElement("label", { style: { display: "flex", alignItems: "center", gap: 13, padding: "14px 16px", cursor: "pointer" } }, /* @__PURE__ */ React.createElement(
+    return /* @__PURE__ */ React.createElement("div", { "data-testid": "listed-card" }, /* @__PURE__ */ React.createElement("div", { style: { borderRadius: 11, border: "1px solid var(--line)", overflow: "hidden", background: "var(--panel)" } }, /* @__PURE__ */ React.createElement("label", { style: { display: "flex", alignItems: "center", gap: 13, padding: "14px 16px", cursor: "pointer" } }, /* @__PURE__ */ React.createElement(
       "input",
       {
         type: "checkbox",
@@ -11596,7 +11968,7 @@ ${peer.address}`
         onChange: (e) => flip(e.target.checked),
         style: { width: 16, height: 16, accentColor: "var(--accent)" }
       }
-    ), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--mono)", fontSize: 13.5, fontWeight: 600, color: "var(--text)" } }, L.title), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 11.5, color: "var(--dim)", marginTop: 2 } }, listed ? L.on : L.off, saved ? " " + L.later : "")))));
+    ), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 14, fontWeight: 500, color: "var(--text)" } }, L.title), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 13, color: "var(--dim)", marginTop: 2 } }, listed ? L.on : L.off, saved ? " " + L.later : "")))));
   }
   var dkBlobUrls = /* @__PURE__ */ new Map();
   var DK_BLOB_MAX = 64 * 1024 * 1024;
@@ -11653,8 +12025,9 @@ ${peer.address}`
     // still desktop/phone only (the gateway's CORS).
     hostEnsWrite: true,
     hostWalletBind: true,
-    // Rendered at the end of Profile (beagle-ui DkHostSection calls render()).
-    hostProfileSections: [{ id: "listed", render: (props) => /* @__PURE__ */ React.createElement(DkListedCard, { ...props }) }],
+    // beagle-ui DkHostSection calls render().
+    // group "friends": beagle-ui 0.2.63+ puts it under Profile › Friends.
+    hostProfileSections: [{ id: "listed", group: "friends", render: (props) => /* @__PURE__ */ React.createElement(DkListedCard, { ...props }) }],
     // The Assistant answers from the desktop server's /api/assistant/* routes,
     // which this client does not have.
     hostAssistant: false
