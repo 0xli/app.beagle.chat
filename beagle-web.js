@@ -1,4 +1,4 @@
-globalThis.__BEAGLE_BUILD__={"id":"015ca7a-mxvqzok1","web":"015ca7a","peer":"0.1.189-rc.4","ui":"0.2.63","webrtc":"0.3.3","builtAt":"2026-12-20T11:13:33.457Z"};
+globalThis.__BEAGLE_BUILD__={"id":"bb6af26-mxyh9ajf","web":"bb6af26","peer":"0.1.196","ui":"0.2.63","webrtc":"0.3.3","builtAt":"2026-12-22T09:04:24.219Z"};
 (() => {
   var __create = Object.create;
   var __defProp = Object.defineProperty;
@@ -4927,22 +4927,37 @@ onmessage = (e) => {
           __privateGet(this, _l).get(e).add(fn);
           return this;
         }
+        addListener(e, fn) {
+          return this.on(e, fn);
+        }
+        // The wrapper returns the listener's result, so a once-listener's promise
+        // reaches a caller that awaits rawListeners (as Node's does).
         once(e, fn) {
-          const w = (...a) => {
+          const w = function(...a) {
             this.off(e, w);
-            fn(...a);
+            return fn.apply(this, a);
           };
+          w.listener = fn;
           return this.on(e, w);
         }
         off(e, fn) {
-          __privateGet(this, _l).get(e)?.delete(fn);
+          const set = __privateGet(this, _l).get(e);
+          if (!set)
+            return this;
+          if (!set.delete(fn)) {
+            for (const w of set)
+              if (w.listener === fn) {
+                set.delete(w);
+                break;
+              }
+          }
           return this;
         }
         removeListener(e, fn) {
           return this.off(e, fn);
         }
         removeAllListeners(e) {
-          if (e)
+          if (e !== void 0)
             __privateGet(this, _l).delete(e);
           else
             __privateGet(this, _l).clear();
@@ -4951,16 +4966,29 @@ onmessage = (e) => {
         listenerCount(e) {
           return __privateGet(this, _l).get(e)?.size ?? 0;
         }
+        /** The listeners as registered; a once() listener comes as its wrapper (Node does the same). */
+        rawListeners(e) {
+          return [...__privateGet(this, _l).get(e) ?? []];
+        }
+        listeners(e) {
+          return this.rawListeners(e).map((w) => w.listener ?? w);
+        }
+        eventNames() {
+          return [...__privateGet(this, _l).keys()].filter((e) => __privateGet(this, _l).get(e).size > 0);
+        }
         emit(e, ...a) {
           const set = __privateGet(this, _l).get(e);
           if (!set || set.size === 0)
             return false;
           for (const fn of [...set])
-            fn(...a);
+            fn.apply(this, a);
           return true;
         }
         setMaxListeners() {
           return this;
+        }
+        getMaxListeners() {
+          return Infinity;
         }
       };
       _l = new WeakMap();
@@ -4988,6 +5016,7 @@ onmessage = (e) => {
     existsSync: () => existsSync,
     extname: () => extname,
     freemem: () => freemem,
+    fstatSync: () => fstatSync,
     ftruncateSync: () => ftruncateSync,
     homedir: () => homedir,
     hostname: () => hostname,
@@ -5019,6 +5048,7 @@ onmessage = (e) => {
     tmpdir: () => tmpdir,
     totalmem: () => totalmem,
     truncate: () => truncate,
+    truncateSync: () => truncateSync,
     type: () => type,
     unlink: () => unlink,
     unlinkSync: () => unlinkSync,
@@ -5026,7 +5056,7 @@ onmessage = (e) => {
     writeFileSync: () => writeFileSync,
     writeSync: () => writeSync
   });
-  var vfs, enoent, key, dirty, readFile, writeFile, appendFile, rename, mkdir, unlink, rm, readdir, access, copyFile, stat, truncate, opendir, open, existsSync, readFileSync, writeFileSync, appendFileSync, mkdirSync, unlinkSync, rmSync, renameSync, statSync, realpathSync, readdirSync, createReadStream, createWriteStream, openSync, readSync, writeSync, closeSync, ftruncateSync, homedir, tmpdir, platform, hostname, type, release, arch, cpus, totalmem, freemem, networkInterfaces, sep, join, resolve, dirname, basename, extname, spawn, spawnSync, execFile, execFileSync, execSync, node_stub_default;
+  var vfs, enoent, key, dirty, readFile, writeFile, appendFile, rename, mkdir, unlink, rm, readdir, access, copyFile, stat, truncate, opendir, open, existsSync, readFileSync, writeFileSync, appendFileSync, mkdirSync, unlinkSync, rmSync, renameSync, statSync, realpathSync, readdirSync, createReadStream, createWriteStream, openSync, readSync, writeSync, closeSync, ftruncateSync, fstatSync, truncateSync, homedir, tmpdir, platform, hostname, type, release, arch, cpus, totalmem, freemem, networkInterfaces, sep, join, resolve, dirname, basename, extname, spawn, spawnSync, execFile, execFileSync, execSync, node_stub_default;
   var init_node_stub = __esm({
     "src/shims/node-stub.js"() {
       init_buffer_global();
@@ -5146,6 +5176,18 @@ onmessage = (e) => {
       };
       ftruncateSync = () => {
       };
+      fstatSync = (fd) => {
+        throw Object.assign(new Error(`EBADF: bad file descriptor, fstat (${fd}) \u2014 no file descriptors in the browser`), { code: "EBADF" });
+      };
+      truncateSync = (p, len = 0) => {
+        const v = vfs.get(key(p));
+        if (v === void 0)
+          throw enoent(p);
+        if (v.length > len) {
+          vfs.set(key(p), v.slice(0, len));
+          dirty();
+        }
+      };
       homedir = () => "/browser";
       tmpdir = () => "/tmp";
       platform = () => "browser";
@@ -5213,6 +5255,8 @@ onmessage = (e) => {
         writeSync,
         closeSync,
         ftruncateSync,
+        fstatSync,
+        truncateSync,
         homedir,
         tmpdir,
         platform,
@@ -7370,7 +7414,23 @@ onmessage = (e) => {
       return void 0;
     return { fileNumber: p[0], offset: readU32be(p, 1), data: p.slice(5) };
   }
-  var PACKET_ID_FILE_SENDREQUEST, PACKET_ID_FILE_CONTROL, PACKET_ID_FILE_DATA, PACKET_ID_FILE_FEC, FILE_ID_LENGTH, MAX_FILENAME_LENGTH, MAX_CONCURRENT_FILE_PIPES, MAX_FILE_DATA_SIZE, FEC_K, FEC_M_MIN, FEC_M_MAX, FEC_MARGIN, FEC_SAFETY, FEC_ACTIVE_WINDOW_MS, FILECONTROL, FILEKIND, WINDOW_CHUNKS, CWND_INIT_CHUNKS, CWND_MIN_CHUNKS, PACE_CYCLE_GAINS, PACE_BW_WINDOW, PACE_SAMPLE_MS, PACE_INIT_BPS, LAN_PACE_INIT_BPS, PACE_BURST_MS, LAN_SAMPLE_MAX_GAIN, LAN_STARTUP_MAX_GAIN, LAN_STARTUP_DELIVERY_GAIN, LAN_STARTUP_QUEUE_MS, LAN_STARTUP_HARD_QUEUE_MS, LAN_STARTUP_QUEUE_ROUNDS, LAN_STARTUP_KEEPUP, LAN_RECOVERY_GAIN, LAN_RECOVERY_QUEUE_MS, LAN_STARTUP_SLOW_ROUNDS, LAN_BDP_RTT_FLOOR_MS, LAN_CWND_INIT_CHUNKS, WATCHDOG_MS, WATCHDOG_MAX_MS, STALL_PROBE_THRESHOLD, FAST_RT_MIN_MS, ACK_THROTTLE_MS, REACK_MS, FINAL_ACK_GRACE_MS, SEND_GIVEUP_MS, RECV_GIVEUP_MS, PERSIST_INTERVAL_BYTES, enc, dec, hex, nowMs, chunkCount, _sending, _receiving, _resumeDir, _partPath, partPath_fn, _map, map_fn, _freeNumber, freeNumber_fn, _onSendRequest, onSendRequest_fn, _onControl, onControl_fn, _onData, onData_fn, _advanceContiguous, advanceContiguous_fn, _finishOrAck, finishOrAck_fn, _onFec, onFec_fn, _tryRecoverBlock, tryRecoverBlock_fn, _persistPartial, persistPartial_fn, _finishRecv, finishRecv_fn, _scheduleAck, scheduleAck_fn, _measureLoss, measureLoss_fn, _sendAck, sendAck_fn, _onAck, onAck_fn, _rewindRetransmit, rewindRetransmit_fn, _sendProbeChunk, sendProbeChunk_fn, _pump, pump_fn, _schedulePace, schedulePace_fn, _emitParity, emitParity_fn, _completeSend, completeSend_fn, _endSend, endSend_fn, _endRecv, endRecv_fn, _giveUpRecv, giveUpRecv_fn, FileTransferManager;
+  function fileIdForPath(path) {
+    return new Promise((resolve2, reject) => {
+      const h = createHash("sha256");
+      createReadStream(path, { highWaterMark: 1024 * 1024 }).on("data", (c) => h.update(c)).on("error", reject).on("end", () => resolve2(h.digest("hex")));
+    });
+  }
+  function sha256OfSource(src) {
+    const h = createHash("sha256");
+    const step = 1024 * 1024;
+    for (let off = 0; off < src.size; off += step)
+      h.update(src.read(off, Math.min(step, src.size - off)));
+    return new Uint8Array(h.digest());
+  }
+  function fileSourceFromBytes(data) {
+    return { size: data.length, read: (off, len) => data.subarray(off, off + len) };
+  }
+  var PACKET_ID_FILE_SENDREQUEST, PACKET_ID_FILE_CONTROL, PACKET_ID_FILE_DATA, PACKET_ID_FILE_FEC, FILE_ID_LENGTH, MAX_FILENAME_LENGTH, MAX_CONCURRENT_FILE_PIPES, MAX_FILE_DATA_SIZE, FEC_K, FEC_M_MIN, FEC_M_MAX, FEC_MARGIN, FEC_SAFETY, FEC_ACTIVE_WINDOW_MS, FILECONTROL, FILEKIND, WINDOW_CHUNKS, CWND_INIT_CHUNKS, CWND_MIN_CHUNKS, PACE_CYCLE_GAINS, PACE_BW_WINDOW, PACE_SAMPLE_MS, PACE_INIT_BPS, LAN_PACE_INIT_BPS, PACE_BURST_MS, LAN_SAMPLE_MAX_GAIN, LAN_STARTUP_MAX_GAIN, LAN_STARTUP_DELIVERY_GAIN, LAN_STARTUP_QUEUE_MS, LAN_STARTUP_HARD_QUEUE_MS, LAN_STARTUP_QUEUE_ROUNDS, LAN_STARTUP_KEEPUP, LAN_RECOVERY_GAIN, LAN_RECOVERY_QUEUE_MS, LAN_STARTUP_SLOW_ROUNDS, LAN_BDP_RTT_FLOOR_MS, LAN_CWND_INIT_CHUNKS, WATCHDOG_MS, WATCHDOG_MAX_MS, STALL_PROBE_THRESHOLD, FAST_RT_MIN_MS, ACK_THROTTLE_MS, REACK_MS, FINAL_ACK_GRACE_MS, SEND_GIVEUP_MS, RECV_GIVEUP_MS, PERSIST_INTERVAL_BYTES, RECV_STALE_MS, PART_TTL_MS, PART_SWEEP_MS, MAX_TRANSFER_SIZE, enc, dec, hex, nowMs, chunkCount, _sending, _receiving, _resumeDir, _streamDir, _parts, _partTtlMs, _lastSweepMs, _sweepParts, sweepParts_fn, _claimPart, claimPart_fn, _ownerOf, ownerOf_fn, _releasePart, releasePart_fn, _partPath, partPath_fn, _ensureMaps, ensureMaps_fn, _emitSafe, emitSafe_fn, _map, map_fn, _freeNumber, freeNumber_fn, _onSendRequest, onSendRequest_fn, _onStreamSendRequest, onStreamSendRequest_fn, _openStream, openStream_fn, _ensureBuf, ensureBuf_fn, _writeChunk, writeChunk_fn, _onWriteError, onWriteError_fn, _readChunk, readChunk_fn, _closeStream, closeStream_fn, _onControl, onControl_fn, _onData, onData_fn, _advanceContiguous, advanceContiguous_fn, _finishOrAck, finishOrAck_fn, _onFec, onFec_fn, _tryRecoverBlock, tryRecoverBlock_fn, _persistPartial, persistPartial_fn, _finishRecv, finishRecv_fn, _verifyAndDeliver, verifyAndDeliver_fn, _scheduleAck, scheduleAck_fn, _measureLoss, measureLoss_fn, _sendAck, sendAck_fn, _onAck, onAck_fn, _rewindRetransmit, rewindRetransmit_fn, _sendProbeChunk, sendProbeChunk_fn, _sendLive, sendLive_fn, _kick, kick_fn, _pump, pump_fn, _schedulePace, schedulePace_fn, _emitParity, emitParity_fn, _completeSend, completeSend_fn, _endSend, endSend_fn, _endRecv, endRecv_fn, _giveUpRecv, giveUpRecv_fn, FileTransferManager;
   var init_filetransfer = __esm({
     "node_modules/@decentnetwork/peer/dist/compat/filetransfer.js"() {
       init_buffer_global();
@@ -7378,6 +7438,7 @@ onmessage = (e) => {
       init_worker_timers();
       init_bytes();
       init_node_crypto();
+      init_node_stub();
       init_node_stub();
       init_node_stub();
       init_reed_solomon();
@@ -7428,6 +7489,10 @@ onmessage = (e) => {
       SEND_GIVEUP_MS = 6e4;
       RECV_GIVEUP_MS = 6e4;
       PERSIST_INTERVAL_BYTES = 1024 * 1024;
+      RECV_STALE_MS = 1e4;
+      PART_TTL_MS = 7 * 24 * 3600 * 1e3;
+      PART_SWEEP_MS = 3600 * 1e3;
+      MAX_TRANSFER_SIZE = 4294967295;
       enc = new TextEncoder();
       dec = new TextDecoder();
       hex = (b) => Buffer2.from(b).toString("hex");
@@ -7436,10 +7501,53 @@ onmessage = (e) => {
       FileTransferManager = class {
         constructor(send, emit, isLanPath = () => false, pathKind = (friendId) => this.isLanPath(friendId) ? "lan" : "relay", onDeadPath = () => {
         }) {
+          // Delete .part / .part.json files in the stream dir that nobody touched for
+          // partTtlMs (a cancelled or abandoned receive). Runs at most hourly, on offers.
+          __privateAdd(this, _sweepParts);
+          /**
+           * Take the part file for a new receive. Returns false if another receive
+           * holds it and is alive (receiving, or done and being checked): the new
+           * offer is a second copy of a file we are already getting, and is refused
+           * with KILL, so its sender learns at once (a silent wait would end in a
+           * 60 s "no-response" while a large first copy is still arriving). The one
+           * exception is a re-offer for the holder's own slot (a lost final ack),
+           * which the holder's re-ack timer answers. A holder that has heard nothing
+           * from its sender for RECV_STALE_MS (its sender restarted under another
+           * file number) is ended and replaced; its contiguous prefix is kept for the
+           * new receive to resume from.
+           */
+          __privateAdd(this, _claimPart);
+          __privateAdd(this, _ownerOf);
+          __privateAdd(this, _releasePart);
+          // Keyed by friend and fileId, as in stream mode: one friend's receive can never claim
+          // (or supersede) another friend's part file of the same content.
           __privateAdd(this, _partPath);
+          /** The chunk bitmaps, allocated on first need (accept, data or FEC), not at the offer: an
+           *  offer nobody has accepted holds no per-chunk state (two bitmaps are ~6 MB at 4 GiB, and a
+           *  friend may have 256 offers open). The resumed prefix (`contiguous`) is marked as held. */
+          __privateAdd(this, _ensureMaps);
+          /** emit() for paths where a throwing host listener must not escape (async code, timers). */
+          __privateAdd(this, _emitSafe);
           __privateAdd(this, _map);
           __privateAdd(this, _freeNumber);
           __privateAdd(this, _onSendRequest);
+          // Streaming receive: open (or resume) dir/<friend>.<fileId>.part. Nothing
+          // the size of the file is allocated.
+          __privateAdd(this, _onStreamSendRequest);
+          // Stream receive, at accept: open (or reopen for resume) the .part file.
+          // Returns false (and ends the receive) if it cannot be opened.
+          __privateAdd(this, _openStream);
+          // In-memory receive: allocate the buffer (and load a resumed prefix) the
+          // first time the bytes are needed. Returns false if the receive was ended
+          // because the resumed prefix could not be read back.
+          __privateAdd(this, _ensureBuf);
+          __privateAdd(this, _writeChunk);
+          // A chunk could not be written. A disk error (ENOSPC, EIO, ...) will not go
+          // away by retransmitting: end the receive and tell the sender and the host.
+          // Anything else (the receive already ended) just drops the chunk.
+          __privateAdd(this, _onWriteError);
+          __privateAdd(this, _readChunk);
+          __privateAdd(this, _closeStream);
           __privateAdd(this, _onControl);
           // ── receiver ──────────────────────────────────────────────────────
           __privateAdd(this, _onData);
@@ -7457,6 +7565,13 @@ onmessage = (e) => {
           // most one append per PERSIST_INTERVAL_BYTES of progress (not per chunk).
           __privateAdd(this, _persistPartial);
           __privateAdd(this, _finishRecv);
+          // Stream receive finished: check sha256(file) = fileId (read as a stream, so
+          // the event loop keeps acking), then rename it into place and emit
+          // file-complete { path }. A mismatch means the sender's fileId was not the
+          // hash of what it sent, or a resumed prefix belonged to other bytes: delete
+          // the file and its resume state and emit file-cancel { reason: "corrupt" }.
+          // An empty file has a random fileId and is not checked.
+          __privateAdd(this, _verifyAndDeliver);
           __privateAdd(this, _scheduleAck);
           // Raw network loss (0..100) behind the frontier: the fraction of chunk slots
           // between the contiguous prefix and the highest byte seen that have NOT arrived
@@ -7488,6 +7603,12 @@ onmessage = (e) => {
           // of → a big file "failed"). Sends from `nextSend`, which the ack handler and
           // watchdog rewind to `acked` to retransmit a hole (go-back-N). The fixed
           // window bounds in-flight bytes; throughput self-clocks to the path.
+          // The send is still the one in its slot (not ended, and the slot not reused
+          // by a newer send). Its source is closed once it ended.
+          __privateAdd(this, _sendLive);
+          // Fire-and-forget pump: a throw must never become an unhandled rejection
+          // (Node exits on one).
+          __privateAdd(this, _kick);
           __privateAdd(this, _pump);
           // Re-kick the pump after `waitMs`, when the token bucket will have refilled
           // enough for the next chunk. One timer at a time — pacing, not spinning.
@@ -7514,6 +7635,17 @@ onmessage = (e) => {
           // When set, incoming transfers persist their contiguous prefix here so a
           // dropped/restarted transfer resumes instead of restarting (断点续传).
           __privateAdd(this, _resumeDir, void 0);
+          // When set, incoming transfers are written straight to disk here instead of
+          // into a whole-file buffer; file-complete carries `path` instead of `data`.
+          __privateAdd(this, _streamDir, void 0);
+          // One live receive per resume/part file. Two receives of the same fileId
+          // writing one .part corrupt each other, and a second fd on a .part that was
+          // already checked and renamed would write into the delivered file. The
+          // owner keeps the entry until its file is delivered (stream: after the
+          // sha256 check and rename) or the receive ends.
+          __privateAdd(this, _parts, /* @__PURE__ */ new Map());
+          __privateAdd(this, _partTtlMs, PART_TTL_MS);
+          __privateAdd(this, _lastSweepMs, 0);
           this.send = send;
           this.emit = emit;
           this.isLanPath = isLanPath;
@@ -7530,19 +7662,46 @@ onmessage = (e) => {
             __privateSet(this, _resumeDir, void 0);
           }
         }
+        /** Streaming receives: every incoming file is written chunk by chunk to
+         *  `dir/<friendId>.<fileId>.part` (with a small `.part.json` holding the
+         *  contiguous prefix, for resume) and renamed to `dir/<friendId>.<fileId>`
+         *  when complete. Memory per receive stays a few KB plus 2 bytes per 1,367-byte
+         *  chunk, whatever the file size. Takes precedence over setResumeDir. */
+        setStreamDir(dir, opts = {}) {
+          mkdirSync(dir, { recursive: true });
+          __privateSet(this, _streamDir, dir);
+          if (opts.partTtlMs !== void 0)
+            __privateSet(this, _partTtlMs, opts.partTtlMs);
+          __privateSet(this, _lastSweepMs, 0);
+          __privateMethod(this, _sweepParts, sweepParts_fn).call(this);
+        }
         sendFile(friendId, data, opts) {
-          const fileId = data.length > 0 ? new Uint8Array(createHash("sha256").update(data).digest()).slice(0, FILE_ID_LENGTH) : randomBytes2(FILE_ID_LENGTH);
+          const src = data instanceof Uint8Array ? fileSourceFromBytes(data) : data;
+          if (src.size > 4294967295)
+            throw new Error("file too large: the transfer offset is 32 bits (4 GiB)");
+          let fileId;
+          if (opts.fileId !== void 0) {
+            fileId = typeof opts.fileId === "string" ? new Uint8Array(Buffer2.from(opts.fileId, "hex")) : opts.fileId.slice();
+            if (fileId.length !== FILE_ID_LENGTH)
+              throw new Error(`fileId must be ${FILE_ID_LENGTH} bytes`);
+          } else if (data instanceof Uint8Array && data.length > 0) {
+            fileId = new Uint8Array(createHash("sha256").update(data).digest()).slice(0, FILE_ID_LENGTH);
+          } else if (src.size > 0) {
+            fileId = sha256OfSource(src).slice(0, FILE_ID_LENGTH);
+          } else {
+            fileId = randomBytes2(FILE_ID_LENGTH);
+          }
           const fileNumber = __privateMethod(this, _freeNumber, freeNumber_fn).call(this, friendId, fileId[0] ?? 0);
           if (fileNumber < 0)
             return null;
-          const req = encodeFileSendRequest(fileNumber, opts.kind ?? FILEKIND.DATA, BigInt(data.length), fileId, opts.name);
+          const req = encodeFileSendRequest(fileNumber, opts.kind ?? FILEKIND.DATA, BigInt(src.size), fileId, opts.name);
           const lanPath = this.isLanPath(friendId);
           const st = {
             fileNumber,
             fileId,
             name: opts.name,
-            data,
-            size: data.length,
+            src,
+            size: src.size,
             acked: 0,
             nextSend: 0,
             pumping: false,
@@ -7612,6 +7771,20 @@ onmessage = (e) => {
           const st = __privateMethod(this, _map, map_fn).call(this, __privateGet(this, _receiving), friendId).get(fileNumber);
           if (!st || st.done)
             return;
+          __privateMethod(this, _ensureMaps, ensureMaps_fn).call(this, st);
+          if (st.metaPath) {
+            if (!__privateMethod(this, _openStream, openStream_fn).call(this, friendId, st))
+              return;
+            st.accepted = true;
+            if (st.contiguous >= st.size) {
+              __privateMethod(this, _finishRecv, finishRecv_fn).call(this, friendId, st);
+              return;
+            }
+          } else {
+            if (!__privateMethod(this, _ensureBuf, ensureBuf_fn).call(this, friendId, st))
+              return;
+            st.accepted = true;
+          }
           void this.send(friendId, PACKET_ID_FILE_CONTROL, encodeFileControl(1, fileNumber, FILECONTROL.ACCEPT)).catch(() => void 0);
           st.lastDataMs = nowMs();
           __privateMethod(this, _sendAck, sendAck_fn).call(this, friendId, st);
@@ -7725,9 +7898,95 @@ onmessage = (e) => {
       _sending = new WeakMap();
       _receiving = new WeakMap();
       _resumeDir = new WeakMap();
+      _streamDir = new WeakMap();
+      _parts = new WeakMap();
+      _partTtlMs = new WeakMap();
+      _lastSweepMs = new WeakMap();
+      _sweepParts = new WeakSet();
+      sweepParts_fn = function() {
+        const dir = __privateGet(this, _streamDir);
+        if (!dir || nowMs() - __privateGet(this, _lastSweepMs) < PART_SWEEP_MS)
+          return;
+        __privateSet(this, _lastSweepMs, nowMs());
+        let names;
+        try {
+          names = readdirSync(dir);
+        } catch {
+          return;
+        }
+        const live2 = /* @__PURE__ */ new Set([...__privateGet(this, _parts).keys()]);
+        for (const n of names) {
+          const m = /^(.*\.part)(\.json(\.tmp)?)?$/.exec(n);
+          if (!m)
+            continue;
+          const path = join(dir, n);
+          if (live2.has(join(dir, m[1])))
+            continue;
+          try {
+            if (nowMs() - statSync(path).mtimeMs > __privateGet(this, _partTtlMs))
+              unlinkSync(path);
+          } catch {
+          }
+        }
+      };
+      _claimPart = new WeakSet();
+      claimPart_fn = function(partPath, friendId, fileNumber) {
+        if (!partPath)
+          return true;
+        const holder = __privateGet(this, _parts).get(partPath);
+        if (!holder)
+          return true;
+        if (holder.done || nowMs() - holder.lastSeenMs < RECV_STALE_MS) {
+          if (__privateMethod(this, _map, map_fn).call(this, __privateGet(this, _receiving), friendId).get(fileNumber) !== holder) {
+            void this.send(friendId, PACKET_ID_FILE_CONTROL, encodeFileControl(1, fileNumber, FILECONTROL.KILL)).catch(() => void 0);
+          }
+          return false;
+        }
+        const owner = __privateMethod(this, _ownerOf, ownerOf_fn).call(this, holder);
+        if (owner)
+          __privateMethod(this, _giveUpRecv, giveUpRecv_fn).call(this, owner, holder, "superseded");
+        else
+          __privateGet(this, _parts).delete(partPath);
+        return true;
+      };
+      _ownerOf = new WeakSet();
+      ownerOf_fn = function(st) {
+        for (const [friendId, inner] of __privateGet(this, _receiving))
+          if (inner.get(st.fileNumber) === st)
+            return friendId;
+        return void 0;
+      };
+      _releasePart = new WeakSet();
+      releasePart_fn = function(st) {
+        if (st.partPath && __privateGet(this, _parts).get(st.partPath) === st)
+          __privateGet(this, _parts).delete(st.partPath);
+      };
       _partPath = new WeakSet();
-      partPath_fn = function(fileId) {
-        return __privateGet(this, _resumeDir) ? join(__privateGet(this, _resumeDir), hex(fileId) + ".part") : void 0;
+      partPath_fn = function(friendId, fileId) {
+        return __privateGet(this, _resumeDir) ? join(__privateGet(this, _resumeDir), `${friendId}.${hex(fileId)}.part`) : void 0;
+      };
+      _ensureMaps = new WeakSet();
+      ensureMaps_fn = function(st) {
+        if (st.done || st.mapsReady)
+          return;
+        const n = chunkCount(st.size);
+        st.got = new Uint8Array(n);
+        st.netGot = new Uint8Array(n);
+        const have = st.contiguous >= st.size ? n : Math.floor(st.contiguous / MAX_FILE_DATA_SIZE);
+        st.got.fill(1, 0, have);
+        st.netGot.fill(1, 0, have);
+        st.mapsReady = true;
+      };
+      _emitSafe = new WeakSet();
+      emitSafe_fn = function(ev, p) {
+        try {
+          this.emit(ev, p);
+        } catch (e) {
+          try {
+            process.emitWarning(`file-transfer ${String(ev)} listener threw: ${String(e)}`);
+          } catch {
+          }
+        }
       };
       _map = new WeakSet();
       map_fn = function(m, friendId) {
@@ -7753,46 +8012,60 @@ onmessage = (e) => {
         const r = parseFileSendRequest(payload);
         if (!r)
           return;
-        const size = Number(r.fileSize);
         const existing = __privateMethod(this, _map, map_fn).call(this, __privateGet(this, _receiving), friendId).get(r.fileNumber);
         if (existing && !existing.done) {
+          existing.lastSeenMs = nowMs();
+          if (existing.metaPath && !existing.accepted)
+            return;
           __privateMethod(this, _sendAck, sendAck_fn).call(this, friendId, existing);
           return;
         }
+        if (r.fileSize > BigInt(MAX_TRANSFER_SIZE)) {
+          void this.send(friendId, PACKET_ID_FILE_CONTROL, encodeFileControl(1, r.fileNumber, FILECONTROL.KILL)).catch(() => void 0);
+          return;
+        }
+        const size = Number(r.fileSize);
+        if (__privateGet(this, _streamDir)) {
+          __privateMethod(this, _onStreamSendRequest, onStreamSendRequest_fn).call(this, friendId, r, size);
+          return;
+        }
+        const partPath = __privateMethod(this, _partPath, partPath_fn).call(this, friendId, r.fileId);
+        if (!__privateMethod(this, _claimPart, claimPart_fn).call(this, partPath, friendId, r.fileNumber))
+          return;
         const st = {
           fileNumber: r.fileNumber,
           fileId: r.fileId,
           name: r.filename,
           size,
-          buf: new Uint8Array(size),
-          got: new Uint8Array(chunkCount(size)),
-          netGot: new Uint8Array(chunkCount(size)),
+          // No buffer yet: an offer alone must not allocate the file's size (a
+          // friend offering 4 GB would make us allocate 4 GB before anyone accepted).
+          buf: new Uint8Array(0),
+          got: new Uint8Array(0),
+          netGot: new Uint8Array(0),
           lossPctEwma: 0,
           contiguous: 0,
           maxByte: 0,
           persisted: 0,
-          partPath: __privateMethod(this, _partPath, partPath_fn).call(this, r.fileId),
+          partPath,
           fecParity: /* @__PURE__ */ new Map(),
           done: false,
-          ackDirty: false
+          ackDirty: false,
+          lastSeenMs: nowMs()
         };
+        if (partPath)
+          __privateGet(this, _parts).set(partPath, st);
         if (st.partPath && existsSync(st.partPath)) {
           try {
             const have = Math.min(statSync(st.partPath).size, size);
             const chunks = Math.floor(have / MAX_FILE_DATA_SIZE);
             const usable = Math.min(chunks * MAX_FILE_DATA_SIZE, size);
             if (usable > 0) {
-              const partial = readFileSync(st.partPath);
-              st.buf.set(partial.subarray(0, usable), 0);
-              for (let i = 0; i < chunks; i++) {
-                st.got[i] = 1;
-                st.netGot[i] = 1;
-              }
+              if (have > usable)
+                truncateSync(st.partPath, usable);
               st.contiguous = usable;
               st.maxByte = usable;
               st.persisted = usable;
-              if (have > usable)
-                writeFileSync(st.partPath, st.buf.subarray(0, usable));
+              st.resumeBytes = usable;
             }
           } catch {
           }
@@ -7805,6 +8078,162 @@ onmessage = (e) => {
         }
         if (size === 0)
           __privateMethod(this, _finishRecv, finishRecv_fn).call(this, friendId, st);
+      };
+      _onStreamSendRequest = new WeakSet();
+      onStreamSendRequest_fn = function(friendId, r, size) {
+        const base2 = join(__privateGet(this, _streamDir), `${friendId}.${hex(r.fileId)}`);
+        const partPath = base2 + ".part";
+        const metaPath = base2 + ".part.json";
+        __privateMethod(this, _sweepParts, sweepParts_fn).call(this);
+        if (!__privateMethod(this, _claimPart, claimPart_fn).call(this, partPath, friendId, r.fileNumber))
+          return;
+        const st = {
+          fileNumber: r.fileNumber,
+          fileId: r.fileId,
+          name: r.filename,
+          size,
+          buf: new Uint8Array(0),
+          got: new Uint8Array(0),
+          netGot: new Uint8Array(0),
+          lossPctEwma: 0,
+          contiguous: 0,
+          maxByte: 0,
+          persisted: 0,
+          partPath,
+          metaPath,
+          fecParity: /* @__PURE__ */ new Map(),
+          done: false,
+          ackDirty: false,
+          lastSeenMs: nowMs()
+        };
+        let resumed = 0;
+        try {
+          if (existsSync(partPath) && existsSync(metaPath)) {
+            const m = JSON.parse(readFileSync(metaPath, "utf8"));
+            if (m.size === size && typeof m.contiguous === "number" && m.contiguous > 0) {
+              const have = Math.min(m.contiguous, statSync(partPath).size, size);
+              const chunks = have >= size ? chunkCount(size) : Math.floor(have / MAX_FILE_DATA_SIZE);
+              resumed = Math.min(chunks * MAX_FILE_DATA_SIZE, size);
+            }
+          }
+        } catch {
+          resumed = 0;
+        }
+        st.contiguous = resumed;
+        st.maxByte = resumed;
+        st.persisted = resumed;
+        st.resumeBytes = resumed;
+        __privateGet(this, _parts).set(partPath, st);
+        __privateMethod(this, _map, map_fn).call(this, __privateGet(this, _receiving), friendId).set(r.fileNumber, st);
+        this.emit("file-offer", { friendId, fileNumber: r.fileNumber, fileId: hex(r.fileId), name: r.filename, size, kind: r.fileType, resumeFrom: resumed });
+      };
+      _openStream = new WeakSet();
+      openStream_fn = function(friendId, st) {
+        if (!st.metaPath || st.fd !== void 0)
+          return true;
+        try {
+          const resume = (st.resumeBytes ?? 0) > 0;
+          if (resume && statSync(st.partPath).size < st.resumeBytes)
+            throw new Error("resume file shrank");
+          st.fd = openSync(st.partPath, resume ? "r+" : "w+");
+          return true;
+        } catch (err) {
+          void this.send(friendId, PACKET_ID_FILE_CONTROL, encodeFileControl(1, st.fileNumber, FILECONTROL.KILL)).catch(() => void 0);
+          __privateMethod(this, _endRecv, endRecv_fn).call(this, friendId, st.fileNumber);
+          this.emit("file-cancel", { friendId, fileId: hex(st.fileId), sending: false, reason: "local", error: String(err) });
+          return false;
+        }
+      };
+      _ensureBuf = new WeakSet();
+      ensureBuf_fn = function(friendId, st) {
+        if (st.fd !== void 0 || st.metaPath || st.bufReady)
+          return true;
+        const buf = new Uint8Array(st.size);
+        if (st.resumeBytes && st.partPath) {
+          try {
+            const partial = readFileSync(st.partPath);
+            if (partial.length < st.resumeBytes)
+              throw new Error("resume file shrank");
+            buf.set(partial.subarray(0, st.resumeBytes), 0);
+          } catch {
+            try {
+              unlinkSync(st.partPath);
+            } catch {
+            }
+            __privateMethod(this, _releasePart, releasePart_fn).call(this, st);
+            __privateMethod(this, _endRecv, endRecv_fn).call(this, friendId, st.fileNumber);
+            this.emit("file-cancel", { friendId, fileId: hex(st.fileId), sending: false, reason: "local" });
+            return false;
+          }
+        }
+        st.buf = buf;
+        st.bufReady = true;
+        return true;
+      };
+      _writeChunk = new WeakSet();
+      writeChunk_fn = function(friendId, st, offset, data) {
+        if (st.done)
+          throw new Error("receive finished");
+        if (st.metaPath) {
+          if (st.fd === void 0)
+            throw new Error("receive not open");
+          let done = 0;
+          while (done < data.length)
+            done += writeSync(st.fd, data, done, data.length - done, offset + done);
+          return;
+        }
+        if (!__privateMethod(this, _ensureBuf, ensureBuf_fn).call(this, friendId, st))
+          throw new Error("receive ended");
+        st.buf.set(data, offset);
+      };
+      _onWriteError = new WeakSet();
+      onWriteError_fn = function(friendId, st, err) {
+        if (!(err && typeof err === "object" && "code" in err))
+          return;
+        if (__privateMethod(this, _map, map_fn).call(this, __privateGet(this, _receiving), friendId).get(st.fileNumber) !== st || st.done)
+          return;
+        void this.send(friendId, PACKET_ID_FILE_CONTROL, encodeFileControl(1, st.fileNumber, FILECONTROL.KILL)).catch(() => void 0);
+        __privateMethod(this, _persistPartial, persistPartial_fn).call(this, st, true);
+        __privateMethod(this, _endRecv, endRecv_fn).call(this, friendId, st.fileNumber);
+        this.emit("file-cancel", {
+          friendId,
+          fileId: hex(st.fileId),
+          sending: false,
+          reason: "local",
+          error: `${String(err.code)}: ${err instanceof Error ? err.message : String(err)}`,
+          received: st.contiguous,
+          total: st.size,
+          resumable: st.persisted > 0
+        });
+      };
+      _readChunk = new WeakSet();
+      readChunk_fn = function(friendId, st, offset, end) {
+        if (!st.metaPath) {
+          if (!__privateMethod(this, _ensureBuf, ensureBuf_fn).call(this, friendId, st))
+            throw new Error("receive ended");
+          return st.buf.subarray(offset, end);
+        }
+        if (st.fd === void 0)
+          throw new Error("receive not open");
+        const out = new Uint8Array(end - offset);
+        let got = 0;
+        while (got < out.length) {
+          const n = readSync(st.fd, out, got, out.length - got, offset + got);
+          if (n <= 0)
+            break;
+          got += n;
+        }
+        return out;
+      };
+      _closeStream = new WeakSet();
+      closeStream_fn = function(st) {
+        if (st.fd === void 0)
+          return;
+        try {
+          closeSync(st.fd);
+        } catch {
+        }
+        st.fd = void 0;
       };
       _onControl = new WeakSet();
       onControl_fn = function(friendId, payload) {
@@ -7826,7 +8255,7 @@ onmessage = (e) => {
             }
           }
           if (c.controlType === FILECONTROL.ACCEPT) {
-            __privateMethod(this, _pump, pump_fn).call(this, friendId, st);
+            __privateMethod(this, _kick, kick_fn).call(this, friendId, st);
           } else if (c.controlType === FILECONTROL.ACK) {
             __privateMethod(this, _onAck, onAck_fn).call(this, friendId, st, c.data);
           } else if (c.controlType === FILECONTROL.KILL) {
@@ -7855,9 +8284,13 @@ onmessage = (e) => {
           __privateMethod(this, _sendAck, sendAck_fn).call(this, friendId, st);
           return;
         }
+        st.lastSeenMs = nowMs();
+        if (st.metaPath && !st.accepted)
+          return;
         const { offset, data } = d;
         if (data.length === 0 || offset + data.length > st.size)
           return;
+        __privateMethod(this, _ensureMaps, ensureMaps_fn).call(this, st);
         const idx = Math.floor(offset / MAX_FILE_DATA_SIZE);
         if (offset % MAX_FILE_DATA_SIZE !== 0 || idx >= st.got.length)
           return;
@@ -7866,7 +8299,12 @@ onmessage = (e) => {
           st.maxByte = offset + data.length;
         st.netGot[idx] = 1;
         if (!st.got[idx]) {
-          st.buf.set(data, offset);
+          try {
+            __privateMethod(this, _writeChunk, writeChunk_fn).call(this, friendId, st, offset, data);
+          } catch (err) {
+            __privateMethod(this, _onWriteError, onWriteError_fn).call(this, friendId, st, err);
+            return;
+          }
           st.got[idx] = 1;
           __privateMethod(this, _advanceContiguous, advanceContiguous_fn).call(this, friendId, st);
         }
@@ -7903,8 +8341,12 @@ onmessage = (e) => {
         const st = __privateMethod(this, _map, map_fn).call(this, __privateGet(this, _receiving), friendId).get(f.fileNumber);
         if (!st || st.done)
           return;
+        st.lastSeenMs = nowMs();
+        if (st.metaPath && !st.accepted)
+          return;
         if (f.parity.length !== MAX_FILE_DATA_SIZE || f.parityIndex >= FEC_M_MAX)
           return;
+        __privateMethod(this, _ensureMaps, ensureMaps_fn).call(this, st);
         st.lastDataMs = nowMs();
         let arr = st.fecParity.get(f.blockIndex);
         if (!arr) {
@@ -7943,7 +8385,12 @@ onmessage = (e) => {
         for (let i = 0; i < k; i++) {
           if (st.got[base2 + i]) {
             const off = (base2 + i) * MAX_FILE_DATA_SIZE;
-            const chunk = st.buf.subarray(off, Math.min(off + MAX_FILE_DATA_SIZE, st.size));
+            let chunk;
+            try {
+              chunk = __privateMethod(this, _readChunk, readChunk_fn).call(this, friendId, st, off, Math.min(off + MAX_FILE_DATA_SIZE, st.size));
+            } catch {
+              return;
+            }
             if (chunk.length === MAX_FILE_DATA_SIZE)
               shards.push(chunk);
             else {
@@ -7964,7 +8411,12 @@ onmessage = (e) => {
           const realLen = Math.min(MAX_FILE_DATA_SIZE, st.size - off);
           if (realLen <= 0)
             continue;
-          st.buf.set(recovered[i].subarray(0, realLen), off);
+          try {
+            __privateMethod(this, _writeChunk, writeChunk_fn).call(this, friendId, st, off, recovered[i].subarray(0, realLen));
+          } catch (err) {
+            __privateMethod(this, _onWriteError, onWriteError_fn).call(this, friendId, st, err);
+            return;
+          }
           st.got[base2 + i] = 1;
           if (off + realLen > st.maxByte)
             st.maxByte = off + realLen;
@@ -7981,6 +8433,18 @@ onmessage = (e) => {
           return;
         if (!force && pending2 < PERSIST_INTERVAL_BYTES)
           return;
+        if (st.metaPath) {
+          if (st.fd === void 0)
+            return;
+          try {
+            const tmp = st.metaPath + ".tmp";
+            writeFileSync(tmp, JSON.stringify({ size: st.size, contiguous: st.contiguous, name: st.name }));
+            renameSync(tmp, st.metaPath);
+            st.persisted = st.contiguous;
+          } catch {
+          }
+          return;
+        }
         try {
           appendFileSync(st.partPath, st.buf.subarray(st.persisted, st.contiguous));
           st.persisted = st.contiguous;
@@ -8011,14 +8475,31 @@ onmessage = (e) => {
         }, REACK_MS);
         if (typeof st.reackTimer.unref === "function")
           st.reackTimer.unref();
-        const data = st.buf;
-        if (st.partPath) {
-          try {
-            unlinkSync(st.partPath);
-          } catch {
+        if (st.metaPath) {
+          __privateMethod(this, _closeStream, closeStream_fn).call(this, st);
+          __privateMethod(this, _verifyAndDeliver, verifyAndDeliver_fn).call(this, friendId, st).catch((e) => {
+            try {
+              process.emitWarning(`file-transfer deliver failed: ${String(e)}`);
+            } catch {
+            }
+          });
+        } else {
+          if (!__privateMethod(this, _ensureBuf, ensureBuf_fn).call(this, friendId, st))
+            return;
+          const data = st.buf;
+          if (st.partPath) {
+            try {
+              unlinkSync(st.partPath);
+            } catch {
+            }
+          }
+          __privateMethod(this, _releasePart, releasePart_fn).call(this, st);
+          if (st.resumeBytes && st.size > 0 && hex(new Uint8Array(createHash("sha256").update(data).digest())) !== hex(st.fileId)) {
+            this.emit("file-cancel", { friendId, fileId: hex(st.fileId), sending: false, reason: "corrupt", error: "sha256 of the received file is not its fileId", received: st.size, total: st.size, resumable: false });
+          } else {
+            this.emit("file-complete", { friendId, fileId: hex(st.fileId), name: st.name, size: st.size, data });
           }
         }
-        this.emit("file-complete", { friendId, fileId: hex(st.fileId), name: st.name, size: st.size, data });
         st.buf = new Uint8Array(0);
         st.got = new Uint8Array(0);
         const t = setTimeout(() => {
@@ -8033,6 +8514,46 @@ onmessage = (e) => {
         }, FINAL_ACK_GRACE_MS);
         if (typeof t.unref === "function")
           t.unref();
+      };
+      _verifyAndDeliver = new WeakSet();
+      verifyAndDeliver_fn = async function(friendId, st) {
+        const partPath = st.partPath;
+        const finalPath = partPath.slice(0, -".part".length);
+        const want = hex(st.fileId);
+        let ok = st.size === 0;
+        let err;
+        try {
+          if (!ok) {
+            try {
+              ok = await fileIdForPath(partPath) === want;
+              if (!ok)
+                err = "sha256 of the received file is not its fileId";
+            } catch (e) {
+              err = String(e);
+            }
+          }
+          try {
+            unlinkSync(st.metaPath);
+          } catch {
+          }
+          if (!ok) {
+            try {
+              unlinkSync(partPath);
+            } catch {
+            }
+            __privateMethod(this, _emitSafe, emitSafe_fn).call(this, "file-cancel", { friendId, fileId: want, sending: false, reason: "corrupt", error: err, received: st.size, total: st.size, resumable: false });
+            return;
+          }
+          try {
+            renameSync(partPath, finalPath);
+          } catch (e) {
+            __privateMethod(this, _emitSafe, emitSafe_fn).call(this, "file-cancel", { friendId, fileId: want, sending: false, reason: "local", error: String(e) });
+            return;
+          }
+        } finally {
+          __privateMethod(this, _releasePart, releasePart_fn).call(this, st);
+        }
+        __privateMethod(this, _emitSafe, emitSafe_fn).call(this, "file-complete", { friendId, fileId: want, name: st.name, size: st.size, path: finalPath });
       };
       _scheduleAck = new WeakSet();
       scheduleAck_fn = function(friendId, st) {
@@ -8239,7 +8760,7 @@ onmessage = (e) => {
           __privateMethod(this, _completeSend, completeSend_fn).call(this, friendId, st);
           return;
         }
-        void __privateMethod(this, _pump, pump_fn).call(this, friendId, st);
+        __privateMethod(this, _kick, kick_fn).call(this, friendId, st);
       };
       _rewindRetransmit = new WeakSet();
       rewindRetransmit_fn = function(st) {
@@ -8259,19 +8780,32 @@ onmessage = (e) => {
         if (st.nextSend < end)
           st.nextSend = end;
         try {
-          await this.send(friendId, PACKET_ID_FILE_DATA, encodeFileData(st.fileNumber, off, st.data.subarray(off, end)));
+          await this.send(friendId, PACKET_ID_FILE_DATA, encodeFileData(st.fileNumber, off, st.src.read(off, end - off)));
         } catch {
         }
         if (process.env.DECENT_DEBUG || process.env.DECENT_DEBUG_VERBOSE) {
           console.error(`[file-ft] dead-path-probe friend=${friendId.slice(0, 8)} num=${st.fileNumber} stalls=${st.stalls} acked=${st.acked}/${st.size}`);
         }
       };
+      _sendLive = new WeakSet();
+      sendLive_fn = function(friendId, st) {
+        return __privateMethod(this, _map, map_fn).call(this, __privateGet(this, _sending), friendId).get(st.fileNumber) === st;
+      };
+      _kick = new WeakSet();
+      kick_fn = function(friendId, st) {
+        __privateMethod(this, _pump, pump_fn).call(this, friendId, st).catch((err) => {
+          if (process.env.DECENT_DEBUG || process.env.DECENT_DEBUG_VERBOSE) {
+            console.error(`[file-ft] pump-error friend=${friendId.slice(0, 8)} num=${st.fileNumber} error=${err instanceof Error ? err.message : String(err)}`);
+          }
+        });
+      };
       _pump = new WeakSet();
       pump_fn = async function(friendId, st) {
+        if (!__privateMethod(this, _sendLive, sendLive_fn).call(this, friendId, st))
+          return;
         if (!st.timer) {
           st.timer = setInterval(() => {
-            const cur = __privateMethod(this, _map, map_fn).call(this, __privateGet(this, _sending), friendId).get(st.fileNumber);
-            if (!cur) {
+            if (!__privateMethod(this, _sendLive, sendLive_fn).call(this, friendId, st)) {
               if (st.timer)
                 clearInterval(st.timer);
               st.timer = void 0;
@@ -8299,7 +8833,7 @@ onmessage = (e) => {
               return;
             }
             __privateMethod(this, _rewindRetransmit, rewindRetransmit_fn).call(this, st);
-            void __privateMethod(this, _pump, pump_fn).call(this, friendId, st);
+            __privateMethod(this, _kick, kick_fn).call(this, friendId, st);
           }, WATCHDOG_MS);
           if (typeof st.timer.unref === "function")
             st.timer.unref();
@@ -8308,7 +8842,7 @@ onmessage = (e) => {
           return;
         st.pumping = true;
         try {
-          while (__privateMethod(this, _map, map_fn).call(this, __privateGet(this, _sending), friendId).has(st.fileNumber) && st.acked < st.size) {
+          while (__privateMethod(this, _sendLive, sendLive_fn).call(this, friendId, st) && st.acked < st.size) {
             const windowEnd = Math.min(st.acked + st.cwnd * MAX_FILE_DATA_SIZE, st.size);
             if (st.nextSend >= windowEnd)
               break;
@@ -8322,8 +8856,9 @@ onmessage = (e) => {
             }
             const off = st.nextSend;
             const end = Math.min(off + MAX_FILE_DATA_SIZE, st.size);
+            const chunk = st.src.read(off, end - off);
             try {
-              await this.send(friendId, PACKET_ID_FILE_DATA, encodeFileData(st.fileNumber, off, st.data.subarray(off, end)));
+              await this.send(friendId, PACKET_ID_FILE_DATA, encodeFileData(st.fileNumber, off, chunk));
             } catch (error) {
               if (process.env.DECENT_DEBUG || process.env.DECENT_DEBUG_VERBOSE) {
                 console.error(`[file-ft] data-send-error friend=${friendId.slice(0, 8)} num=${st.fileNumber} off=${off} error=${error instanceof Error ? error.message : String(error)}`);
@@ -8338,7 +8873,13 @@ onmessage = (e) => {
               st.probeSentMs = nowMs();
             }
           }
-          __privateMethod(this, _emitParity, emitParity_fn).call(this, friendId, st);
+          if (__privateMethod(this, _sendLive, sendLive_fn).call(this, friendId, st))
+            __privateMethod(this, _emitParity, emitParity_fn).call(this, friendId, st);
+        } catch (err) {
+          if (__privateMethod(this, _sendLive, sendLive_fn).call(this, friendId, st)) {
+            __privateMethod(this, _endSend, endSend_fn).call(this, friendId, st.fileNumber);
+            this.emit("file-cancel", { friendId, fileId: hex(st.fileId), sending: true, reason: "local", error: String(err) });
+          }
         } finally {
           st.pumping = false;
         }
@@ -8349,8 +8890,8 @@ onmessage = (e) => {
           return;
         st.paceTimer = setTimeout(() => {
           st.paceTimer = void 0;
-          if (__privateMethod(this, _map, map_fn).call(this, __privateGet(this, _sending), friendId).has(st.fileNumber))
-            void __privateMethod(this, _pump, pump_fn).call(this, friendId, st);
+          if (__privateMethod(this, _sendLive, sendLive_fn).call(this, friendId, st))
+            __privateMethod(this, _kick, kick_fn).call(this, friendId, st);
         }, waitMs);
         if (typeof st.paceTimer.unref === "function")
           st.paceTimer.unref();
@@ -8376,7 +8917,7 @@ onmessage = (e) => {
           const shards = [];
           for (let i = 0; i < kActual; i++) {
             const off = (b * FEC_K + i) * MAX_FILE_DATA_SIZE;
-            const chunk = st.data.subarray(off, Math.min(off + MAX_FILE_DATA_SIZE, st.size));
+            const chunk = st.src.read(off, Math.min(off + MAX_FILE_DATA_SIZE, st.size) - off);
             if (chunk.length === MAX_FILE_DATA_SIZE)
               shards.push(chunk);
             else {
@@ -8416,6 +8957,10 @@ onmessage = (e) => {
           clearTimeout(st.paceTimer);
           st.paceTimer = void 0;
         }
+        try {
+          st?.src.close?.();
+        } catch {
+        }
         __privateMethod(this, _map, map_fn).call(this, __privateGet(this, _sending), friendId).delete(fileNumber);
       };
       _endRecv = new WeakSet();
@@ -8428,6 +8973,13 @@ onmessage = (e) => {
         if (st?.reackTimer) {
           clearInterval(st.reackTimer);
           st.reackTimer = void 0;
+        }
+        if (st) {
+          if (st.fd !== void 0)
+            __privateMethod(this, _persistPartial, persistPartial_fn).call(this, st, true);
+          __privateMethod(this, _closeStream, closeStream_fn).call(this, st);
+          if (!st.done)
+            __privateMethod(this, _releasePart, releasePart_fn).call(this, st);
         }
         __privateMethod(this, _map, map_fn).call(this, __privateGet(this, _receiving), friendId).delete(fileNumber);
       };
@@ -9087,9 +9639,9 @@ onmessage = (e) => {
           return this;
         }
         async stop() {
-          var _a, _b;
+          var _a2, _b;
           __privateSet(this, _stopped, true);
-          (_a = __privateGet(this, _closeCurrent)) == null ? void 0 : _a.call(this);
+          (_a2 = __privateGet(this, _closeCurrent)) == null ? void 0 : _a2.call(this);
           (_b = __privateGet(this, _sleepCancel)) == null ? void 0 : _b.call(this);
           await __privateGet(this, _loop);
         }
@@ -9681,6 +10233,62 @@ onmessage = (e) => {
   function readUint32Be2(bytes, offset) {
     return (bytes[offset] << 24 | bytes[offset + 1] << 16 | bytes[offset + 2] << 8 | bytes[offset + 3]) >>> 0;
   }
+  function pruneOldest(map, max) {
+    for (const key2 of map.keys()) {
+      if (map.size <= max)
+        break;
+      map.delete(key2);
+    }
+  }
+  function callStore(fn) {
+    try {
+      return Promise.resolve(fn());
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+  async function settleStores(stores, timeoutMs) {
+    const outcome = { results: [], storedTs: [], failedTs: [], firstError: "" };
+    if (stores.length === 0)
+      return outcome;
+    const TIMEOUT = Symbol("timeout");
+    let timer;
+    const deadline2 = new Promise((resolve2) => {
+      timer = setTimeout(() => resolve2(TIMEOUT), timeoutMs);
+      timer.unref?.();
+    });
+    try {
+      const results = await Promise.all(stores.map((s) => Promise.race([s.done.then(() => "ok", (e) => e ?? new Error("store failed")), deadline2])));
+      results.forEach((r, i) => {
+        const ts = stores[i].ts;
+        if (r === "ok") {
+          outcome.results.push("ok");
+          outcome.storedTs.push(ts);
+          return;
+        }
+        const error = r === TIMEOUT ? new Error(`store not finished after ${timeoutMs} ms`) : r instanceof Error ? r : new Error(String(r));
+        outcome.results.push(error);
+        outcome.failedTs.push(ts);
+        if (!outcome.firstError)
+          outcome.firstError = error.message;
+      });
+    } finally {
+      if (timer)
+        clearTimeout(timer);
+    }
+    return outcome;
+  }
+  function deleteWatermark(maxTimestamp, outcome, skippedTs = []) {
+    if (outcome.failedTs.length === 0)
+      return maxTimestamp;
+    const oldestFailed = Math.min(...outcome.failedTs);
+    let until = 0;
+    for (const ts of [...outcome.storedTs, ...skippedTs]) {
+      if (ts < oldestFailed && ts > until)
+        until = ts;
+    }
+    return until;
+  }
   function offlineDedupKey(from2, payload) {
     const fromBytes = new TextEncoder().encode(from2 + "\n");
     const buf = new Uint8Array(fromBytes.length + payload.length);
@@ -9741,7 +10349,7 @@ onmessage = (e) => {
   function isExpressMaybeStored(error) {
     return !!error?.expressMaybeStored;
   }
-  var import_tweetnacl13, EXPRESS_MAGIC, NONCE_SIZE6, HTTP_TIMEOUT_MS, HTTP_BODY_TIMEOUT_MS, DEFAULT_DOORBELL_SAFETY_PULL_MS, KNOWN_EXPRESS_DOORBELLS, _nodes2, _selfKeyPair, _selfUserId, _selfAddress, _currNode, _health, _callbacks, _debug, _doorbellOpts, _safetyPullMs, _bells, _lastPullMs, _inflight, _again, _pullCount, _permitFor, _pullNodeCoalesced, pullNodeCoalesced_fn, _pullNode, pullNode_fn, _postEncrypted, postEncrypted_fn, _postToAnyNode, postToAnyNode_fn, _deleteUntilOn, deleteUntilOn_fn, _withAnyNode, withAnyNode_fn, _http, http_fn, _debugLog, debugLog_fn, LegacyExpressClient;
+  var import_tweetnacl13, EXPRESS_MAGIC, NONCE_SIZE6, HTTP_TIMEOUT_MS, HTTP_BODY_TIMEOUT_MS, DEFAULT_EXPRESS_STORE_TIMEOUT_MS, STORE_BACKOFF_MIN_MS, STORE_BACKOFF_MAX_MS, STORE_HOLD_POLL_MS, DEFAULT_DOORBELL_SAFETY_PULL_MS, KNOWN_EXPRESS_DOORBELLS, _nodes2, _selfKeyPair, _selfUserId, _selfAddress, _currNode, _health, _callbacks, _debug, _doorbellOpts, _safetyPullMs, _bells, _lastPullMs, _inflight, _again, _pullCount, _permitFor, _storeTimeoutMs, _stopping, _storeBackoff, _storedNotDeleted, _nodeRetry, _pullNodeCoalesced, pullNodeCoalesced_fn, _pullNode, pullNode_fn, _postEncrypted, postEncrypted_fn, _postToAnyNode, postToAnyNode_fn, _deleteUntilOn, deleteUntilOn_fn, _withAnyNode, withAnyNode_fn, _http, http_fn, _debugLog, debugLog_fn, LegacyExpressClient;
   var init_express = __esm({
     "node_modules/@decentnetwork/peer/dist/compat/express.js"() {
       init_buffer_global();
@@ -9758,6 +10366,10 @@ onmessage = (e) => {
       NONCE_SIZE6 = 24;
       HTTP_TIMEOUT_MS = 15e3;
       HTTP_BODY_TIMEOUT_MS = 12e4;
+      DEFAULT_EXPRESS_STORE_TIMEOUT_MS = 6e4;
+      STORE_BACKOFF_MIN_MS = 6e4;
+      STORE_BACKOFF_MAX_MS = 60 * 6e4;
+      STORE_HOLD_POLL_MS = 3e4;
       DEFAULT_DOORBELL_SAFETY_PULL_MS = 5 * 6e4;
       KNOWN_EXPRESS_DOORBELLS = Object.freeze({
         "lens.beagle.chat:443": "https://lens.beagle.chat"
@@ -9799,7 +10411,19 @@ onmessage = (e) => {
           __privateAdd(this, _again, /* @__PURE__ */ new Set());
           __privateAdd(this, _pullCount, /* @__PURE__ */ new Map());
           __privateAdd(this, _permitFor, void 0);
+          __privateAdd(this, _storeTimeoutMs, void 0);
+          /** Set by stop(): no message is handed over and nothing is deleted after it. */
+          __privateAdd(this, _stopping, false);
+          /** Per item (offline id): failed stores and when it may be handed over again. */
+          __privateAdd(this, _storeBackoff, /* @__PURE__ */ new Map());
+          /** Per node: items stored but not deleted yet (held back by an item that was
+           *  not stored). They are not handed over again. offline id -> node time. */
+          __privateAdd(this, _storedNotDeleted, /* @__PURE__ */ new Map());
+          /** Per node with an item not stored: when to pull it again (earliest retry),
+           *  and, for a polled node, no GET before `holdUntilMs`. */
+          __privateAdd(this, _nodeRetry, /* @__PURE__ */ new Map());
           __privateSet(this, _permitFor, opts.permitFor);
+          __privateSet(this, _storeTimeoutMs, Math.max(1, opts.storeTimeoutMs ?? DEFAULT_EXPRESS_STORE_TIMEOUT_MS));
           if (opts.debug)
             __privateSet(this, _debug, true);
           __privateSet(this, _doorbellOpts, opts.doorbell ?? {});
@@ -9831,14 +10455,14 @@ onmessage = (e) => {
           await __privateMethod(this, _postEncrypted, postEncrypted_fn).call(this, address, hello);
         }
         async sendOfflineText(friendUserId, carrierPacket) {
-          var _a;
+          var _a2;
           const friendPk = base58ToBytes(friendUserId);
           if (friendPk.length !== 32) {
             throw new Error("friend user id must decode to 32-byte public key");
           }
           const friendSharedKey = sharedKey(friendPk, __privateGet(this, _selfKeyPair).secretKey);
           const friendEncrypted = encrypt(friendSharedKey, carrierPacket);
-          const permit = (_a = __privateGet(this, _permitFor)) == null ? void 0 : _a.call(this, friendUserId);
+          const permit = (_a2 = __privateGet(this, _permitFor)) == null ? void 0 : _a2.call(this, friendUserId);
           await __privateMethod(this, _postEncrypted, postEncrypted_fn).call(this, friendUserId, friendEncrypted, {
             headers: permit ? { [MAILBOX_PERMIT_HEADER]: permit } : void 0,
             notFriendTo: friendPk
@@ -9928,18 +10552,37 @@ onmessage = (e) => {
           await Promise.allSettled(bells.map((b) => b.stop()));
         }
         /**
+         * Shutting down. From now on no pull starts, a pull in flight hands nothing
+         * more to the application, and no DELETE goes out: a message whose store did
+         * not finish stays on the node for the next run. Waits up to `waitMs` for
+         * pulls in flight to finish their current store, so their outcome is known
+         * before the peer writes its delivered-id file.
+         */
+        async stop(waitMs = 2e3) {
+          __privateSet(this, _stopping, true);
+          const pulls = [...__privateGet(this, _inflight).values()];
+          await Promise.race([
+            Promise.allSettled([this.stopDoorbells(), ...pulls]),
+            new Promise((r) => setTimeout(r, waitMs).unref?.())
+          ]);
+        }
+        /**
          * One tick of the poll timer. A node whose doorbell is ready is pulled only
          * when its last pull is safetyPullMs old; every other node (no doorbell, or
          * the watch is down) is pulled as it always was.
          */
         async pollTick() {
+          if (__privateGet(this, _stopping))
+            return;
           const now = Date.now();
           const due = [];
           for (const node of __privateGet(this, _nodes2)) {
             const bell = __privateGet(this, _bells).get(node.id);
+            const retry = __privateGet(this, _nodeRetry).get(node.id);
             if (!bell?.connected) {
-              due.push({ node, reason: "poll" });
-            } else if (now - (__privateGet(this, _lastPullMs).get(node.id) ?? 0) >= __privateGet(this, _safetyPullMs)) {
+              if (!retry || now >= retry.holdUntilMs || now >= retry.retryAtMs)
+                due.push({ node, reason: "poll" });
+            } else if (now - (__privateGet(this, _lastPullMs).get(node.id) ?? 0) >= __privateGet(this, _safetyPullMs) || retry && now >= retry.retryAtMs) {
               due.push({ node, reason: "safety" });
             }
           }
@@ -9971,8 +10614,15 @@ onmessage = (e) => {
       _again = new WeakMap();
       _pullCount = new WeakMap();
       _permitFor = new WeakMap();
+      _storeTimeoutMs = new WeakMap();
+      _stopping = new WeakMap();
+      _storeBackoff = new WeakMap();
+      _storedNotDeleted = new WeakMap();
+      _nodeRetry = new WeakMap();
       _pullNodeCoalesced = new WeakSet();
       pullNodeCoalesced_fn = function(node, reason, queue) {
+        if (__privateGet(this, _stopping))
+          return Promise.resolve();
         const running = __privateGet(this, _inflight).get(node.id);
         if (running) {
           if (queue)
@@ -9988,7 +10638,7 @@ onmessage = (e) => {
               __privateGet(this, _pullCount).set(node.id, (__privateGet(this, _pullCount).get(node.id) ?? 0) + 1);
               await __privateMethod(this, _pullNode, pullNode_fn).call(this, node, why);
               why = "ring";
-            } while (__privateGet(this, _again).has(node.id));
+            } while (__privateGet(this, _again).has(node.id) && !__privateGet(this, _stopping));
           } finally {
             __privateGet(this, _inflight).delete(node.id);
           }
@@ -10028,13 +10678,40 @@ onmessage = (e) => {
           const messages = parseExpressResponseFrames(body);
           if (messages.length === 0) {
             __privateMethod(this, _debugLog, debugLog_fn).call(this, `pullOnce: ${body.length} byte(s) from ${node.host} parsed to 0 frames`);
+            __privateGet(this, _nodeRetry).delete(node.id);
+            __privateGet(this, _storedNotDeleted).delete(node.id);
             return;
           }
           __privateMethod(this, _debugLog, debugLog_fn).call(this, `pullOnce got ${messages.length} offline frame(s) from ${node.host}:${node.port}`);
-          let lastTimestamp = 0;
+          const stores = [];
+          const skippedTs = [];
+          const heldTs = [];
+          const heldKeys = [];
+          const pullStartMs = Date.now();
+          const storedHere = __privateGet(this, _storedNotDeleted).get(node.id) ?? /* @__PURE__ */ new Map();
+          __privateGet(this, _storedNotDeleted).set(node.id, storedHere);
+          const handOver = (key2, ts, type2, from2, call) => {
+            if (storedHere.has(key2)) {
+              stores.push({ ts, key: key2, from: from2, type: type2, done: Promise.resolve() });
+              return;
+            }
+            const wait = __privateGet(this, _storeBackoff).get(key2);
+            if (wait && pullStartMs < wait.retryAtMs) {
+              heldTs.push(ts);
+              heldKeys.push(key2);
+              return;
+            }
+            stores.push({ ts, key: key2, from: from2, type: type2, done: callStore(call) });
+          };
+          let maxTimestamp = 0;
           let requestCount = 0;
           let messageCount = 0;
+          let stoppedEarly = false;
           for (const encrypted of messages) {
+            if (__privateGet(this, _stopping)) {
+              stoppedEarly = true;
+              break;
+            }
             const plain = decrypt(node.sharedKey, encrypted);
             if (!plain) {
               continue;
@@ -10043,38 +10720,104 @@ onmessage = (e) => {
             if (!msg) {
               continue;
             }
-            lastTimestamp = Math.max(lastTimestamp, msg.timestamp);
+            maxTimestamp = Math.max(maxTimestamp, msg.timestamp);
             if (msg.type === "R") {
               if (!msg.address || msg.address !== __privateGet(this, _selfAddress)) {
                 __privateMethod(this, _debugLog, debugLog_fn).call(this, `drop offline request with unmatched address from ${msg.from}`);
+                skippedTs.push(msg.timestamp);
                 continue;
               }
-              __privateGet(this, _callbacks).onOfflineFriendRequest(msg.from, msg.payload, msg.timestamp);
+              const rFrom = msg.from;
+              const rTs = msg.timestamp;
+              const rPayload = msg.payload;
+              handOver(offlineDedupKey(rFrom, rPayload), rTs, "request", rFrom, () => __privateGet(this, _callbacks).onOfflineFriendRequest(rFrom, rPayload, rTs));
               requestCount += 1;
               __privateMethod(this, _debugLog, debugLog_fn).call(this, `offline friend request from ${msg.from} ts=${msg.timestamp}`);
             } else if (msg.type === "M") {
+              let packet;
               try {
                 const friendPk = base58ToBytes(msg.from);
-                if (friendPk.length !== 32) {
-                  continue;
+                if (friendPk.length === 32) {
+                  const friendSharedKey = sharedKey(friendPk, __privateGet(this, _selfKeyPair).secretKey);
+                  packet = decrypt(friendSharedKey, msg.payload);
                 }
-                const friendSharedKey = sharedKey(friendPk, __privateGet(this, _selfKeyPair).secretKey);
-                const packet = decrypt(friendSharedKey, msg.payload);
-                if (!packet) {
-                  continue;
-                }
-                __privateGet(this, _callbacks).onOfflineFriendMessage(msg.from, packet, msg.timestamp, offlineDedupKey(msg.from, msg.payload));
-                messageCount += 1;
-                __privateMethod(this, _debugLog, debugLog_fn).call(this, `offline message from ${msg.from} ts=${msg.timestamp}`);
               } catch {
               }
+              if (!packet) {
+                skippedTs.push(msg.timestamp);
+                continue;
+              }
+              const key2 = offlineDedupKey(msg.from, msg.payload);
+              const from2 = msg.from;
+              const ts = msg.timestamp;
+              const p = packet;
+              handOver(key2, ts, "message", from2, () => __privateGet(this, _callbacks).onOfflineFriendMessage(from2, p, ts, key2));
+              messageCount += 1;
+              __privateMethod(this, _debugLog, debugLog_fn).call(this, `offline message from ${msg.from} ts=${msg.timestamp}`);
+            } else {
+              skippedTs.push(msg.timestamp);
             }
           }
-          if (lastTimestamp > 0) {
-            __privateMethod(this, _debugLog, debugLog_fn).call(this, `pull processed from ${node.host}: requests=${requestCount} messages=${messageCount}; ack until ts=${lastTimestamp}`);
-            await __privateMethod(this, _deleteUntilOn, deleteUntilOn_fn).call(this, node, lastTimestamp).catch(() => {
-            });
+          const outcome = await settleStores(stores, __privateGet(this, _storeTimeoutMs));
+          if (__privateGet(this, _stopping) || stoppedEarly) {
+            __privateMethod(this, _debugLog, debugLog_fn).call(this, `pull from ${node.host}: shutting down, nothing deleted; the next run pulls this batch again`);
+            return;
           }
+          const doneMs = Date.now();
+          let earliestRetry = Infinity;
+          outcome.results.forEach((result, i) => {
+            const item = stores[i];
+            if (result === "ok") {
+              __privateGet(this, _storeBackoff).delete(item.key);
+              storedHere.set(item.key, item.ts);
+              return;
+            }
+            const prev = __privateGet(this, _storeBackoff).get(item.key);
+            const failures = (prev?.failures ?? 0) + 1;
+            const retryAtMs = doneMs + Math.min(STORE_BACKOFF_MAX_MS, STORE_BACKOFF_MIN_MS * 2 ** Math.min(20, failures - 1));
+            __privateGet(this, _storeBackoff).set(item.key, { failures, retryAtMs });
+            earliestRetry = Math.min(earliestRetry, retryAtMs);
+            const error = result.message;
+            __privateMethod(this, _debugLog, debugLog_fn).call(this, `offline ${item.type} ${item.key} from ${item.from} not stored (${failures}x): ${error}; next try in ${Math.round((retryAtMs - doneMs) / 1e3)} s`);
+            try {
+              __privateGet(this, _callbacks).onStoreFailed?.({ node: node.id, offlineId: item.key, from: item.from, type: item.type, error, failures, retryAtMs });
+            } catch {
+            }
+          });
+          for (const key2 of heldKeys) {
+            const wait = __privateGet(this, _storeBackoff).get(key2);
+            if (wait)
+              earliestRetry = Math.min(earliestRetry, wait.retryAtMs);
+          }
+          const notStoredTs = [...outcome.failedTs, ...heldTs];
+          const until = deleteWatermark(maxTimestamp, { storedTs: outcome.storedTs, failedTs: notStoredTs }, skippedTs);
+          if (notStoredTs.length > 0) {
+            __privateGet(this, _nodeRetry).set(node.id, {
+              retryAtMs: Number.isFinite(earliestRetry) ? earliestRetry : doneMs + STORE_BACKOFF_MIN_MS,
+              holdUntilMs: doneMs + STORE_HOLD_POLL_MS
+            });
+            __privateMethod(this, _debugLog, debugLog_fn).call(this, `pull from ${node.host}: ${outcome.failedTs.length} item(s) not stored, ${heldTs.length} waiting out a backoff` + (outcome.firstError ? ` (${outcome.firstError})` : "") + "; " + (until > 0 ? `ack until ts=${until} only` : "nothing deleted") + "; the rest stays on the node");
+          } else {
+            __privateGet(this, _nodeRetry).delete(node.id);
+          }
+          if (notStoredTs.length > 0) {
+          } else if (until > 0) {
+            __privateMethod(this, _debugLog, debugLog_fn).call(this, `pull processed from ${node.host}: requests=${requestCount} messages=${messageCount}; ack until ts=${until}`);
+          }
+          if (until > 0) {
+            let deleted = false;
+            await __privateMethod(this, _deleteUntilOn, deleteUntilOn_fn).call(this, node, until).then(() => {
+              deleted = true;
+            }, () => {
+            });
+            if (deleted) {
+              for (const [key2, ts] of storedHere)
+                if (ts <= until)
+                  storedHere.delete(key2);
+            }
+          }
+          pruneOldest(storedHere, 5e3);
+          pruneOldest(__privateGet(this, _storeBackoff), 5e3);
         }
       };
       _postEncrypted = new WeakSet();
@@ -11075,7 +11818,7 @@ onmessage = (e) => {
     TCP_PACKET_ROUTING_RESPONSE: () => TCP_PACKET_ROUTING_RESPONSE,
     TcpRelayClient: () => TcpRelayClient
   });
-  var import_tweetnacl16, KEY_SIZE4, NONCE_SIZE7, MAC_SIZE5, RELAY_SEND_BUFFER_CAP, TCP_HANDSHAKE_PLAIN_SIZE, TCP_CLIENT_HANDSHAKE_SIZE, TCP_SERVER_HANDSHAKE_SIZE, TCP_PACKET_ROUTING_REQUEST, TCP_PACKET_ROUTING_RESPONSE, TCP_PACKET_CONNECTION_NOTIFICATION, TCP_PACKET_DISCONNECT_NOTIFICATION, TCP_PACKET_PING, TCP_PACKET_PONG, TCP_PACKET_OOB_SEND, TCP_PACKET_OOB_RECV, TCP_PACKET_ONION_REQUEST, TCP_PACKET_ONION_RESPONSE, MAX_PACKET_SIZE, CARRIER_TCP_MAGIC, _opts, _socket, _state, _debug2, _tempKeyPair, _sentNonce, _recvNonce, _sessionKey, _rxBuf, _cidByFriend, _friendByCid, _routesRequested, _buildHandshake, buildHandshake_fn, _processHandshakeResponse, processHandshakeResponse_fn, _onData2, onData_fn2, _decryptFrame, decryptFrame_fn, _sendFrame, sendFrame_fn, _dispatch, dispatch_fn, _close, close_fn, _log2, log_fn, TcpRelayClient;
+  var import_tweetnacl16, KEY_SIZE4, NONCE_SIZE7, MAC_SIZE5, RELAY_SEND_BUFFER_CAP, RELAY_STALL_MS, TCP_HANDSHAKE_PLAIN_SIZE, TCP_CLIENT_HANDSHAKE_SIZE, TCP_SERVER_HANDSHAKE_SIZE, TCP_PACKET_ROUTING_REQUEST, TCP_PACKET_ROUTING_RESPONSE, TCP_PACKET_CONNECTION_NOTIFICATION, TCP_PACKET_DISCONNECT_NOTIFICATION, TCP_PACKET_PING, TCP_PACKET_PONG, TCP_PACKET_OOB_SEND, TCP_PACKET_OOB_RECV, TCP_PACKET_ONION_REQUEST, TCP_PACKET_ONION_RESPONSE, MAX_PACKET_SIZE, CARRIER_TCP_MAGIC, _opts, _socket, _state, _debug2, _tempKeyPair, _sentNonce, _recvNonce, _sessionKey, _rxBuf, _cidByFriend, _friendByCid, _routesRequested, _sendProgressMs, _onFlushed, _buildHandshake, buildHandshake_fn, _processHandshakeResponse, processHandshakeResponse_fn, _onData2, onData_fn2, _decryptFrame, decryptFrame_fn, _sendFrame, sendFrame_fn, _dispatch, dispatch_fn, _close, close_fn, _log2, log_fn, TcpRelayClient;
   var init_tcp_relay = __esm({
     "node_modules/@decentnetwork/peer/dist/compat/tcp-relay.js"() {
       init_buffer_global();
@@ -11090,6 +11833,7 @@ onmessage = (e) => {
       NONCE_SIZE7 = 24;
       MAC_SIZE5 = 16;
       RELAY_SEND_BUFFER_CAP = 64 * 1024;
+      RELAY_STALL_MS = 3e4;
       TCP_HANDSHAKE_PLAIN_SIZE = KEY_SIZE4 + NONCE_SIZE7;
       TCP_CLIENT_HANDSHAKE_SIZE = KEY_SIZE4 + NONCE_SIZE7 + TCP_HANDSHAKE_PLAIN_SIZE + MAC_SIZE5;
       TCP_SERVER_HANDSHAKE_SIZE = NONCE_SIZE7 + TCP_HANDSHAKE_PLAIN_SIZE + MAC_SIZE5;
@@ -11106,7 +11850,6 @@ onmessage = (e) => {
       MAX_PACKET_SIZE = 2048;
       CARRIER_TCP_MAGIC = Uint8Array.of(105, 118, 101, 103);
       TcpRelayClient = class extends EventEmitter {
-        // hex(friend pubkey)
         constructor(opts) {
           super();
           /**
@@ -11170,6 +11913,13 @@ onmessage = (e) => {
           // Friends whose routing we've requested but the relay hasn't yet
           // sent CONNECTION_NOTIFICATION for. We dedupe re-requests via this set.
           __privateAdd(this, _routesRequested, /* @__PURE__ */ new Set());
+          // hex(friend pubkey)
+          // Send-side liveness: the last moment the write queue was at or below the
+          // cap, or a frame was flushed to the kernel. See RELAY_STALL_MS.
+          __privateAdd(this, _sendProgressMs, 0);
+          __privateAdd(this, _onFlushed, () => {
+            __privateSet(this, _sendProgressMs, Date.now());
+          });
           if (opts.serverPublicKey.length !== KEY_SIZE4) {
             throw new Error(`relay server public key must be ${KEY_SIZE4} bytes`);
           }
@@ -11220,6 +11970,9 @@ onmessage = (e) => {
             });
             sock.once("connect", () => {
               clearTimeout(connectTimer);
+              const handshakeTimer = setTimeout(() => fail(`handshake timeout after ${timeoutMs}ms`), timeoutMs);
+              sock.once("close", () => clearTimeout(handshakeTimer));
+              this.once("open", () => clearTimeout(handshakeTimer));
               try {
                 const handshake = __privateMethod(this, _buildHandshake, buildHandshake_fn).call(this);
                 sock.write(handshake);
@@ -11245,6 +11998,7 @@ onmessage = (e) => {
                   return;
                 }
                 __privateSet(this, _state, "connected");
+                __privateSet(this, _sendProgressMs, Date.now());
                 __privateMethod(this, _log2, log_fn).call(this, `handshake complete; session ready`);
                 sock.on("data", (next) => __privateMethod(this, _onData2, onData_fn2).call(this, next));
                 if (remainder.length > 0) {
@@ -11358,6 +12112,8 @@ onmessage = (e) => {
       _cidByFriend = new WeakMap();
       _friendByCid = new WeakMap();
       _routesRequested = new WeakMap();
+      _sendProgressMs = new WeakMap();
+      _onFlushed = new WeakMap();
       _buildHandshake = new WeakSet();
       buildHandshake_fn = function() {
         __privateSet(this, _tempKeyPair, (() => {
@@ -11436,7 +12192,15 @@ onmessage = (e) => {
         if (payload.length === 0 || payload.length > MAX_PACKET_SIZE - MAC_SIZE5) {
           return false;
         }
-        if (droppable && __privateGet(this, _socket).writableLength > RELAY_SEND_BUFFER_CAP) {
+        const queued = __privateGet(this, _socket).writableLength;
+        const now = Date.now();
+        if (queued <= RELAY_SEND_BUFFER_CAP) {
+          __privateSet(this, _sendProgressMs, now);
+        } else if (now - __privateGet(this, _sendProgressMs) > (__privateGet(this, _opts).stallTimeoutMs ?? RELAY_STALL_MS)) {
+          __privateMethod(this, _close, close_fn).call(this, `send stalled: ${queued} bytes queued, nothing flushed for ${Math.round((now - __privateGet(this, _sendProgressMs)) / 1e3)}s \u2014 relay stopped reading`);
+          return false;
+        }
+        if (droppable && queued > RELAY_SEND_BUFFER_CAP) {
           return false;
         }
         const cipher = import_tweetnacl16.default.secretbox(payload, __privateGet(this, _sentNonce), __privateGet(this, _sessionKey));
@@ -11445,7 +12209,7 @@ onmessage = (e) => {
         frame.set(CARRIER_TCP_MAGIC, 0);
         frame.writeUInt16BE(cipher.length, 4);
         frame.set(cipher, 4 + 2);
-        return __privateGet(this, _socket).write(frame);
+        return __privateGet(this, _socket).write(frame, __privateGet(this, _onFlushed));
       };
       _dispatch = new WeakSet();
       dispatch_fn = function(plain) {
@@ -11562,7 +12326,7 @@ onmessage = (e) => {
   });
 
   // node_modules/@decentnetwork/peer/dist/compat/tcp-relay-pool.js
-  var ONION_RELAY_FANOUT, KEY_SIZE5, MAX_RELAY_CONNECTIONS, RECONNECT_BASE_MS, RECONNECT_MAX_MS, _opts2, _relays, _stopped3, _wantedFriends, _onlineRelaysByFriend, _debug3, _openOne, openOne_fn, _scheduleReconnect, scheduleReconnect_fn, _emitStatus, emitStatus_fn, _log3, log_fn2, TcpRelayPool;
+  var _a, ONION_RELAY_FANOUT, KEY_SIZE5, MAX_RELAY_CONNECTIONS, RECONNECT_BASE_MS, RECONNECT_MAX_MS, ONION_RELAY_QUIET_AFTER, ONION_RELAY_QUIET_MS, ONION_RELAY_QUIET_RETRY_MS, _opts2, _relays, _stopped3, _wantedFriends, _onlineRelaysByFriend, _debug3, _onionRotation, _onionAnswered, onionAnswered_fn, _openOne, openOne_fn, _scheduleReconnect, scheduleReconnect_fn, _emitStatus, emitStatus_fn, _log3, log_fn2, TcpRelayPool;
   var init_tcp_relay_pool = __esm({
     "node_modules/@decentnetwork/peer/dist/compat/tcp-relay-pool.js"() {
       init_buffer_global();
@@ -11579,6 +12343,9 @@ onmessage = (e) => {
       MAX_RELAY_CONNECTIONS = 8;
       RECONNECT_BASE_MS = 5e3;
       RECONNECT_MAX_MS = 12e4;
+      ONION_RELAY_QUIET_AFTER = 8;
+      ONION_RELAY_QUIET_MS = 6e4;
+      ONION_RELAY_QUIET_RETRY_MS = 5 * 6e4;
       TcpRelayPool = class extends EventEmitter {
         constructor(opts) {
           super();
@@ -11598,6 +12365,7 @@ onmessage = (e) => {
           // on transition back to 0.
           __privateAdd(this, _onlineRelaysByFriend, /* @__PURE__ */ new Map());
           __privateAdd(this, _debug3, process.env.DECENT_DEBUG === "1");
+          __privateAdd(this, _onionRotation, 0);
           __privateSet(this, _opts2, opts);
         }
         /**
@@ -11773,16 +12541,59 @@ onmessage = (e) => {
          *
          * Override with `DECENT_ONION_RELAY_FANOUT`.
          */
-        sendOnionRequest(packet, fanout = ONION_RELAY_FANOUT) {
+        sendOnionRequest(packet, fanout = ONION_RELAY_FANOUT, now = Date.now()) {
+          const connected = __privateGet(this, _relays).filter((r) => r.client?.state() === "connected");
+          if (connected.length === 0)
+            return 0;
+          const start = __privateWrapper(this, _onionRotation)._++ % connected.length;
+          const rotated = [...connected.slice(start), ...connected.slice(0, start)];
+          const quiet = (r) => (r.onionSentSinceRecv ?? 0) >= ONION_RELAY_QUIET_AFTER && now - (r.firstUnansweredOnionMs ?? now) >= ONION_RELAY_QUIET_MS;
+          const probe = rotated.find((r) => quiet(r) && now - (r.lastQuietProbeMs ?? (r.firstUnansweredOnionMs ?? now) + ONION_RELAY_QUIET_MS) >= ONION_RELAY_QUIET_RETRY_MS);
+          const order = [...rotated.filter((r) => !quiet(r)), ...rotated.filter(quiet)];
           let sent = 0;
-          for (const r of __privateGet(this, _relays)) {
+          if (probe && order.slice(0, fanout).indexOf(probe) < 0 && probe.client.sendOnionRequest(packet)) {
+            probe.lastQuietProbeMs = now;
+            probe.onionSentSinceRecv = (probe.onionSentSinceRecv ?? 0) + 1;
+          }
+          for (const r of order) {
             if (sent >= fanout)
               break;
-            if (r.client?.state() === "connected" && r.client.sendOnionRequest(packet)) {
+            if (r.client.sendOnionRequest(packet)) {
+              if (r === probe)
+                r.lastQuietProbeMs = now;
               sent += 1;
+              if (!r.onionSentSinceRecv)
+                r.firstUnansweredOnionMs = now;
+              r.onionSentSinceRecv = (r.onionSentSinceRecv ?? 0) + 1;
             }
           }
           return sent;
+        }
+        /** Per relay: onion requests since its last onion response, and whether it
+         *  is passed over as quiet (diagnostics and tests). */
+        onionRelayHealth(now = Date.now()) {
+          return __privateGet(this, _relays).filter((r) => r.client?.state() === "connected").map((r) => ({
+            host: r.node.host,
+            port: r.node.port,
+            unanswered: r.onionSentSinceRecv ?? 0,
+            lastRecvMs: r.lastOnionRecvMs ?? 0,
+            quiet: (r.onionSentSinceRecv ?? 0) >= ONION_RELAY_QUIET_AFTER && now - (r.firstUnansweredOnionMs ?? now) >= ONION_RELAY_QUIET_MS
+          }));
+        }
+        /** @internal Test seam: stand-in connected relays (each a client with
+         *  state() and sendOnionRequest()); returns a function that reports an
+         *  onion response from relay i. */
+        _testUseRelays(relays) {
+          __privateSet(this, _relays, relays.map((r) => ({
+            node: r.node,
+            serverPublicKey: new Uint8Array(KEY_SIZE5),
+            client: r.client,
+            reconnectAttempt: 0
+          })));
+          return (i, now) => {
+            var _a2;
+            return __privateMethod(_a2 = _a, _onionAnswered, onionAnswered_fn).call(_a2, __privateGet(this, _relays)[i], now);
+          };
         }
         /**
          * Snapshot of currently-connected relays for inclusion in DHT-PK
@@ -11822,6 +12633,14 @@ onmessage = (e) => {
       _wantedFriends = new WeakMap();
       _onlineRelaysByFriend = new WeakMap();
       _debug3 = new WeakMap();
+      _onionRotation = new WeakMap();
+      _onionAnswered = new WeakSet();
+      onionAnswered_fn = function(r, now = Date.now()) {
+        r.onionSentSinceRecv = 0;
+        r.firstUnansweredOnionMs = void 0;
+        r.lastQuietProbeMs = void 0;
+        r.lastOnionRecvMs = now;
+      };
       _openOne = new WeakSet();
       openOne_fn = async function(idx) {
         if (__privateGet(this, _stopped3))
@@ -11841,6 +12660,8 @@ onmessage = (e) => {
         managed.client = client;
         client.on("open", () => {
           managed.reconnectAttempt = 0;
+          managed.onionSentSinceRecv = 0;
+          managed.firstUnansweredOnionMs = void 0;
           __privateMethod(this, _log3, log_fn2).call(this, `relay ${idx} ${managed.node.host}:${managed.node.port} open`);
           for (const friend of __privateGet(this, _wantedFriends).values()) {
             client.requestRoute(friend);
@@ -11891,6 +12712,8 @@ onmessage = (e) => {
           this.emit("oob", new Uint8Array(senderKey), payload);
         });
         client.on("onionResponse", (packet) => {
+          var _a2;
+          __privateMethod(_a2 = _a, _onionAnswered, onionAnswered_fn).call(_a2, managed);
           this.emit("onionResponse", new Uint8Array(packet));
         });
         try {
@@ -11932,6 +12755,8 @@ onmessage = (e) => {
         const label2 = __privateGet(this, _opts2).label ? `:${__privateGet(this, _opts2).label}` : "";
         console.log(`[peer-debug:tcp-pool${label2}] ${message}`);
       };
+      __privateAdd(TcpRelayPool, _onionAnswered);
+      _a = TcpRelayPool;
     }
   });
 
@@ -12496,7 +13321,7 @@ onmessage = (e) => {
       init_buffer_global();
       init_process_global();
       init_worker_timers();
-      PEER_VERSION = "0.1.189-rc.4";
+      PEER_VERSION = "0.1.196";
     }
   });
 
@@ -13495,7 +14320,7 @@ onmessage = (e) => {
     const parsed = Number.parseInt(raw, 10);
     return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
   }
-  var import_tweetnacl19, ANNOUNCE_WAIT_TIMEOUT_MS, MAX_FRIEND_ROUTE_ATTEMPTS, FRIEND_ROUTE_BATCH_SIZE, NODE_BLACKLIST_THRESHOLD, NODE_BLACKLIST_BASE_TTL_MS, NODE_BLACKLIST_MAX_TTL_MS, FRIEND_ANNOUNCE_ATTEMPTS, JOIN_ANNOUNCE_TIMEOUT_MS, SELF_ANNOUNCE_INTERVAL_MS, SELF_ANNOUNCE_WATCHDOG_MARGIN_MS, SELF_ANNOUNCE_PAUSE_MAX_MS, FAULT_REQUEST_HANG, ANNOUNCE_ENTRY_TTL_MS, BULK_ASSEMBLY_IDLE_MS, FAULT_ANNOUNCE_HANG_RUN, DHT_MAINTENANCE_INTERVAL_MS, MAX_KNOWN_NODES, MAX_SELF_ANNOUNCE_TARGETS, SELF_ANNOUNCE_ATTEMPTS, SELF_ANNOUNCE_BATCH_SIZE, ONION_DATA_ATTEMPTS, EXPRESS_PULL_INTERVAL_MS, EXPRESS_DOORBELL_SAFETY_MS, EXPRESS_PUSH_REREGISTER_MS, DOORBELL_CALL_SEEN_MS, FRIEND_PING_INTERVAL_MS, FRIEND_CONNECTION_LOOP_MS, DHT_PK_ANNOUNCE_COOLDOWN_MS, ONION_LOOKUP_MAX_BACKOFF_MS, ROUTE_WALKS_MAX_IN_FLIGHT, ONION_POOL_TTL_MS, ONION_HOP_KEY_TTL_MS, ONION_HOP_KEY_CACHE_MAX, FRIEND_TIMEOUT_MS, PROVEN_SESSION_HARD_TIMEOUT_MS, LAN_LOCK_STALE_MS, LAN_PROBE_TIMEOUT_MS, LAN_PROBE_FAIL_MS, REHS_ACCEPT_COUNT, REHS_ACCEPT_MS, REHS_WINDOW_MS, REINIT_ON_DESYNC_MS, REINIT_STUCK_MS, RELAY_CONFIRM_WINDOW_MS, LAN_DISCOVERY_INTERVAL_MS, LAN_SWEEP_AFTER_MS, LAN_SWEEP_PORTS, LAN_SWEEP_EXTRA_HOSTS, LAN_SELF_PROBE_ENABLED, NET_PACKET_LAN_DISCOVERY, LAN_DISCOVERY_PORTS, PEER_NICKNAME, PEER_STATUS_MESSAGE, GREETING_TEXT, RECENT_COPY_WINDOW_MS, RECENT_COPY_MAX_ENTRIES, PEER_COOKIE_TTL_MS, AGENTNET_PROTO_VERSION, TEXT_ACK_PREFIX, TEXT_ACK_TIMEOUT_MS, TEXT_TRANSPORT_ACK_TIMEOUT_MS, TEXT_ACK_RETRY_MS, TEXT_AUTO_ACK_TIMEOUT_MS, EXPRESS_POSTED_IDS_MAX, DELIVERED_IDS_MAX, DELIVERED_IDS_TTL_MS, EXPRESS_POSTED_IDS_TTL_MS, PACKET_ID_REQUEST, PACKET_ID_KILL, PACKET_ID_ALIVE, PACKET_ID_SHARE_RELAYS, PACKET_ID_ONLINE, PACKET_ID_OFFLINE, PACKET_ID_NICKNAME, PACKET_ID_STATUSMESSAGE, PACKET_ID_USERSTATUS, PACKET_ID_TYPING, PACKET_ID_MESSAGE, PACKET_ID_ACTION, PACKET_ID_UDP_ENDPOINT, RECV_REQUEST_MIN_INTERVAL_MS, RECV_GAP_GIVEUP_MS, RECV_GAP_REREQUEST_MS, RECV_TRACK_WINDOW, RECV_RECOVERY_MIN_BULK_BYTES, PENDING_REQUESTER_PROFILE_MAX, PENDING_REQUESTER_PROFILE_TTL_MS, _opts3, _events, _fileRelayNegotiationUntil, _dnft12, _fileTransfer, _keyPair2, _udp, _turnClient, _turnSocket, _ourRelayAddr, _turnAllocating, _bootstrap, _dht, _knownNodes, _announceDataKey, _lastSelfAnnounceMs, _debug4, _debugVerbose, _packetTrace, _lastFriendRequestDispatch, _nodeHealth, _nodeBlacklist, _onionPoolCache, _onionPoolGen, _diagOnionPoolBuilds, _pkBytesCache, _onionLookupJitter, _routeWalksInFlight, _diagRouteWalks, _diagRouteWalksDeferred, _pendingFriendRequests, _friends, _textHandlers, _pendingTextAcks, _deliveredTextIds, _recentContent, _deliveredPersistTimer, _friendStoreFile, _persistSeq, _cookieSymmetricKey, _friendSessions, _cryptoEndpointIndex, _express, _mailbox, _liveProto, _expressPush, _expressPushRegisterTimer, _expressPushRegisterFails, _doorbellCallsSeen, _expressPollTimer, _tcpRelays, _selfAnnounceTimer, _friendConnectionTimer, _lanDiscoveryTimer, _lanProbeTargets, _ownHostProbeFriendId, _ownHostProbeUntilMs, _dhtMaintenanceTimer, _dhtPkSendCooldown, _onionLookupCooldown, _onionLookupMisses, _onionHopKeyCache, _peerInitiatedCookies, _strangerHandshakeLogMs, _routeRequestCooldown, _announceRouteUsed, _friendDhtKeys, _friendRequestResendCooldown, _dhtPkConsecutiveFailures, _lastSelfAnnounceStoredCount, _selfAnnounceStoredAt, _diagTcpOnionSent, _diagTcpOnionRecv, _lastLoggedRoutesForFriend, _lastCookieSentKey, _lastEndpointSelectedKey, _cookieRetryCount, _tcpOnlyWarningShown, _noEndpointWarned, _initiateSkipLogged, _bulkCompleted, _bulkAssembly, _assemblySweepTimer, _inviteAssembly, _initiateDeferSinceMs, _lastDesyncDeleteMs, _srflxCache, _lanProbeFailedUntil, _profileSentTo, _pendingRequesterProfiles, _profileRetryAttempts, _profileRetryTimers, _testRequestSink, _testResendSink, _onlineRetryTimers, _onlineRetryAttempts, _greetingSentTo, _selfAnnouncePromise, _selfAnnounceRunCount, _persistInFlight, _persistPending, _selfAnnounceEpoch, _selfAnnouncePauseDepth, _started, _newSessionShell, newSessionShell_fn, _recordOutgoingFriendRequest, recordOutgoingFriendRequest_fn, _sendTextPlain, sendTextPlain_fn, _shouldRequireTextAck, shouldRequireTextAck_fn, _expressPostedIds, _expressPostKey, expressPostKey_fn, _noteExpressPosted, noteExpressPosted_fn, _waitForTextAck, waitForTextAck_fn, _cancelTextAckWait, cancelTextAckWait_fn, _waitForFriendConnected, waitForFriendConnected_fn, _dispatchTextMessage, dispatchTextMessage_fn, _requesterAvatar, requesterAvatar_fn, _rememberPendingRequesterProfile, rememberPendingRequesterProfile_fn, _sendTextAck, sendTextAck_fn, _rememberDeliveredTextId, rememberDeliveredTextId_fn, _pruneDeliveredTextIds, pruneDeliveredTextIds_fn, _deliveredStoreFile, deliveredStoreFile_get, _persistDeliveredTextIds, persistDeliveredTextIds_fn, _writeDeliveredTextIds, writeDeliveredTextIds_fn, _flushDeliveredTextIds, flushDeliveredTextIds_fn, _loadDeliveredTextIds, loadDeliveredTextIds_fn, _awaitTransportAck, awaitTransportAck_fn, _sendDnft1Frame, sendDnft1Frame_fn, _learnFriendDhtKey, learnFriendDhtKey_fn, _friendIdForPoolKey, friendIdForPoolKey_fn, _handleTcpDatagram, handleTcpDatagram_fn, _remoteIsTcp, remoteIsTcp_fn, _onDatagram, _handleOnionDhtPk, handleOnionDhtPk_fn, _emitFriendRequest, emitFriendRequest_fn, _emitOfflineFriendRequest, emitOfflineFriendRequest_fn, _onExpressFriendMessage, onExpressFriendMessage_fn, _emitOfflineFriendMessage, emitOfflineFriendMessage_fn, _discoverFriendRoutes, discoverFriendRoutes_fn, _walkFriendRoutes, walkFriendRoutes_fn, _discoverAndCacheFriendEndpoint, discoverAndCacheFriendEndpoint_fn, _announceSelfBestEffort, announceSelfBestEffort_fn, _publishSelfAnnounceStoredCount, publishSelfAnnounceStoredCount_fn, _ensureSelfAnnounceLoop, ensureSelfAnnounceLoop_fn, _scheduleDoorbellRegister, scheduleDoorbellRegister_fn, _markDoorbellCall, markDoorbellCall_fn, _onDoorbellCall, onDoorbellCall_fn, _ensureExpressPullLoop, ensureExpressPullLoop_fn, _ensureFriendConnectionLoop, ensureFriendConnectionLoop_fn, _doFriendConnections, doFriendConnections_fn, _deliverLosslessPayload, deliverLosslessPayload_fn, _isLosslessDuplicate, isLosslessDuplicate_fn, _recvRecoveryWanted, recvRecoveryWanted_fn, _releaseRecvHold, releaseRecvHold_fn, _noteReliableReceived, noteReliableReceived_fn, _afterAckMove, afterAckMove_fn, _armRecvGapTimer, armRecvGapTimer_fn, _skipRecvGap, skipRecvGap_fn, _requestMissingReliablePackets, requestMissingReliablePackets_fn, _sendRequestPacket, sendRequestPacket_fn, _sweepAssemblies, sweepAssemblies_fn, _armAssemblySweep, armAssemblySweep_fn, _assembleBulkMsg, assembleBulkMsg_fn, _assembleInvite, assembleInvite_fn, _isRecentCopy, isRecentCopy_fn, _tryEmitInlineFile, tryEmitInlineFile_fn, _tryEmitBinaryInlineFile, tryEmitBinaryInlineFile_fn, _applyPeerAck, applyPeerAck_fn, _handleRetransmitRequest, handleRetransmitRequest_fn, _resendReliablePacket, resendReliablePacket_fn, _sendMessengerPacket, sendMessengerPacket_fn, _sendToFriend, sendToFriend_fn, _sendOnline, sendOnline_fn, _sendOnlineIfOwed, sendOnlineIfOwed_fn, _scheduleOnlineRetry, scheduleOnlineRetry_fn, _clearOnlineRetry, clearOnlineRetry_fn, _scheduleProfileRetry, scheduleProfileRetry_fn, _encodeOwnNickname, encodeOwnNickname_fn, _encodeOwnFriendRequest, encodeOwnFriendRequest_fn, _encodeOwnUserInfo, encodeOwnUserInfo_fn, _createMailbox, createMailbox_fn, _sendProfileAndGreeting, sendProfileAndGreeting_fn, _noteAcceptProof, noteAcceptProof_fn, _rememberPeerInitiatedCookie, rememberPeerInitiatedCookie_fn, _handshakeStartedByPeer, handshakeStartedByPeer_fn, _cacheFriendRemote, cacheFriendRemote_fn, _isUnroutableSelfSource, isUnroutableSelfSource_fn, _noteDecryptedUdp, noteDecryptedUdp_fn, _isSameSubnetPrivate, isSameSubnetPrivate_fn, _notePeerPublicHost, notePeerPublicHost_fn, _sharesOurPublicNat, sharesOurPublicNat_fn, _lockLan, lockLan_fn, _startLanProbe, startLanProbe_fn, _expireLanProbe, expireLanProbe_fn, _markLanProbeFailed, markLanProbeFailed_fn, _lanProbeFailed, lanProbeFailed_fn, _publicFallback, publicFallback_fn, _adoptRemote, adoptRemote_fn, _rememberEndpointCandidate, rememberEndpointCandidate_fn, _gatherOwnSrflx, gatherOwnSrflx_fn, _ensureTurnRelay, ensureTurnRelay_fn, _sendViaRelay, sendViaRelay_fn, _sendUdpEndpointOffer, sendUdpEndpointOffer_fn, _handleUdpEndpointOffer, handleUdpEndpointOffer_fn, _collectSessionEndpointCandidates, collectSessionEndpointCandidates_fn, _initiateSession, initiateSession_fn, _sweepLanForCookieResponse, sweepLanForCookieResponse_fn, _dhtPingId, dhtPingId_fn, _closestKnownNodes, closestKnownNodes_fn, _friendByDhtPk, friendByDhtPk_fn, _handleDhtRpc, handleDhtRpc_fn, _refreshFriendDhtKeyFromDht, refreshFriendDhtKeyFromDht_fn, _sendDhtGetNodes, sendDhtGetNodes_fn, _sendDhtPing, sendDhtPing_fn, _ensureDhtMaintenanceLoop, ensureDhtMaintenanceLoop_fn, _doDhtMaintenance, doDhtMaintenance_fn, _lanUpgradeStep, lanUpgradeStep_fn, _sendOnionDhtPk, sendOnionDhtPk_fn, _setFriendOnline, setFriendOnline_fn, _setFriendOffline, setFriendOffline_fn, _sendAnnounceAndWait, sendAnnounceAndWait_fn, _waitForAnnounceResponse, waitForAnnounceResponse_fn, _sendPacket, sendPacket_fn, _onionHopKeys, onionHopKeys_fn, _sendOnionOverRelays, sendOnionOverRelays_fn, _sendThroughOnionPath, sendThroughOnionPath_fn, _onionCandidatePool, onionCandidatePool_fn, _onionBasePool, onionBasePool_fn, _buildOnionBasePool, buildOnionBasePool_fn, _nodePkBytes, nodePkBytes_fn, _selectTcpOnionHops, selectTcpOnionHops_fn, _selectOnionPath, selectOnionPath_fn, _sendDirectCryptoFriendRequest, sendDirectCryptoFriendRequest_fn, _debugLog2, debugLog_fn2, _debugVerboseLog, debugVerboseLog_fn, _tracePacket, tracePacket_fn, _recordNodeSuccess, recordNodeSuccess_fn, _recordNodeFailure, recordNodeFailure_fn, _isNodeBlacklisted, isNodeBlacklisted_fn, _nodeScore, nodeScore_fn, _pauseSelfAnnounce, pauseSelfAnnounce_fn, _runSelfAnnounce, runSelfAnnounce_fn, _loadPersistedFriends, loadPersistedFriends_fn, _persistFriends, persistFriends_fn, _sweepStaleFriendTemps, sweepStaleFriendTemps_fn, _Peer, Peer, VIRTUAL_IFACE_RE, _lanIfaceCacheMs, _lanAddrsCache, _lanSubnetsCache, _allOwnAddrsCache, _ownVirtualAddrsCache, _wslHostAddrsCache, _wslHostCacheMs;
+  var import_tweetnacl19, ANNOUNCE_WAIT_TIMEOUT_MS, MAX_FRIEND_ROUTE_ATTEMPTS, FRIEND_ROUTE_BATCH_SIZE, NODE_BLACKLIST_THRESHOLD, NODE_BLACKLIST_BASE_TTL_MS, NODE_BLACKLIST_MAX_TTL_MS, FRIEND_ANNOUNCE_ATTEMPTS, JOIN_ANNOUNCE_TIMEOUT_MS, SELF_ANNOUNCE_INTERVAL_MS, SELF_ANNOUNCE_WATCHDOG_MARGIN_MS, SELF_ANNOUNCE_PAUSE_MAX_MS, FAULT_REQUEST_HANG, ANNOUNCE_ENTRY_TTL_MS, BULK_ASSEMBLY_IDLE_MS, FAULT_ANNOUNCE_HANG_RUN, DHT_MAINTENANCE_INTERVAL_MS, MAX_KNOWN_NODES, MAX_SELF_ANNOUNCE_TARGETS, SELF_ANNOUNCE_ATTEMPTS, SELF_ANNOUNCE_BATCH_SIZE, RELAYED_HOP_CHOICES, RELAYED_HOP_SUSPECT_FAILS, RELAYED_HOP_SUSPECT_MS, JOIN_RELAY_WAIT_MS, ONION_DATA_ATTEMPTS, EXPRESS_PULL_INTERVAL_MS, EXPRESS_DOORBELL_SAFETY_MS, EXPRESS_PUSH_REREGISTER_MS, DOORBELL_CALL_SEEN_MS, FRIEND_PING_INTERVAL_MS, FRIEND_CONNECTION_LOOP_MS, DHT_PK_ANNOUNCE_COOLDOWN_MS, ONION_LOOKUP_MAX_BACKOFF_MS, ROUTE_WALKS_MAX_IN_FLIGHT, ONION_POOL_TTL_MS, ONION_HOP_KEY_TTL_MS, ONION_HOP_KEY_CACHE_MAX, FRIEND_TIMEOUT_MS, PROVEN_SESSION_HARD_TIMEOUT_MS, LAN_LOCK_STALE_MS, LAN_PROBE_TIMEOUT_MS, LAN_PROBE_FAIL_MS, REHS_ACCEPT_COUNT, REHS_ACCEPT_MS, REHS_WINDOW_MS, OWN_SESSION_LOOP_COUNT, OWN_SESSION_LOOP_WINDOW_MS, OWN_SESSION_HOLD_MS, OWN_SESSION_BACKOFF_MS, OWN_SESSION_BACKOFF_MAX_MS, REINIT_ON_DESYNC_MS, REINIT_STUCK_MS, PARALLEL_REHS_AFTER_MS, PARALLEL_REHS_RETRY_MS, DHT_KEY_TRIAL_TTL_MS, RELAY_CONFIRM_WINDOW_MS, LAN_DISCOVERY_INTERVAL_MS, LAN_SWEEP_AFTER_MS, LAN_SWEEP_PORTS, LAN_SWEEP_EXTRA_HOSTS, LAN_SELF_PROBE_ENABLED, NET_PACKET_LAN_DISCOVERY, LAN_DISCOVERY_PORTS, PEER_NICKNAME, PEER_STATUS_MESSAGE, GREETING_TEXT, RECENT_COPY_WINDOW_MS, RECENT_COPY_MAX_ENTRIES, PEER_COOKIE_TTL_MS, AGENTNET_PROTO_VERSION, PROFILE_EXT_MIN_PROTO, TEXT_ACK_PREFIX, TEXT_ACK_TIMEOUT_MS, TEXT_TRANSPORT_ACK_TIMEOUT_MS, TEXT_ACK_RETRY_MS, TEXT_AUTO_ACK_TIMEOUT_MS, EXPRESS_POSTED_IDS_MAX, DELIVERED_IDS_MAX, DELIVERED_IDS_TTL_MS, EXPRESS_POSTED_IDS_TTL_MS, PACKET_ID_REQUEST, PACKET_ID_KILL, PACKET_ID_ALIVE, PACKET_ID_SHARE_RELAYS, PACKET_ID_ONLINE, PACKET_ID_OFFLINE, PACKET_ID_NICKNAME, PACKET_ID_STATUSMESSAGE, PACKET_ID_USERSTATUS, PACKET_ID_TYPING, PACKET_ID_MESSAGE, PACKET_ID_ACTION, PACKET_ID_UDP_ENDPOINT, RECV_REQUEST_MIN_INTERVAL_MS, RECV_GAP_GIVEUP_MS, RECV_GAP_REREQUEST_MS, RECV_TRACK_WINDOW, RECV_RECOVERY_MIN_BULK_BYTES, PENDING_REQUESTER_PROFILE_MAX, PENDING_REQUESTER_PROFILE_TTL_MS, _opts3, _events, _fileRelayNegotiationUntil, _dnft12, _fileTransfer, _keyPair2, _udp, _turnClient, _turnSocket, _ourRelayAddr, _turnAllocating, _bootstrap, _dht, _knownNodes, _announceDataKey, _lastSelfAnnounceMs, _debug4, _debugVerbose, _packetTrace, _lastFriendRequestDispatch, _nodeHealth, _nodeBlacklist, _onionPoolCache, _onionPoolGen, _diagOnionPoolBuilds, _pkBytesCache, _onionLookupJitter, _routeWalksInFlight, _diagRouteWalks, _diagRouteWalksDeferred, _pendingFriendRequests, _friends, _textHandlers, _pendingTextAcks, _deliveredTextIds, _expressStoring, _recentContent, _deliveredPersistTimer, _friendStoreFile, _persistSeq, _cookieSymmetricKey, _friendSessions, _cryptoEndpointIndex, _express, _mailbox, _liveProto, _expressPush, _expressPushRegisterTimer, _expressPushRegisterFails, _doorbellCallsSeen, _expressPollTimer, _tcpRelays, _selfAnnounceTimer, _friendConnectionTimer, _lanDiscoveryTimer, _lanProbeTargets, _ownHostProbeFriendId, _ownHostProbeUntilMs, _dhtMaintenanceTimer, _dhtPkSendCooldown, _onionLookupCooldown, _onionLookupMisses, _onionHopKeyCache, _peerInitiatedCookies, _strangerHandshakeLogMs, _routeRequestCooldown, _announceRouteUsed, _relaysConnectedBefore, _relayedHopFails, _relayedHopOkMs, _relayedHopRotation, _friendDhtKeys, _friendRequestResendCooldown, _dhtPkConsecutiveFailures, _lastSelfAnnounceStoredCount, _selfAnnounceStoredAt, _diagTcpOnionSent, _diagTcpOnionRecv, _lastLoggedRoutesForFriend, _lastCookieSentKey, _lastEndpointSelectedKey, _cookieRetryCount, _tcpOnlyWarningShown, _noEndpointWarned, _initiateSkipLogged, _bulkCompleted, _bulkAssembly, _assemblySweepTimer, _inviteAssembly, _initiateDeferSinceMs, _ownSessionLoop, _ownSessionUntil, _lastDesyncDeleteMs, _srflxCache, _lanProbeFailedUntil, _profileSentTo, _pendingRequesterProfiles, _profileRetryAttempts, _profileRetryTimers, _testRequestSink, _testResendSink, _onlineRetryTimers, _onlineRetryAttempts, _greetingSentTo, _selfAnnouncePromise, _selfAnnounceRunCount, _persistInFlight, _persistPending, _selfAnnounceEpoch, _selfAnnouncePauseDepth, _started, _newSessionShell, newSessionShell_fn, _recordOutgoingFriendRequest, recordOutgoingFriendRequest_fn, _sendTextPlain, sendTextPlain_fn, _shouldRequireTextAck, shouldRequireTextAck_fn, _expressPostedIds, _expressPostKey, expressPostKey_fn, _noteExpressPosted, noteExpressPosted_fn, _waitForTextAck, waitForTextAck_fn, _cancelTextAckWait, cancelTextAckWait_fn, _waitForFriendConnected, waitForFriendConnected_fn, _dispatchTextMessage, dispatchTextMessage_fn, _requesterAvatar, requesterAvatar_fn, _rememberPendingRequesterProfile, rememberPendingRequesterProfile_fn, _sendTextAck, sendTextAck_fn, _rememberDeliveredTextId, rememberDeliveredTextId_fn, _pruneDeliveredTextIds, pruneDeliveredTextIds_fn, _deliveredStoreFile, deliveredStoreFile_get, _persistDeliveredTextIds, persistDeliveredTextIds_fn, _writeDeliveredTextIds, writeDeliveredTextIds_fn, _flushDeliveredTextIds, flushDeliveredTextIds_fn, _loadDeliveredTextIds, loadDeliveredTextIds_fn, _awaitTransportAck, awaitTransportAck_fn, _sendDnft1Frame, sendDnft1Frame_fn, _learnFriendDhtKey, learnFriendDhtKey_fn, _friendIdForPoolKey, friendIdForPoolKey_fn, _handleTcpDatagram, handleTcpDatagram_fn, _remoteIsTcp, remoteIsTcp_fn, _udpErrorLogMs, _udpErrorCount, _onUdpError, _onDatagram, _handleOnionDhtPk, handleOnionDhtPk_fn, _emitFriendRequest, emitFriendRequest_fn, _emitOfflineFriendRequest, emitOfflineFriendRequest_fn, _onExpressFriendMessage, onExpressFriendMessage_fn, _emitOfflineFriendMessage, emitOfflineFriendMessage_fn, _discoverFriendRoutes, discoverFriendRoutes_fn, _walkFriendRoutes, walkFriendRoutes_fn, _discoverAndCacheFriendEndpoint, discoverAndCacheFriendEndpoint_fn, _announceSelfBestEffort, announceSelfBestEffort_fn, _publishSelfAnnounceStoredCount, publishSelfAnnounceStoredCount_fn, _ensureSelfAnnounceLoop, ensureSelfAnnounceLoop_fn, _scheduleDoorbellRegister, scheduleDoorbellRegister_fn, _markDoorbellCall, markDoorbellCall_fn, _onDoorbellCall, onDoorbellCall_fn, _ensureExpressPullLoop, ensureExpressPullLoop_fn, _ensureFriendConnectionLoop, ensureFriendConnectionLoop_fn, _doFriendConnections, doFriendConnections_fn, _deliverLosslessPayload, deliverLosslessPayload_fn, _isLosslessDuplicate, isLosslessDuplicate_fn, _recvRecoveryWanted, recvRecoveryWanted_fn, _releaseRecvHold, releaseRecvHold_fn, _noteReliableReceived, noteReliableReceived_fn, _afterAckMove, afterAckMove_fn, _armRecvGapTimer, armRecvGapTimer_fn, _skipRecvGap, skipRecvGap_fn, _requestMissingReliablePackets, requestMissingReliablePackets_fn, _sendRequestPacket, sendRequestPacket_fn, _sweepAssemblies, sweepAssemblies_fn, _armAssemblySweep, armAssemblySweep_fn, _assembleBulkMsg, assembleBulkMsg_fn, _assembleInvite, assembleInvite_fn, _isRecentCopy, isRecentCopy_fn, _recentCopyKey, recentCopyKey_fn, _recentCopyUndo, recentCopyUndo_fn, _emitInlineFile, emitInlineFile_fn, _emitStored, emitStored_fn, _tryEmitInlineFile, tryEmitInlineFile_fn, _tryEmitBinaryInlineFile, tryEmitBinaryInlineFile_fn, _applyPeerAck, applyPeerAck_fn, _handleRetransmitRequest, handleRetransmitRequest_fn, _resendReliablePacket, resendReliablePacket_fn, _sendMessengerPacket, sendMessengerPacket_fn, _sendToFriend, sendToFriend_fn, _sendOnline, sendOnline_fn, _sendOnlineIfOwed, sendOnlineIfOwed_fn, _scheduleOnlineRetry, scheduleOnlineRetry_fn, _clearOnlineRetry, clearOnlineRetry_fn, _scheduleProfileRetry, scheduleProfileRetry_fn, _encodeOwnNickname, encodeOwnNickname_fn, _encodeOwnFriendRequest, encodeOwnFriendRequest_fn, _encodeOwnUserInfo, encodeOwnUserInfo_fn, _createMailbox, createMailbox_fn, _rearmProfile, rearmProfile_fn, _sendProfileAndGreeting, sendProfileAndGreeting_fn, _noteAcceptProof, noteAcceptProof_fn, _rememberPeerInitiatedCookie, rememberPeerInitiatedCookie_fn, _handshakeStartedByPeer, handshakeStartedByPeer_fn, _cacheFriendRemote, cacheFriendRemote_fn, _isUnroutableSelfSource, isUnroutableSelfSource_fn, _noteDecryptedUdp, noteDecryptedUdp_fn, _isSameSubnetPrivate, isSameSubnetPrivate_fn, _notePeerPublicHost, notePeerPublicHost_fn, _sharesOurPublicNat, sharesOurPublicNat_fn, _lockLan, lockLan_fn, _startLanProbe, startLanProbe_fn, _expireLanProbe, expireLanProbe_fn, _markLanProbeFailed, markLanProbeFailed_fn, _lanProbeFailed, lanProbeFailed_fn, _publicFallback, publicFallback_fn, _adoptRemote, adoptRemote_fn, _rememberEndpointCandidate, rememberEndpointCandidate_fn, _gatherOwnSrflx, gatherOwnSrflx_fn, _ensureTurnRelay, ensureTurnRelay_fn, _sendViaRelay, sendViaRelay_fn, _sendUdpEndpointOffer, sendUdpEndpointOffer_fn, _handleUdpEndpointOffer, handleUdpEndpointOffer_fn, _collectSessionEndpointCandidates, collectSessionEndpointCandidates_fn, _noteNativeResponderLoop, noteNativeResponderLoop_fn, _ownSessionHeld, ownSessionHeld_fn, _initiateSession, initiateSession_fn, _sweepLanForCookieResponse, sweepLanForCookieResponse_fn, _dhtPingId, dhtPingId_fn, _closestKnownNodes, closestKnownNodes_fn, _friendByDhtPk, friendByDhtPk_fn, _handleDhtRpc, handleDhtRpc_fn, _refreshFriendDhtKeyFromDht, refreshFriendDhtKeyFromDht_fn, _sessionSilentFor, sessionSilentFor_fn, _startDhtKeyTrial, startDhtKeyTrial_fn, _handleDhtKeyTrialCookieResponse, handleDhtKeyTrialCookieResponse_fn, _sendDhtGetNodes, sendDhtGetNodes_fn, _sendDhtPing, sendDhtPing_fn, _ensureDhtMaintenanceLoop, ensureDhtMaintenanceLoop_fn, _doDhtMaintenance, doDhtMaintenance_fn, _lanUpgradeStep, lanUpgradeStep_fn, _sendOnionDhtPk, sendOnionDhtPk_fn, _setFriendOnline, setFriendOnline_fn, _setFriendOffline, setFriendOffline_fn, _onionCanSend, onionCanSend_fn, _waitForFirstRelay, waitForFirstRelay_fn, _sendAnnounceAndWait, sendAnnounceAndWait_fn, _announceWaiters, _onAnnounceDatagram, _waitForAnnounceResponse, waitForAnnounceResponse_fn, _testSendTap, _sendPacket, sendPacket_fn, _onionHopKeys, onionHopKeys_fn, _udpSendPort, udpSendPort_fn, _udpUsable, udpUsable_fn, _sendOnionOverRelays, sendOnionOverRelays_fn, _sendThroughOnionPath, sendThroughOnionPath_fn, _onionCandidatePool, onionCandidatePool_fn, _onionBasePool, onionBasePool_fn, _buildOnionBasePool, buildOnionBasePool_fn, _nodePkBytes, nodePkBytes_fn, _pickRelayedHops, pickRelayedHops_fn, _noteRelayedHops, noteRelayedHops_fn, _selectTcpOnionHops, selectTcpOnionHops_fn, _selectOnionPath, selectOnionPath_fn, _sendDirectCryptoFriendRequest, sendDirectCryptoFriendRequest_fn, _debugLog2, debugLog_fn2, _debugVerboseLog, debugVerboseLog_fn, _tracePacket, tracePacket_fn, _recordNodeSuccess, recordNodeSuccess_fn, _recordNodeFailure, recordNodeFailure_fn, _isNodeBlacklisted, isNodeBlacklisted_fn, _nodeScore, nodeScore_fn, _pauseSelfAnnounce, pauseSelfAnnounce_fn, _runSelfAnnounce, runSelfAnnounce_fn, _loadPersistedFriends, loadPersistedFriends_fn, _persistFriends, persistFriends_fn, _sweepStaleFriendTemps, sweepStaleFriendTemps_fn, _Peer, Peer, VIRTUAL_IFACE_RE, _lanIfaceCacheMs, _lanAddrsCache, _lanSubnetsCache, _allOwnAddrsCache, _ownVirtualAddrsCache, _wslHostAddrsCache, _wslHostCacheMs;
   var init_peer = __esm({
     "node_modules/@decentnetwork/peer/dist/peer.js"() {
       init_buffer_global();
@@ -13556,6 +14381,10 @@ onmessage = (e) => {
       MAX_SELF_ANNOUNCE_TARGETS = readEnvInt("DECENT_SELF_ANNOUNCE_TARGETS", 16);
       SELF_ANNOUNCE_ATTEMPTS = readEnvInt("DECENT_SELF_ANNOUNCE_ATTEMPTS", 1);
       SELF_ANNOUNCE_BATCH_SIZE = readEnvInt("DECENT_SELF_ANNOUNCE_BATCH_SIZE", 12);
+      RELAYED_HOP_CHOICES = 5;
+      RELAYED_HOP_SUSPECT_FAILS = 2;
+      RELAYED_HOP_SUSPECT_MS = 5 * 6e4;
+      JOIN_RELAY_WAIT_MS = readEnvInt("DECENT_JOIN_RELAY_WAIT_MS", 1e4);
       ONION_DATA_ATTEMPTS = readEnvInt("DECENT_ONION_DATA_ATTEMPTS", 5);
       EXPRESS_PULL_INTERVAL_MS = readEnvInt("DECENT_EXPRESS_PULL_INTERVAL_MS", 4e3);
       EXPRESS_DOORBELL_SAFETY_MS = readEnvInt("DECENT_EXPRESS_DOORBELL_SAFETY_MS", 3e5);
@@ -13577,8 +14406,16 @@ onmessage = (e) => {
       REHS_ACCEPT_COUNT = readEnvInt("DECENT_REHS_ACCEPT_COUNT", 4);
       REHS_ACCEPT_MS = readEnvInt("DECENT_REHS_ACCEPT_MS", 2500);
       REHS_WINDOW_MS = readEnvInt("DECENT_REHS_WINDOW_MS", 8e3);
+      OWN_SESSION_LOOP_COUNT = readEnvInt("DECENT_OWN_SESSION_LOOP_COUNT", 3);
+      OWN_SESSION_LOOP_WINDOW_MS = readEnvInt("DECENT_OWN_SESSION_LOOP_WINDOW_MS", 9e4);
+      OWN_SESSION_HOLD_MS = readEnvInt("DECENT_OWN_SESSION_HOLD_MS", 15e3);
+      OWN_SESSION_BACKOFF_MS = readEnvInt("DECENT_OWN_SESSION_BACKOFF_MS", 3e4);
+      OWN_SESSION_BACKOFF_MAX_MS = 10 * 6e4;
       REINIT_ON_DESYNC_MS = readEnvInt("DECENT_REINIT_ON_DESYNC_MS", 12e3);
       REINIT_STUCK_MS = readEnvInt("DECENT_REINIT_STUCK_MS", 2e4);
+      PARALLEL_REHS_AFTER_MS = readEnvInt("DECENT_PARALLEL_REHS_AFTER_MS", 2e4);
+      PARALLEL_REHS_RETRY_MS = readEnvInt("DECENT_PARALLEL_REHS_RETRY_MS", 6e3);
+      DHT_KEY_TRIAL_TTL_MS = 1e4;
       RELAY_CONFIRM_WINDOW_MS = readEnvInt("DECENT_RELAY_CONFIRM_WINDOW_MS", 2e4);
       LAN_DISCOVERY_INTERVAL_MS = readEnvInt("DECENT_LAN_DISCOVERY_INTERVAL_MS", 1e4);
       LAN_SWEEP_AFTER_MS = readEnvInt("DECENT_LAN_SWEEP_AFTER_MS", 0);
@@ -13598,6 +14435,7 @@ onmessage = (e) => {
       RECENT_COPY_MAX_ENTRIES = 4096;
       PEER_COOKIE_TTL_MS = 3e4;
       AGENTNET_PROTO_VERSION = 3;
+      PROFILE_EXT_MIN_PROTO = 2;
       TEXT_ACK_PREFIX = "DNPACK1:";
       TEXT_ACK_TIMEOUT_MS = readEnvInt("DECENT_TEXT_ACK_TIMEOUT_MS", 3e5);
       TEXT_TRANSPORT_ACK_TIMEOUT_MS = readEnvInt("DECENT_TEXT_TRANSPORT_ACK_TIMEOUT_MS", 2e4);
@@ -13685,6 +14523,14 @@ onmessage = (e) => {
            * sent by that point is confirmed received on their device. False when the
            * window doesn't drain in time or the session dies/rekeys under us (a new
            * session restarts the numbering, so the old position proves nothing).
+           *
+           * "Rekeys under us" includes a re-key accepted IN PLACE: the FriendSession
+           * object stays the same, but its packet numbering restarts and the parked
+           * packets are dropped, so an empty window then means "discarded", not
+           * "acknowledged". That is caught by the session generation, taken when the
+           * first fragment went out (`sentOn`). Without it, a message caught by a
+           * native's re-key was reported acked and was lost with no Express copy
+           * (Muse → myWorkTwins over the relay bridge, 2026-12-14).
            */
           __privateAdd(this, _awaitTransportAck);
           /**
@@ -13725,13 +14571,26 @@ onmessage = (e) => {
           __privateAdd(this, _remoteIsTcp);
           __privateAdd(this, _handleOnionDhtPk);
           __privateAdd(this, _emitFriendRequest);
+          /** Resolves when the application's friendRequest listeners are done with it
+           *  (a listener may return a promise: storing the request). A listener that
+           *  throws or rejects makes this reject, and the request stays on the node. */
           __privateAdd(this, _emitOfflineFriendRequest);
           /** One offline message from the express relays. The same send can arrive
            *  more than once (a copy per relay; the batch again after a failed DELETE),
            *  so its key goes into the same persisted set as enveloped text ids and a
-           *  repeat is dropped — also after a restart, before the relay forgot it. */
+           *  repeat is dropped — also after a restart, before the relay forgot it.
+           *
+           *  Resolves once the application has stored it; the Express pull deletes
+           *  it from the node only then. The key is remembered as delivered only after
+           *  that, so a re-delivery after a failed store (or after a restart that cut
+           *  the store short) is handed over again, and one after a good store is
+           *  dropped. A copy that arrives while the same send is being stored waits
+           *  for that store and shares its outcome. */
           __privateAdd(this, _onExpressFriendMessage);
-          /** @param atMs the message time for the copy window: the Express time. */
+          /** @param atMs the message time for the copy window: the Express time.
+           *  Resolves when the application has the message (see #onExpressFriendMessage);
+           *  rejects when a handler failed or none took it. A payload we cannot use
+           *  resolves: it is done with, and may be deleted. */
           __privateAdd(this, _emitOfflineFriendMessage);
           /**
            * @param userInitiated skips the budget. Adding a friend must not wait on a
@@ -13829,10 +14688,31 @@ onmessage = (e) => {
            *  any length is one message, and the same text after a quiet window is new.
            *  Records the time either way. */
           __privateAdd(this, _isRecentCopy);
+          __privateAdd(this, _recentCopyKey);
+          /** Call BEFORE #isRecentCopy for an offline item. The returned function puts
+           *  back what #isRecentCopy is about to record, for an item whose store then
+           *  failed: the copy the next pull hands over (same Express time) must be
+           *  delivered, not dropped as a copy of a message nobody stored. */
+          __privateAdd(this, _recentCopyUndo);
+          /** Emit inlineFile. Offline (`stored` given): wait for the listeners; one
+           *  that fails leaves the file on the node. With no listener the host does not
+           *  take files and it is dropped, as before: kept, it would also hold every
+           *  later item on the node (the DELETE stops before the oldest item not stored). */
+          __privateAdd(this, _emitInlineFile);
+          /**
+           * Emit an event for an item that came off an Express node, and wait for
+           * every listener: a listener that returns a promise is the application
+           * storing the item. Rejects when a listener throws or rejects (all of them
+           * still run), or — with `requireListener` — when there is none, so the item
+           * is not deleted from the node.
+           */
+          __privateAdd(this, _emitStored);
           /** iOS Beagle sends files inline as a JSON envelope over (bulk)messages:
            *  {"data":"<base64>","fileExtension":".jpg","fileName":"…","type":"image"}.
            *  Detect it, decode, and emit an inlineFile event instead of dumping
            *  base64 into the chat. Returns true when handled. */
+          /** @param stored offline only: receives a promise that settles when the
+           *  application's inlineFile listeners are done (see #emitStored). */
           __privateAdd(this, _tryEmitInlineFile);
           /** Android Beagle sends files as a BINARY envelope over the (bulk)message
            *  channel — [uint32 BE metaLen][meta JSON][raw bytes], no base64. Raw file
@@ -13894,6 +14774,9 @@ onmessage = (e) => {
           __privateAdd(this, _encodeOwnUserInfo);
           /** Mailbox v1 (spec-mailbox-permits-v1): permits we issue and hold, and our registry snapshot. */
           __privateAdd(this, _createMailbox);
+          /** Forget that this friend has our profile, so the next
+           *  #sendProfileAndGreeting sends it again (greeting stays once per process). */
+          __privateAdd(this, _rearmProfile);
           __privateAdd(this, _sendProfileAndGreeting);
           /** A friend we asked showed they accepted: stamp acceptedAt + acceptProof
            *  once, persist, emit friendAccepted. False for a stranger or a friend
@@ -13984,6 +14867,11 @@ onmessage = (e) => {
            */
           __privateAdd(this, _handleUdpEndpointOffer);
           __privateAdd(this, _collectSessionEndpointCandidates);
+          /** tcp-only, native friend: one more re-key or kill of a session they opened
+           *  and we only answered. Enough of them (OWN_SESSION_*) and we drop that
+           *  session and open our own. True when it did that. */
+          __privateAdd(this, _noteNativeResponderLoop);
+          __privateAdd(this, _ownSessionHeld);
           __privateAdd(this, _initiateSession);
           /**
            * Last-resort same-LAN discovery: when we've sent cookie requests to all
@@ -14022,6 +14910,19 @@ onmessage = (e) => {
            *  to a different node, the crypto handshake cannot complete against the
            *  friend's REAL key — the rescue just fails and normal retries continue. */
           __privateAdd(this, _refreshFriendDhtKeyFromDht);
+          /** True when an established session has decrypted nothing for `ms`. */
+          __privateAdd(this, _sessionSilentFor);
+          /** One cookie request to an UNPROVEN DHT key at host:port (see
+           *  FriendSession.dhtKeyTrial). The answer is handled by
+           *  #handleDhtKeyTrialCookieResponse; nothing else about the friend changes. */
+          __privateAdd(this, _startDhtKeyTrial);
+          /** A cookie response to a DHT-key trial: send our handshake to the
+           *  responder. Only the real friend can open it (it is sealed to the
+           *  friend's REAL key), so another node that merely holds the DHT key gets
+           *  nothing; the friend answers with its own handshake, and that
+           *  authenticated handshake is what adopts the new key and endpoint.
+           *  Returns true when the packet was a trial response (handled). */
+          __privateAdd(this, _handleDhtKeyTrialCookieResponse);
           __privateAdd(this, _sendDhtGetNodes);
           __privateAdd(this, _sendDhtPing);
           __privateAdd(this, _ensureDhtMaintenanceLoop);
@@ -14044,6 +14945,10 @@ onmessage = (e) => {
           __privateAdd(this, _sendOnionDhtPk);
           __privateAdd(this, _setFriendOnline);
           __privateAdd(this, _setFriendOffline);
+          /** Can an onion request leave this host right now: UDP, or a relay up. */
+          __privateAdd(this, _onionCanSend);
+          /** Resolve once a TCP relay is connected, or after `ms`. */
+          __privateAdd(this, _waitForFirstRelay);
           __privateAdd(this, _sendAnnounceAndWait);
           __privateAdd(this, _waitForAnnounceResponse);
           __privateAdd(this, _sendPacket);
@@ -14053,6 +14958,15 @@ onmessage = (e) => {
            *  Diffie-Hellman. Rolled after ONION_HOP_KEY_TTL_MS; bounded so a node that
            *  hears of thousands of DHT nodes cannot grow it without limit. */
           __privateAdd(this, _onionHopKeys);
+          /** Our UDP port when UDP may carry traffic we choose a transport for, else
+           *  0. tcpOnlyBootstrap turns UDP off here while the socket stays bound (its
+           *  real port still feeds diagnostics and own-address checks): on a host
+           *  where UDP sends fail but the socket binds (EPERM on a VM, ENETUNREACH on
+           *  a cloud host), every announce and lookup took the UDP onion path and
+           *  nothing came back, selfAnnounceStoredOn 0 with 9+ TCP relays up. Same
+           *  effect as DECENT_FAULT_NO_UDP=1 on these sites, as an option. */
+          __privateAdd(this, _udpSendPort);
+          __privateAdd(this, _udpUsable);
           __privateAdd(this, _sendOnionOverRelays);
           __privateAdd(this, _sendThroughOnionPath);
           /** Ranked hop candidates for a path to nodeD. Shared by the 3-hop UDP
@@ -14067,6 +14981,18 @@ onmessage = (e) => {
            *  route walk). Bounded: cleared when it
            *  outgrows twice the node table. */
           __privateAdd(this, _nodePkBytes);
+          /** B and C for a relayed onion request (no UDP): a different pair each
+           *  time, among up to RELAYED_HOP_CHOICES hops proven lately (else the
+           *  pool's top three), skipping hops with
+           *  RELAYED_HOP_SUSPECT_FAILS unanswered requests in a row in the last
+           *  RELAYED_HOP_SUSPECT_MS. nodeA repeats B: the relay stands in for it and
+           *  the relayed send never reads it. */
+          __privateAdd(this, _pickRelayedHops);
+          /** A relayed onion exchange through these hops to `targetId` was answered,
+           *  or not. A miss counts against the hops only when the target itself
+           *  answered lately: a dead target would otherwise mark every good hop that
+           *  carried a request to it. */
+          __privateAdd(this, _noteRelayedHops);
           /** Two hops (B and C) for a relayed onion request. The relay is node A, so
            *  this succeeds on node sets too thin for a direct 3-hop path — which is
            *  the browser's normal state, and where every request used to fall through
@@ -14222,6 +15148,8 @@ onmessage = (e) => {
            *  browser host is its IndexedDB-backed file system. Bounded by
            *  DELIVERED_IDS_MAX and DELIVERED_IDS_TTL_MS. */
           __privateAdd(this, _deliveredTextIds, /* @__PURE__ */ new Map());
+          /** Offline (Express) sends whose store is running, by dedup key. */
+          __privateAdd(this, _expressStoring, /* @__PURE__ */ new Map());
           /** sender + content hash -> message time (ms) of the last copy seen; see
            *  RECENT_COPY_WINDOW_MS. In memory only. */
           __privateAdd(this, _recentContent, /* @__PURE__ */ new Map());
@@ -14309,6 +15237,12 @@ onmessage = (e) => {
           // isStored=2 across an entire run — nobody could find us to learn our
           // announce data key).
           __privateAdd(this, _announceRouteUsed, /* @__PURE__ */ new Map());
+          __privateAdd(this, _relaysConnectedBefore, 0);
+          /** Relayed onion hops (B, C): unanswered requests in a row, by host:port. */
+          __privateAdd(this, _relayedHopFails, /* @__PURE__ */ new Map());
+          /** Relayed onion hops: when a request through them was last answered. */
+          __privateAdd(this, _relayedHopOkMs, /* @__PURE__ */ new Map());
+          __privateAdd(this, _relayedHopRotation, 0);
           // Last-known DHT pubkey per friend (identity id -> dht pk). Sessions get
           // deleted on timeout, but relay ROUTING_REQUESTs must keep using the key
           // the friend handshakes relays with — for native peers that's the DHT key,
@@ -14380,6 +15314,10 @@ onmessage = (e) => {
           // defer and initiate ourselves (see #initiateSession). Cleared whenever a
           // session establishes so each outage gets a fresh window.
           __privateAdd(this, _initiateDeferSinceMs, /* @__PURE__ */ new Map());
+          /** tcp-only: re-keys/kills of sessions a native friend opened and we only answered (see OWN_SESSION_*). */
+          __privateAdd(this, _ownSessionLoop, /* @__PURE__ */ new Map());
+          /** tcp-only: until when we are opening our own session with this friend. */
+          __privateAdd(this, _ownSessionUntil, /* @__PURE__ */ new Map());
           // Per-friend last time we deleted a desynced session (rate-limit; survives the
           // session deletion, unlike a field on the session object itself).
           __privateAdd(this, _lastDesyncDeleteMs, /* @__PURE__ */ new Map());
@@ -14422,6 +15360,21 @@ onmessage = (e) => {
            *  when. Bounded; a restart forgets them (a re-post after a restart carries
            *  the same id, which an envelope-reading friend still shows once). */
           __privateAdd(this, _expressPostedIds, /* @__PURE__ */ new Map());
+          /** UdpTransport re-emits its socket's "error". A send without a callback
+           *  (sendDirectSync: punches, probes) that fails is reported that way, and
+           *  with no listener every one was an uncaught exception: on a host without
+           *  UDP egress (ENETUNREACH / EPERM) the process died unless the host caught
+           *  it. Logged, at most once a minute. */
+          __privateAdd(this, _udpErrorLogMs, 0);
+          __privateAdd(this, _udpErrorCount, 0);
+          __privateAdd(this, _onUdpError, (error) => {
+            __privateSet(this, _udpErrorCount, __privateGet(this, _udpErrorCount) + 1);
+            const now = Date.now();
+            if (now - __privateGet(this, _udpErrorLogMs) < 6e4)
+              return;
+            __privateSet(this, _udpErrorLogMs, now);
+            __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `udp socket error: ${error.message} (${__privateGet(this, _udpErrorCount)} so far)${__privateGet(this, _opts3).tcpOnlyBootstrap ? "" : " \u2014 no UDP egress? see tcpOnlyBootstrap"}`);
+          });
           __privateAdd(this, _onDatagram, ({ data, remote, viaRelay }) => {
             if (!__privateGet(this, _keyPair2)) {
               return;
@@ -14520,6 +15473,8 @@ onmessage = (e) => {
               return;
             }
             if (packet[0] === NET_PACKET_COOKIE_RESPONSE) {
+              if (__privateMethod(this, _handleDhtKeyTrialCookieResponse, handleDhtKeyTrialCookieResponse_fn).call(this, packet, remote))
+                return;
               let matchedFriendId;
               let matchedSession;
               let opened;
@@ -14574,6 +15529,8 @@ onmessage = (e) => {
                 localCookieSymmetricKey: __privateGet(this, _cookieSymmetricKey)
               });
               matchedSession.handshakeSentMs = Date.now();
+              if (matchedSession.established)
+                matchedSession.ourChainHandshakeMs = matchedSession.handshakeSentMs;
               matchedSession.pendingEcho = void 0;
               matchedSession.pendingCookiePeerDhtPublicKey = void 0;
               const fromTcp = __privateMethod(this, _remoteIsTcp, remoteIsTcp_fn).call(this, remote);
@@ -14635,6 +15592,10 @@ onmessage = (e) => {
               }
               let state = __privateGet(this, _friendSessions).get(friendId);
               const weInitiated = state !== void 0 && state.handshakeSentMs !== void 0;
+              if (!weInitiated && __privateMethod(this, _ownSessionHeld, ownSessionHeld_fn).call(this, friendId)) {
+                __privateMethod(this, _debugVerboseLog, debugVerboseLog_fn).call(this, `hs_recv held friend=${friendId} (opening our own session)`);
+                return;
+              }
               if (state && state.established && state.peerSessionPublicKey && bytesEqual3(state.peerSessionPublicKey, hs.sessionPublicKey)) {
                 if (__privateMethod(this, _remoteIsTcp, remoteIsTcp_fn).call(this, remote)) {
                   state.hasTcpRoute = true;
@@ -14691,7 +15652,8 @@ onmessage = (e) => {
               if (state.established && isNewSession && state.sessionEstablishedAtMs !== void 0) {
                 const sinceEstablished = Date.now() - state.sessionEstablishedAtMs;
                 const lastAlive = state.lastPingRecvMs ?? state.sessionEstablishedAtMs;
-                const currentSessionAlive = Date.now() - lastAlive < FRIEND_TIMEOUT_MS;
+                const currentSessionAlive = Date.now() - lastAlive < Math.min(FRIEND_TIMEOUT_MS, PARALLEL_REHS_AFTER_MS);
+                const answersOurChain = state.ourChainHandshakeMs !== void 0 && Date.now() - state.ourChainHandshakeMs < 15e3 && !__privateMethod(this, _handshakeStartedByPeer, handshakeStartedByPeer_fn).call(this, friendId, hs.recipientCookie);
                 const peerReKeyed = state.undecryptableRecvMs !== void 0 && state.undecryptableRecvMs > (state.lastPingRecvMs ?? 0);
                 const now = Date.now();
                 const sameRehsKey = state.rehsSessionPublicKey !== void 0 && bytesEqual3(state.rehsSessionPublicKey, hs.sessionPublicKey);
@@ -14706,9 +15668,12 @@ onmessage = (e) => {
                 state.rehsLastMs = now;
                 const rehsElapsed = now - (state.rehsFirstMs ?? now);
                 const persistentRehs = (state.rehsCount ?? 0) >= REHS_ACCEPT_COUNT && rehsElapsed >= REHS_ACCEPT_MS && rehsElapsed <= REHS_WINDOW_MS;
-                if (sinceEstablished > 1e3 && currentSessionAlive && !peerReKeyed && !persistentRehs) {
+                if (sinceEstablished > 1e3 && currentSessionAlive && !peerReKeyed && !persistentRehs && !answersOurChain) {
                   __privateMethod(this, _debugVerboseLog, debugVerboseLog_fn).call(this, `hs_recv ignored friend=${friendId} (new session pubkey on live established session, ${sinceEstablished}ms after establish, attempts=${state.rehsCount ?? 0})`);
                   return;
+                }
+                if (answersOurChain) {
+                  __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `hs_recv accepting re-handshake friend=${friendId} (answers our parallel/trial handshake)`);
                 }
                 if (persistentRehs) {
                   __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `hs_recv accepting persistent re-handshake friend=${friendId} (attempts=${state.rehsCount}, elapsed=${rehsElapsed}ms)`);
@@ -14718,11 +15683,18 @@ onmessage = (e) => {
                 }
                 __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `hs_recv accepting re-handshake friend=${friendId} (current session wedged/dead, lastPingRecv=${state.lastPingRecvMs ? Date.now() - state.lastPingRecvMs + "ms ago" : "never"})`);
               }
+              if (!weInitiated && isNewSession && prevPeerSessionPk !== void 0 && !bytesEqual3(hs.senderDhtPublicKey, hs.senderRealPublicKey) && // a native (a JS peer's DHT key is its identity key)
+              __privateMethod(this, _noteNativeResponderLoop, noteNativeResponderLoop_fn).call(this, friendId, "re-key")) {
+                return;
+              }
               state.peerSessionPublicKey = hs.sessionPublicKey;
               state.peerBaseNonce = hs.baseNonce.slice();
               state.sessionSharedKey = import_tweetnacl19.default.box.before(hs.sessionPublicKey, state.ourSessionKeyPair.secretKey);
               state.established = true;
               state.sessionEstablishedAtMs = Date.now();
+              state.ourChainHandshakeMs = void 0;
+              state.parallelRehsMs = void 0;
+              state.dhtKeyTrial = void 0;
               state.rehsCount = void 0;
               state.rehsFirstMs = void 0;
               state.rehsLastMs = void 0;
@@ -14738,8 +15710,10 @@ onmessage = (e) => {
                 state.onlineSent = false;
                 __privateMethod(this, _clearOnlineRetry, clearOnlineRetry_fn).call(this, friendId);
                 __privateGet(this, _liveProto).delete(friendId);
+                __privateMethod(this, _rearmProfile, rearmProfile_fn).call(this, friendId);
               }
               if (isNewSession) {
+                state.sessionGeneration = (state.sessionGeneration ?? 0) + 1;
                 state.sendPacketNumber = 0;
                 state.receiveBufferStart = 0;
                 state.sendArray = void 0;
@@ -14934,6 +15908,36 @@ onmessage = (e) => {
               __privateMethod(this, _emitFriendRequest, emitFriendRequest_fn).call(this, onionData.senderPublicKey, friendRequest.carrierPacket, friendRequest.nospam);
             }
           });
+          /** Announce responses being waited for, by their 8-byte sendBack (hex).
+           *  ONE datagram listener dispatches to them. Each waiter used to add its own
+           *  listener to the UDP transport and run on every datagram: with UDP off
+           *  every relayed request waits its full timeout, so waves of announces plus
+           *  friend lookups stacked past the transport's 100-listener cap
+           *  (MaxListenersExceededWarning, 101 datagram listeners, on a tcp-only
+           *  daemon on 2026-12-21) and each datagram ran through all of them. */
+          __privateAdd(this, _announceWaiters, /* @__PURE__ */ new Map());
+          __privateAdd(this, _onAnnounceDatagram, ({ data, remote }) => {
+            if (__privateGet(this, _announceWaiters).size === 0)
+              return;
+            const packet = stripCarrierMagic(data);
+            if (packet.length === 0 || packet[0] !== NET_PACKET_ONION_ANNOUNCE_RESPONSE)
+              return;
+            const SEND_BACK_OFFSET = 1;
+            const SEND_BACK_LEN = 8;
+            if (packet.length < SEND_BACK_OFFSET + SEND_BACK_LEN)
+              return;
+            const key2 = bytesToHex2(packet.subarray(SEND_BACK_OFFSET, SEND_BACK_OFFSET + SEND_BACK_LEN));
+            const waiters = __privateGet(this, _announceWaiters).get(key2);
+            if (!waiters)
+              return;
+            const source = `${remote.address}:${remote.port}`;
+            for (const w of [...waiters]) {
+              if (w(packet, source))
+                return;
+            }
+          });
+          /** Test seam: sees every UDP packet #sendPacket sends (unwrapped). */
+          __privateAdd(this, _testSendTap, void 0);
           __privateSet(this, _opts3, {
             ...opts,
             compatibilityMode: opts.compatibilityMode ?? "legacy"
@@ -14948,6 +15952,8 @@ onmessage = (e) => {
           __privateSet(this, _friendStoreFile, opts.friendStoreFile ?? `${opts.keyFile}.friends.json`);
           if (opts.fileResumeDir)
             __privateGet(this, _fileTransfer).setResumeDir(opts.fileResumeDir);
+          if (opts.fileStreamDir)
+            __privateGet(this, _fileTransfer).setStreamDir(opts.fileStreamDir);
         }
         static async create(opts) {
           if (opts.compatibilityMode && opts.compatibilityMode !== "legacy") {
@@ -14986,12 +15992,10 @@ onmessage = (e) => {
               debug: __privateGet(this, _debug4),
               doorbell: { enabled: expressDoorbellEnabled(__privateGet(this, _opts3).expressDoorbell), safetyPullMs: EXPRESS_DOORBELL_SAFETY_MS },
               callbacks: {
-                onOfflineFriendRequest: (fromUserId, packet) => {
-                  __privateMethod(this, _emitOfflineFriendRequest, emitOfflineFriendRequest_fn).call(this, fromUserId, packet);
-                },
-                onOfflineFriendMessage: (fromUserId, packet, timestamp, dedupKey) => {
-                  __privateMethod(this, _onExpressFriendMessage, onExpressFriendMessage_fn).call(this, fromUserId, packet, dedupKey, timestamp);
-                },
+                // Both return when the application has the item: the pull deletes
+                // it from the node only then (see LegacyExpressClient PullCallbacks).
+                onOfflineFriendRequest: (fromUserId, packet) => __privateMethod(this, _emitOfflineFriendRequest, emitOfflineFriendRequest_fn).call(this, fromUserId, packet),
+                onOfflineFriendMessage: (fromUserId, packet, timestamp, dedupKey) => __privateMethod(this, _onExpressFriendMessage, onExpressFriendMessage_fn).call(this, fromUserId, packet, dedupKey, timestamp),
                 // Offline mail dying is not a detail to keep in a debug log. Friend
                 // requests and anything sent while the session is down travel this
                 // way; when the relay is unreachable they do not arrive and nothing
@@ -15006,7 +16010,8 @@ onmessage = (e) => {
                 onNodeRecovered: (node, afterFailures) => {
                   __privateGet(this, _events).emit("expressRecovered", { node, afterFailures });
                 },
-                onDoorbellCall: (node, payload, ts) => __privateMethod(this, _onDoorbellCall, onDoorbellCall_fn).call(this, node, payload, ts)
+                onDoorbellCall: (node, payload, ts) => __privateMethod(this, _onDoorbellCall, onDoorbellCall_fn).call(this, node, payload, ts),
+                onStoreFailed: (failure) => __privateGet(this, _events).emit("offlineStoreFailed", failure)
               }
             }));
           }
@@ -15021,6 +16026,8 @@ onmessage = (e) => {
             }));
           }
           __privateGet(this, _udp).on("datagram", __privateGet(this, _onDatagram));
+          __privateGet(this, _udp).on("datagram", __privateGet(this, _onAnnounceDatagram));
+          __privateGet(this, _udp).on("error", __privateGet(this, _onUdpError));
           await __privateGet(this, _udp).start({ port: __privateGet(this, _opts3).udpPort });
           if (__privateGet(this, _opts3).bootstrapNodes.length > 0) {
             const maxRelays = Number.parseInt(process.env.DECENT_TCP_MAX_RELAYS ?? "3", 10);
@@ -15062,6 +16069,14 @@ onmessage = (e) => {
             });
             __privateGet(this, _tcpRelays).on("status", (connected, total) => {
               __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `tcp_pool ${connected}/${total} relays connected`);
+              const was = __privateGet(this, _relaysConnectedBefore);
+              __privateSet(this, _relaysConnectedBefore, connected);
+              if (was === 0 && connected > 0 && !__privateMethod(this, _udpUsable, udpUsable_fn).call(this) && __privateGet(this, _selfAnnounceTimer) && !__privateGet(this, _selfAnnouncePromise)) {
+                __privateMethod(this, _debugLog2, debugLog_fn2).call(this, "relays back (0 -> connected): announcing now");
+                void __privateMethod(this, _runSelfAnnounce, runSelfAnnounce_fn).call(this, true, Date.now() + JOIN_ANNOUNCE_TIMEOUT_MS).catch((error) => {
+                  __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `relay-up self announce failed: ${error.message}`);
+                });
+              }
             });
             __privateGet(this, _tcpRelays).on("oob", (senderKey, payload) => {
               if (payload.length === 0)
@@ -15113,6 +16128,7 @@ onmessage = (e) => {
         }
         async stop() {
           __privateGet(this, _mailbox)?.stop();
+          await __privateGet(this, _express)?.stop?.();
           await __privateMethod(this, _flushDeliveredTextIds, flushDeliveredTextIds_fn).call(this);
           for (const timer of __privateGet(this, _profileRetryTimers).values())
             clearTimeout(timer);
@@ -15141,9 +16157,6 @@ onmessage = (e) => {
             clearTimeout(__privateGet(this, _expressPushRegisterTimer));
             __privateSet(this, _expressPushRegisterTimer, void 0);
           }
-          if (__privateGet(this, _express)) {
-            await Promise.race([__privateGet(this, _express).stopDoorbells(), new Promise((r) => setTimeout(r, 2e3).unref?.())]);
-          }
           if (__privateGet(this, _selfAnnounceTimer)) {
             clearInterval(__privateGet(this, _selfAnnounceTimer));
             __privateSet(this, _selfAnnounceTimer, void 0);
@@ -15167,7 +16180,9 @@ onmessage = (e) => {
             __privateSet(this, _tcpRelays, void 0);
           }
           __privateGet(this, _udp).off("datagram", __privateGet(this, _onDatagram));
+          __privateGet(this, _udp).off("datagram", __privateGet(this, _onAnnounceDatagram));
           await __privateGet(this, _udp).stop();
+          __privateGet(this, _udp).off("error", __privateGet(this, _onUdpError));
           __privateGet(this, _turnClient)?.close();
           await closeDgramSocket(__privateGet(this, _turnSocket));
           __privateSet(this, _turnClient, void 0);
@@ -15253,6 +16268,7 @@ onmessage = (e) => {
               throw new Error("tcpOnlyBootstrap needs at least one bootstrap node to seed from");
             }
             __privateSet(this, _knownNodes, dedupeNodes([...seed]));
+            await __privateMethod(this, _waitForFirstRelay, waitForFirstRelay_fn).call(this, JOIN_RELAY_WAIT_MS);
             await __privateMethod(this, _runSelfAnnounce, runSelfAnnounce_fn).call(this, false, Date.now() + JOIN_ANNOUNCE_TIMEOUT_MS);
             __privateMethod(this, _ensureSelfAnnounceLoop, ensureSelfAnnounceLoop_fn).call(this);
             __privateMethod(this, _ensureDhtMaintenanceLoop, ensureDhtMaintenanceLoop_fn).call(this);
@@ -15316,6 +16332,7 @@ onmessage = (e) => {
             lastSelfAnnounceMs: __privateGet(this, _lastSelfAnnounceMs),
             selfAnnounceStoredOn: __privateGet(this, _lastSelfAnnounceStoredCount),
             udpLocalPort: __privateGet(this, _udp)?.localPort() ?? null,
+            udpOffByOption: __privateGet(this, _opts3).tcpOnlyBootstrap === true,
             tcpRelayConnected: relays.length,
             tcpOnionSent: __privateGet(this, _diagTcpOnionSent),
             onionPoolBuilds: __privateGet(this, _diagOnionPoolBuilds),
@@ -15526,6 +16543,8 @@ onmessage = (e) => {
           const session = __privateGet(this, _friendSessions).get(pubkey);
           if (session?.established) {
             __privateMethod(this, _setFriendOnline, setFriendOnline_fn).call(this, pubkey, session.remote?.host ?? "tcp:", session.remote?.port ?? 0);
+            __privateMethod(this, _rearmProfile, rearmProfile_fn).call(this, pubkey);
+            __privateMethod(this, _sendProfileAndGreeting, sendProfileAndGreeting_fn).call(this, pubkey);
           } else {
             __privateMethod(this, _persistFriends, persistFriends_fn).call(this);
             __privateGet(this, _events).emit("friendConnection", {
@@ -15613,6 +16632,8 @@ onmessage = (e) => {
           __privateGet(this, _profileRetryAttempts).delete(friendId);
           __privateMethod(this, _clearOnlineRetry, clearOnlineRetry_fn).call(this, friendId);
           __privateGet(this, _greetingSentTo).delete(friendId);
+          __privateGet(this, _ownSessionLoop).delete(friendId);
+          __privateGet(this, _ownSessionUntil).delete(friendId);
           if (existed) {
             __privateMethod(this, _persistFriends, persistFriends_fn).call(this);
             __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `removed friend ${friendId}`);
@@ -15674,7 +16695,7 @@ onmessage = (e) => {
             return { delivery: "accepted" };
           if (text.length === 0)
             return { delivery: "accepted" };
-          const acked = await __privateMethod(this, _awaitTransportAck, awaitTransportAck_fn).call(this, pubkey, outcome.endPacketNumber, TEXT_TRANSPORT_ACK_TIMEOUT_MS);
+          const acked = await __privateMethod(this, _awaitTransportAck, awaitTransportAck_fn).call(this, pubkey, outcome.endPacketNumber, TEXT_TRANSPORT_ACK_TIMEOUT_MS, outcome);
           if (!acked) {
             __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `text to ${pubkey}: transport ACK not seen within ${TEXT_TRANSPORT_ACK_TIMEOUT_MS}ms \u2014 reporting unconfirmed`);
           }
@@ -15885,12 +16906,26 @@ onmessage = (e) => {
           ];
           return gw.send("call", fields);
         }
+        /** An offline item the application did not store (see OfflineStoreFailedEvent).
+         *  Show or log it: until it is stored, the node keeps it and everything after it. */
+        onOfflineStoreFailed(cb) {
+          __privateGet(this, _events).on("offlineStoreFailed", cb);
+        }
         onExpressUnreachable(cb) {
           __privateGet(this, _events).on("expressUnreachable", cb);
         }
+        /** For a request that came off an Express node, a handler that returns a
+         *  promise is waited for: the request is deleted from the node only after it
+         *  resolves, and stays there (handed over again on the next pull) if it rejects. */
         onFriendRequest(cb) {
           __privateGet(this, _events).on("friendRequest", cb);
         }
+        /** Handlers run in order and are awaited. For an offline (Express) message
+         *  that is the store: the message is deleted from the node only after every
+         *  handler has resolved. Await your store, not the work after it (a reply, a
+         *  model call): a handler that throws after storing gets the message again on
+         *  the next pull, with the same `offlineId`. With no handler registered an
+         *  offline message stays on the node. */
         onText(cb) {
           __privateGet(this, _textHandlers).add(cb);
         }
@@ -15903,15 +16938,28 @@ onmessage = (e) => {
         }
         /** @internal Test seam: start the express pull loop (doorbells, register)
          *  without joining the DHT. */
+        /** @internal Test seam: start the self-announce loop without joinNetwork. */
+        _testStartSelfAnnounceLoop() {
+          __privateMethod(this, _ensureSelfAnnounceLoop, ensureSelfAnnounceLoop_fn).call(this);
+        }
         _testStartExpressLoops() {
           __privateMethod(this, _ensureExpressPullLoop, ensureExpressPullLoop_fn).call(this);
         }
         /** Test seam: an offline message as the express client hands it over. */
         _testExpressFriendMessage(fromUserId, packet, dedupKey, timestamp) {
-          __privateMethod(this, _onExpressFriendMessage, onExpressFriendMessage_fn).call(this, fromUserId, packet, dedupKey, timestamp);
+          return __privateMethod(this, _onExpressFriendMessage, onExpressFriendMessage_fn).call(this, fromUserId, packet, dedupKey, timestamp);
         }
         _testDispatchTextMessage(msg) {
           return __privateMethod(this, _dispatchTextMessage, dispatchTextMessage_fn).call(this, msg);
+        }
+        /** @internal Test seams: drive one onion send, with fake TCP relays. */
+        _testUseTcpRelays(relays) {
+          const previous = __privateGet(this, _tcpRelays);
+          __privateSet(this, _tcpRelays, relays);
+          return previous;
+        }
+        _testSendThroughOnionPath(payload, nodeD) {
+          return __privateMethod(this, _sendThroughOnionPath, sendThroughOnionPath_fn).call(this, payload, nodeD);
         }
         /** @internal Test seam: load the persisted friend store without start(). */
         _testLoadDeliveredTextIds() {
@@ -15938,7 +16986,7 @@ onmessage = (e) => {
         }
         /** Test seam: an offline friend request as the express client hands it over. */
         _testExpressFriendRequest(fromUserId, packet) {
-          __privateMethod(this, _emitOfflineFriendRequest, emitOfflineFriendRequest_fn).call(this, fromUserId, packet);
+          return __privateMethod(this, _emitOfflineFriendRequest, emitOfflineFriendRequest_fn).call(this, fromUserId, packet);
         }
         /** Test seam: an online (onion / net_crypto) friend request payload as it
          *  arrives — nospam prefix + Carrier friendreq packet. */
@@ -15988,6 +17036,53 @@ onmessage = (e) => {
             lanRemoteHost: session.lanRemoteHost,
             lanProbe: session.lanProbe ? { host: session.lanProbe.host, port: session.lanProbe.port } : void 0
           };
+        }
+        /** A DHT packet from host:port carrying `senderDhtPk` (as #onDhtPacket feeds it). */
+        _testDhtFrom(senderDhtPk, host, port) {
+          __privateMethod(this, _refreshFriendDhtKeyFromDht, refreshFriendDhtKeyFromDht_fn).call(this, senderDhtPk, carrierIdFromPublicKey(senderDhtPk), host, port);
+        }
+        _testAddCandidate(friendId, host, port) {
+          const session = __privateGet(this, _friendSessions).get(friendId);
+          if (session)
+            __privateMethod(this, _rememberEndpointCandidate, rememberEndpointCandidate_fn).call(this, session, host, port);
+        }
+        _testKeyState(friendId) {
+          const s = __privateGet(this, _friendSessions).get(friendId);
+          const f = __privateGet(this, _friends).get(friendId);
+          return {
+            dhtKey: s?.friendDhtPublicKey ? carrierIdFromPublicKey(s.friendDhtPublicKey) : void 0,
+            remote: s?.remote ? { ...s.remote } : void 0,
+            candidates: (s?.endpointCandidates ?? []).map((c) => `${c.host}:${c.port}`),
+            friendRemote: f?.remoteHost ? `${f.remoteHost}:${f.remotePort}` : void 0,
+            trial: s?.dhtKeyTrial ? { host: s.dhtKeyTrial.host, port: s.dhtKeyTrial.port, key: carrierIdFromPublicKey(s.dhtKeyTrial.dhtPk) } : void 0,
+            established: s?.established,
+            pendingEcho: s?.pendingEcho !== void 0,
+            parallelRehsMs: s?.parallelRehsMs,
+            ourSessionPk: s ? carrierIdFromPublicKey(s.ourSessionKeyPair.publicKey) : void 0,
+            peerSessionPk: s?.peerSessionPublicKey ? carrierIdFromPublicKey(s.peerSessionPublicKey) : void 0,
+            lastPingAgoMs: s?.lastPingRecvMs !== void 0 ? Date.now() - s.lastPingRecvMs : void 0
+          };
+        }
+        /** Make an established session look silent for `ms` (proven: it decrypted before). */
+        _testSilence(friendId, ms2) {
+          const s = __privateGet(this, _friendSessions).get(friendId);
+          if (!s)
+            return;
+          s.lastPingRecvMs = Date.now() - ms2;
+          s.sessionEstablishedAtMs = Math.min(s.sessionEstablishedAtMs ?? Date.now(), s.lastPingRecvMs);
+        }
+        _testFriendConnectionsTick() {
+          return __privateMethod(this, _doFriendConnections, doFriendConnections_fn).call(this);
+        }
+        _testTapSends(cb) {
+          __privateSet(this, _testSendTap, cb);
+        }
+        /** Feed a cookie response as if it arrived over UDP from host:port. */
+        _testCookieResponseFrom(packet, host, port) {
+          return __privateMethod(this, _handleDhtKeyTrialCookieResponse, handleDhtKeyTrialCookieResponse_fn).call(this, packet, { address: host, port });
+        }
+        _testPublicKey() {
+          return __privateGet(this, _keyPair2)?.publicKey;
         }
         _testSetSrflx(host, port) {
           __privateSet(this, _srflxCache, { addr: { host, port }, atMs: Date.now() });
@@ -16047,6 +17142,8 @@ onmessage = (e) => {
         }
         /** Files received inline over (bulk)messages — the iOS/C Carrier apps'
          *  native way of sending images/audio online (FileModel JSON envelope). */
+        /** As onFriendRequest: for an offline (Express) file a returned promise is
+         *  waited for before the file is deleted from the node. */
         onInlineFile(cb) {
           __privateGet(this, _events).on("inlineFile", cb);
         }
@@ -16086,7 +17183,7 @@ onmessage = (e) => {
             return { delivery: "offline" };
           if (outcome.endPacketNumber === void 0)
             return { delivery: "accepted" };
-          const acked = await __privateMethod(this, _awaitTransportAck, awaitTransportAck_fn).call(this, pubkey, outcome.endPacketNumber, deliveryTimeoutMs);
+          const acked = await __privateMethod(this, _awaitTransportAck, awaitTransportAck_fn).call(this, pubkey, outcome.endPacketNumber, deliveryTimeoutMs, outcome);
           __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `inline file "${opts.name}" to ${pubkey}: transport ${acked ? "ACKED" : `NOT confirmed within ${deliveryTimeoutMs}ms`}`);
           return { delivery: acked ? "acked" : "accepted" };
         }
@@ -16205,6 +17302,12 @@ onmessage = (e) => {
          * the friend has no free transfer slot. The recipient gets an `onFile` offer;
          * once they `acceptFile`, chunks stream over the reliable net_crypto channel.
          */
+        /**
+         * `data` may be a FileSource (e.g. `fileSourceFromPath(path)`) so a large file
+         * is read from disk chunk by chunk instead of held in memory; pass
+         * `opts.fileId` (the file's sha256, hex or 32 bytes) with it so a re-send
+         * resumes. The source is closed when the transfer ends.
+         */
         sendFile(userid, data, opts) {
           if (!__privateGet(this, _friends).get(userid))
             throw new Error(`Not a friend: ${userid}`);
@@ -16234,7 +17337,9 @@ onmessage = (e) => {
         onFileProgress(cb) {
           __privateGet(this, _events).on("file-progress", cb);
         }
-        /** Transfer complete: { friendId, fileId, name, size, data?, sending? } (data present on the receiver). */
+        /** Transfer complete: { friendId, fileId, name, size, data?, path?, sending? }. On the receiver
+         *  `data` holds the file, or, with PeerOptions.fileStreamDir, `path` names it on disk (the host
+         *  moves or deletes it). */
         onFileComplete(cb) {
           __privateGet(this, _events).on("file-complete", cb);
         }
@@ -16247,6 +17352,13 @@ onmessage = (e) => {
          *    accepted receive whose data stopped (the sender vanished);
          *  - "peer-offline": the friend's session was torn down (timeout, re-key,
          *    KILL or OFFLINE), which ends every live transfer with it, both ways;
+         *  - "corrupt": a received file's sha256 is not its fileId (checked for every
+         *    streamed receive, and for an in-memory receive resumed from the resume
+         *    dir); the file and its resume state were deleted;
+         *  - "superseded": an incoming transfer whose sender went quiet for 10 s was
+         *    replaced by a new offer of the same file, which resumes from its prefix;
+         *  - "local" with `error` on an incoming transfer: also a disk error (ENOSPC
+         *    and the like) while writing it; the sender was told (KILL).
          *  - absent: the friend cancelled it (FILECONTROL KILL).
          * For an incoming transfer (`sending: false`) ended by "timeout" or
          * "peer-offline", `received`/`total` say how far it got and `resumable`
@@ -16362,6 +17474,23 @@ onmessage = (e) => {
          */
         setUserInfo(info) {
           const opts = __privateGet(this, _opts3);
+          if (info.profile) {
+            const next = { ...opts.profile ?? {} };
+            for (const key2 of ["avatarUrl", "url", "ens", "extra"]) {
+              const v = info.profile[key2];
+              if (v === void 0)
+                continue;
+              if (v === null || v === "") {
+                delete next[key2];
+                continue;
+              }
+              const max = key2 === "ens" ? 63 : 255;
+              if (new TextEncoder().encode(v).length > max)
+                throw new RangeError(`profile.${key2} is over ${max} bytes`);
+              next[key2] = v;
+            }
+            opts.profile = next;
+          }
           if (info.name !== void 0)
             opts.nickname = info.name;
           if (info.description !== void 0)
@@ -16386,7 +17515,8 @@ onmessage = (e) => {
             description: opts.statusMessage ?? PEER_STATUS_MESSAGE,
             // Reported so "what am I actually advertising" is answerable without
             // reading a packet capture — the UI surfaces this as `me.advertised`.
-            punkId: opts.punkId
+            punkId: opts.punkId,
+            ...opts.profile ? { profile: { ...opts.profile } } : {}
           };
         }
         /** Test seam: a session in the state the handshake leaves it in (established,
@@ -16507,6 +17637,35 @@ onmessage = (e) => {
         async __testForceTurnAllocation() {
           return __privateMethod(this, _ensureTurnRelay, ensureTurnRelay_fn).call(this).catch(() => void 0);
         }
+        /** Test seam: wait for an announce response from a node with this key. */
+        _testWaitForAnnounceResponse(nodePublicKey, sendBack) {
+          return __privateMethod(this, _waitForAnnounceResponse, waitForAnnounceResponse_fn).call(this, { host: "test", port: 0 }, sendBack, {
+            requesterSecretKey: __privateGet(this, _keyPair2).secretKey,
+            nodePublicKey
+          });
+        }
+        /** Test seam: hand a packet to the datagram stream as a relay would. */
+        _testEmitDatagram(data) {
+          __privateGet(this, _udp).emit("datagram", { data: Buffer2.from(data), remote: { address: "tcp-relay", port: 0 }, viaRelay: true });
+        }
+        /** Test seam: how many announce responses are being waited for, and how
+         *  many datagram listeners the UDP transport has. */
+        _testAnnounceWaiters() {
+          let waiters = 0;
+          for (const set of __privateGet(this, _announceWaiters).values())
+            waiters += set.size;
+          return { waiters, datagramListeners: __privateGet(this, _udp).listenerCount("datagram") };
+        }
+        /** Test seam: the hops the next relayed onion request would take. */
+        _testPickRelayedHops(nodeD) {
+          const p = __privateMethod(this, _pickRelayedHops, pickRelayedHops_fn).call(this, nodeD);
+          return p ? [`${p.nodeB.host}:${p.nodeB.port}`, `${p.nodeC.host}:${p.nodeC.port}`] : void 0;
+        }
+        /** Test seam: report a relayed exchange through hops b and c. */
+        _testNoteRelayedHops(b, c, answered, targetId) {
+          const x = (n) => ({ node: n, host: n.host, port: n.port, publicKey: new Uint8Array(32) });
+          __privateMethod(this, _noteRelayedHops, noteRelayedHops_fn).call(this, { nodeA: { node: b, publicKey: new Uint8Array(32) }, nodeB: x(b), nodeC: x(c) }, answered, targetId);
+        }
       };
       _opts3 = new WeakMap();
       _events = new WeakMap();
@@ -16543,6 +17702,7 @@ onmessage = (e) => {
       _textHandlers = new WeakMap();
       _pendingTextAcks = new WeakMap();
       _deliveredTextIds = new WeakMap();
+      _expressStoring = new WeakMap();
       _recentContent = new WeakMap();
       _deliveredPersistTimer = new WeakMap();
       _friendStoreFile = new WeakMap();
@@ -16574,6 +17734,10 @@ onmessage = (e) => {
       _strangerHandshakeLogMs = new WeakMap();
       _routeRequestCooldown = new WeakMap();
       _announceRouteUsed = new WeakMap();
+      _relaysConnectedBefore = new WeakMap();
+      _relayedHopFails = new WeakMap();
+      _relayedHopOkMs = new WeakMap();
+      _relayedHopRotation = new WeakMap();
       _friendDhtKeys = new WeakMap();
       _friendRequestResendCooldown = new WeakMap();
       _dhtPkConsecutiveFailures = new WeakMap();
@@ -16593,6 +17757,8 @@ onmessage = (e) => {
       _assemblySweepTimer = new WeakMap();
       _inviteAssembly = new WeakMap();
       _initiateDeferSinceMs = new WeakMap();
+      _ownSessionLoop = new WeakMap();
+      _ownSessionUntil = new WeakMap();
       _lastDesyncDeleteMs = new WeakMap();
       _srflxCache = new WeakMap();
       _lanProbeFailedUntil = new WeakMap();
@@ -16681,11 +17847,18 @@ onmessage = (e) => {
         const provenInbound = session?.lastPingRecvMs !== void 0 && Date.now() - session.lastPingRecvMs < FRIEND_TIMEOUT_MS;
         const liveSession = session?.established && session.sessionSharedKey && session.ourBaseNonce && (session.remote || session.hasTcpRoute) && provenInbound;
         if (liveSession) {
+          const sentOn = __privateGet(this, _friendSessions).get(pubkey);
+          const sentGeneration = sentOn?.sessionGeneration;
           try {
             for (const p of livePackets) {
               await __privateMethod(this, _sendMessengerPacket, sendMessengerPacket_fn).call(this, pubkey, PACKET_ID_MESSAGE, p);
             }
-            return { via: "online", endPacketNumber: __privateGet(this, _friendSessions).get(pubkey)?.sendPacketNumber };
+            return {
+              via: "online",
+              endPacketNumber: __privateGet(this, _friendSessions).get(pubkey)?.sendPacketNumber,
+              sentOn,
+              sentGeneration
+            };
           } catch (error) {
             const emsg = error.message;
             if (/1\.\.1373 bytes|payload must be 1/i.test(emsg)) {
@@ -16780,6 +17953,7 @@ onmessage = (e) => {
       };
       _dispatchTextMessage = new WeakSet();
       dispatchTextMessage_fn = async function(msg, atMs = Date.now()) {
+        const offline = msg.via === "offline";
         const envelope = decodeTextAckEnvelope(msg.text);
         if (envelope?.t === "ack") {
           __privateGet(this, _pendingTextAcks).get(envelope.id)?.resolve();
@@ -16795,7 +17969,10 @@ onmessage = (e) => {
             return;
           }
         }
-        if (__privateMethod(this, _tryEmitInlineFile, tryEmitInlineFile_fn).call(this, msg.pubkey, text, msg.via === "offline" ? "offline" : "online", atMs)) {
+        const stored2 = [];
+        if (__privateMethod(this, _tryEmitInlineFile, tryEmitInlineFile_fn).call(this, msg.pubkey, text, offline ? "offline" : "online", atMs, offline ? stored2 : void 0)) {
+          if (offline)
+            await Promise.all(stored2);
           if (deliveryId) {
             __privateMethod(this, _rememberDeliveredTextId, rememberDeliveredTextId_fn).call(this, deliveryId);
             void __privateMethod(this, _sendTextAck, sendTextAck_fn).call(this, msg.pubkey, deliveryId).catch(() => void 0);
@@ -16805,9 +17982,13 @@ onmessage = (e) => {
         if (__privateGet(this, _textHandlers).size === 0) {
           if (deliveryId)
             __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `text delivery ${deliveryId} from ${msg.pubkey} has no onText handlers; not ACKing`);
+          if (offline)
+            throw new Error("no onText handler");
           return;
         }
-        if (__privateMethod(this, _isRecentCopy, isRecentCopy_fn).call(this, msg.pubkey, `t:${text.replaceAll("\0", "")}`, atMs)) {
+        const copyContent = `t:${text.replaceAll("\0", "")}`;
+        const undoCopy = offline ? __privateMethod(this, _recentCopyUndo, recentCopyUndo_fn).call(this, msg.pubkey, copyContent) : void 0;
+        if (__privateMethod(this, _isRecentCopy, isRecentCopy_fn).call(this, msg.pubkey, copyContent, atMs)) {
           __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `dropping a copy of a recent message from ${msg.pubkey}${deliveryId ? ` (delivery ${deliveryId})` : ""}, ${msg.via ?? "online"}`);
           if (deliveryId) {
             __privateMethod(this, _rememberDeliveredTextId, rememberDeliveredTextId_fn).call(this, deliveryId);
@@ -16819,6 +18000,22 @@ onmessage = (e) => {
           await __privateMethod(this, _sendTextAck, sendTextAck_fn).call(this, msg.pubkey, deliveryId);
         } : void 0;
         const delivered = { ...msg, text, deliveryId, ack };
+        if (offline) {
+          if (deliveryId)
+            void ack?.();
+          try {
+            for (const handler of __privateGet(this, _textHandlers)) {
+              await handler(delivered);
+            }
+          } catch (error) {
+            undoCopy?.();
+            __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `text handler failed for offline message from ${msg.pubkey}; it stays on the Express node: ${error.message}`);
+            throw error;
+          }
+          if (deliveryId)
+            __privateMethod(this, _rememberDeliveredTextId, rememberDeliveredTextId_fn).call(this, deliveryId);
+          return;
+        }
         if (deliveryId) {
           __privateMethod(this, _rememberDeliveredTextId, rememberDeliveredTextId_fn).call(this, deliveryId);
           void ack?.();
@@ -16948,15 +18145,20 @@ onmessage = (e) => {
         }
       };
       _awaitTransportAck = new WeakSet();
-      awaitTransportAck_fn = async function(pubkey, endPacketNumber, timeoutMs) {
-        const watched = __privateGet(this, _friendSessions).get(pubkey);
+      awaitTransportAck_fn = async function(pubkey, endPacketNumber, timeoutMs, sent = {}) {
+        const watched = sent.sentOn ?? __privateGet(this, _friendSessions).get(pubkey);
         if (!watched)
           return false;
+        const generation = sent.sentOn ? sent.sentGeneration : watched.sessionGeneration;
         const deadline2 = Date.now() + timeoutMs;
         for (; ; ) {
           const session = __privateGet(this, _friendSessions).get(pubkey);
           if (session !== watched || !session.established)
             return false;
+          if (session.sessionGeneration !== generation) {
+            __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `transport ACK for ${pubkey} impossible: the session re-keyed under the message (generation ${generation ?? 0} -> ${session.sessionGeneration ?? 0}); its unacked packets were dropped`);
+            return false;
+          }
           const start = session.sendBufferStartNum;
           if (start !== void 0) {
             const pending2 = endPacketNumber - start >>> 0;
@@ -17036,6 +18238,9 @@ onmessage = (e) => {
       remoteIsTcp_fn = function(remote) {
         return remote.address.startsWith("tcp:");
       };
+      _udpErrorLogMs = new WeakMap();
+      _udpErrorCount = new WeakMap();
+      _onUdpError = new WeakMap();
       _onDatagram = new WeakMap();
       _handleOnionDhtPk = new WeakSet();
       handleOnionDhtPk_fn = function(senderPublicKey, payload) {
@@ -17186,7 +18391,7 @@ onmessage = (e) => {
         __privateGet(this, _events).emit("friendRequest", request);
       };
       _emitOfflineFriendRequest = new WeakSet();
-      emitOfflineFriendRequest_fn = function(fromUserId, packet) {
+      emitOfflineFriendRequest_fn = async function(fromUserId, packet) {
         let helloText = "";
         let name = "";
         let description = "";
@@ -17230,22 +18435,51 @@ onmessage = (e) => {
           name,
           description
         });
-        __privateGet(this, _events).emit("friendRequest", request);
+        try {
+          await __privateMethod(this, _emitStored, emitStored_fn).call(this, "friendRequest", request, false);
+        } catch (error) {
+          if (__privateGet(this, _pendingFriendRequests).get(fromUserId) === request)
+            __privateGet(this, _pendingFriendRequests).delete(fromUserId);
+          __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `friendRequest listener failed for offline request from ${fromUserId}; it stays on the Express node: ${error.message}`);
+          throw error;
+        }
       };
       _onExpressFriendMessage = new WeakSet();
       onExpressFriendMessage_fn = function(fromUserId, packet, dedupKey, timestamp) {
         if (dedupKey && __privateGet(this, _deliveredTextIds).has(dedupKey)) {
           __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `dropping repeated offline message from ${fromUserId} (${dedupKey})`);
-          return;
+          return Promise.resolve();
         }
-        if (dedupKey)
-          __privateMethod(this, _rememberDeliveredTextId, rememberDeliveredTextId_fn).call(this, dedupKey);
-        __privateMethod(this, _emitOfflineFriendMessage, emitOfflineFriendMessage_fn).call(this, fromUserId, packet, expressTimeMs(timestamp));
+        if (dedupKey) {
+          const storing = __privateGet(this, _expressStoring).get(dedupKey);
+          if (storing) {
+            __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `offline message from ${fromUserId} (${dedupKey}) is being stored; this copy waits for it`);
+            return storing;
+          }
+        }
+        const done = __privateMethod(this, _emitOfflineFriendMessage, emitOfflineFriendMessage_fn).call(this, fromUserId, packet, expressTimeMs(timestamp), dedupKey).then(() => {
+          if (dedupKey)
+            __privateMethod(this, _rememberDeliveredTextId, rememberDeliveredTextId_fn).call(this, dedupKey);
+        });
+        if (dedupKey) {
+          __privateGet(this, _expressStoring).set(dedupKey, done);
+          const clear = () => {
+            if (__privateGet(this, _expressStoring).get(dedupKey) === done)
+              __privateGet(this, _expressStoring).delete(dedupKey);
+          };
+          done.then(clear, clear);
+        }
+        return done;
       };
       _emitOfflineFriendMessage = new WeakSet();
-      emitOfflineFriendMessage_fn = function(fromUserId, packet, atMs = Date.now()) {
+      emitOfflineFriendMessage_fn = async function(fromUserId, packet, atMs = Date.now(), offlineId) {
+        let decoded;
         try {
-          const decoded = decodeCarrierPacket(packet);
+          decoded = decodeCarrierPacket(packet);
+        } catch {
+          return;
+        }
+        {
           if (decoded.type === PACKET_TYPE_MAILBOX_PERMIT) {
             if (__privateGet(this, _mailbox)?.receive(fromUserId, decoded.data))
               __privateMethod(this, _noteAcceptProof, noteAcceptProof_fn).call(this, fromUserId, "offline-message");
@@ -17255,7 +18489,13 @@ onmessage = (e) => {
             return;
           }
           const text = new TextDecoder().decode(decoded.data);
-          if (__privateMethod(this, _noteAcceptProof, noteAcceptProof_fn).call(this, fromUserId, "offline-message")) {
+          let implicitAccept = false;
+          try {
+            implicitAccept = __privateMethod(this, _noteAcceptProof, noteAcceptProof_fn).call(this, fromUserId, "offline-message");
+          } catch (error) {
+            __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `implicit-accept check failed for ${fromUserId}: ${error.message}`);
+          }
+          if (implicitAccept) {
             __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `offline message from ${fromUserId} treated as implicit accept of our friend request; friend is now accepted, queueing DHT-PK announce`);
             try {
               const realPk = base58ToBytes(fromUserId);
@@ -17267,16 +18507,25 @@ onmessage = (e) => {
             } catch {
             }
           }
-          if (__privateMethod(this, _tryEmitBinaryInlineFile, tryEmitBinaryInlineFile_fn).call(this, fromUserId, decoded.data, "offline", atMs))
+          const stored2 = [];
+          if (__privateMethod(this, _tryEmitBinaryInlineFile, tryEmitBinaryInlineFile_fn).call(this, fromUserId, decoded.data, "offline", atMs, stored2)) {
+            await Promise.all(stored2);
             return;
-          if (parseDnft1Frame(decoded.data)) {
+          }
+          let dnft1 = false;
+          try {
+            dnft1 = !!parseDnft1Frame(decoded.data);
+          } catch {
+          }
+          if (dnft1) {
             __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `ignoring DNFT1 frame from ${fromUserId} on the express path`);
             return;
           }
-          if (__privateMethod(this, _tryEmitInlineFile, tryEmitInlineFile_fn).call(this, fromUserId, text, "offline", atMs))
+          if (__privateMethod(this, _tryEmitInlineFile, tryEmitInlineFile_fn).call(this, fromUserId, text, "offline", atMs, stored2)) {
+            await Promise.all(stored2);
             return;
-          void __privateMethod(this, _dispatchTextMessage, dispatchTextMessage_fn).call(this, { pubkey: fromUserId, text, via: "offline" }, atMs);
-        } catch {
+          }
+          await __privateMethod(this, _dispatchTextMessage, dispatchTextMessage_fn).call(this, { pubkey: fromUserId, text, via: "offline", ...offlineId ? { offlineId } : {} }, atMs);
         }
       };
       _discoverFriendRoutes = new WeakSet();
@@ -17840,6 +19089,7 @@ onmessage = (e) => {
               __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `session re-key desync for ${friendId} (no good decrypt in ${silentFor}ms; undecryptable packets still arriving) \u2014 tearing down to re-handshake`);
               __privateGet(this, _friendSessions).delete(friendId);
               __privateMethod(this, _setFriendOffline, setFriendOffline_fn).call(this, friendId);
+              __privateGet(this, _cookieRetryCount).delete(friendId);
               try {
                 const pk = base58ToBytes(friend.pubkey);
                 if (pk.length === 32)
@@ -17856,6 +19106,7 @@ onmessage = (e) => {
               __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `session timeout for ${friendId} (no ping in ${silentFor}ms, proven=${proven}; lastPingRecv=${session.lastPingRecvMs ?? "never"}) \u2014 tearing down to re-handshake`);
               __privateGet(this, _friendSessions).delete(friendId);
               __privateMethod(this, _setFriendOffline, setFriendOffline_fn).call(this, friendId);
+              __privateGet(this, _cookieRetryCount).delete(friendId);
               try {
                 const pk = base58ToBytes(friend.pubkey);
                 if (pk.length === 32)
@@ -17866,6 +19117,17 @@ onmessage = (e) => {
               } catch {
               }
               continue;
+            }
+            if (proven && silentFor >= PARALLEL_REHS_AFTER_MS && now - (session.parallelRehsMs ?? 0) >= PARALLEL_REHS_RETRY_MS) {
+              session.parallelRehsMs = now;
+              __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `parallel re-handshake for ${friendId} (silent ${silentFor}ms; current session kept)`);
+              try {
+                const pk = base58ToBytes(friend.pubkey);
+                if (pk.length === 32)
+                  __privateGet(this, _tcpRelays)?.requestRoute(pk);
+              } catch {
+              }
+              void __privateMethod(this, _initiateSession, initiateSession_fn).call(this, friendId, { parallel: true }).catch(() => void 0);
             }
             if (!session.lastPingSentMs || now - session.lastPingSentMs > FRIEND_PING_INTERVAL_MS) {
               await __privateMethod(this, _sendMessengerPacket, sendMessengerPacket_fn).call(this, friendId, PACKET_ID_ALIVE, new Uint8Array()).catch(() => {
@@ -18048,9 +19310,14 @@ onmessage = (e) => {
           return;
         }
         if (kind === PACKET_ID_KILL) {
+          const killed = __privateGet(this, _friendSessions).get(friendId);
           __privateGet(this, _friendSessions).delete(friendId);
           __privateMethod(this, _setFriendOffline, setFriendOffline_fn).call(this, friendId);
           __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `crypto kill received from ${friendId}, session torn down`);
+          if (killed && killed.handshakeSentMs === void 0 && // a session they opened and we answered
+          killed.friendDhtPublicKey && killed.friendRealPublicKey && !bytesEqual3(killed.friendDhtPublicKey, killed.friendRealPublicKey)) {
+            __privateMethod(this, _noteNativeResponderLoop, noteNativeResponderLoop_fn).call(this, friendId, "kill");
+          }
           return;
         }
         if (kind === PACKET_ID_ALIVE) {
@@ -18108,8 +19375,9 @@ onmessage = (e) => {
                   appVersion: decoded.appVersion
                 };
               }
-              if (decoded.avatarUrl || decoded.url || decoded.ens || decoded.extra) {
-                profileExt = { avatarUrl: decoded.avatarUrl, url: decoded.url, ens: decoded.ens, extra: decoded.extra };
+              const knowsExt = (decoded.protoVersion ?? 0) >= PROFILE_EXT_MIN_PROTO;
+              if (knowsExt || decoded.avatarUrl || decoded.url || decoded.ens || decoded.extra) {
+                profileExt = { avatarUrl: decoded.avatarUrl ?? "", url: decoded.url ?? "", ens: decoded.ens ?? "", extra: decoded.extra ?? "" };
               }
               const live2 = decoded.protoVersion || 0;
               const hadLive = __privateGet(this, _liveProto).get(friendId);
@@ -18125,7 +19393,7 @@ onmessage = (e) => {
             const newDescr = userInfoDescr ?? friend?.description;
             const newPunk = userInfoPunk ?? friend?.punkId;
             const metaChanged = friend != null && clientMeta != null && (friend.protoVersion !== clientMeta.protoVersion || friend.platform !== clientMeta.platform || friend.osVersion !== clientMeta.osVersion || friend.appVersion !== clientMeta.appVersion);
-            const profileChanged = friend != null && profileExt != null && (friend.avatarUrl !== profileExt.avatarUrl || friend.url !== profileExt.url || friend.ens !== profileExt.ens || friend.extra !== profileExt.extra);
+            const profileChanged = friend != null && profileExt != null && ((friend.avatarUrl ?? "") !== profileExt.avatarUrl || (friend.url ?? "") !== profileExt.url || (friend.ens ?? "") !== profileExt.ens || (friend.extra ?? "") !== profileExt.extra);
             if (friend && (friend.name !== newName || friend.description !== newDescr || friend.punkId !== newPunk || metaChanged || profileChanged)) {
               __privateGet(this, _friends).set(friendId, { ...friend, name: newName, description: newDescr, punkId: newPunk, ...clientMeta ?? {}, ...profileExt ?? {} });
               __privateMethod(this, _persistFriends, persistFriends_fn).call(this);
@@ -18419,7 +19687,7 @@ onmessage = (e) => {
       };
       _requestMissingReliablePackets = new WeakSet();
       requestMissingReliablePackets_fn = function(friendId, state) {
-        var _a;
+        var _a2;
         const ahead = state.recvAhead;
         if (!ahead || ahead.size === 0)
           return;
@@ -18440,7 +19708,7 @@ onmessage = (e) => {
         if (bytes.length === 0)
           return;
         state.lastRecvRequestMs = now;
-        (_a = __privateGet(this, _testRequestSink)) == null ? void 0 : _a.call(this, friendId, low, bytes);
+        (_a2 = __privateGet(this, _testRequestSink)) == null ? void 0 : _a2.call(this, friendId, low, bytes);
         void __privateMethod(this, _sendRequestPacket, sendRequestPacket_fn).call(this, friendId, state, bytes).catch(() => {
         });
       };
@@ -18574,8 +19842,7 @@ onmessage = (e) => {
       isRecentCopy_fn = function(pubkey, content, atMs) {
         if (RECENT_COPY_WINDOW_MS <= 0)
           return false;
-        const key2 = `${pubkey}
-${sha256Hex(new TextEncoder().encode(content))}`;
+        const key2 = __privateMethod(this, _recentCopyKey, recentCopyKey_fn).call(this, pubkey, content);
         const last = __privateGet(this, _recentContent).get(key2);
         const copy = last !== void 0 && Math.abs(atMs - last) <= RECENT_COPY_WINDOW_MS;
         __privateGet(this, _recentContent).delete(key2);
@@ -18591,8 +19858,55 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
         }
         return copy;
       };
+      _recentCopyKey = new WeakSet();
+      recentCopyKey_fn = function(pubkey, content) {
+        return `${pubkey}
+${sha256Hex(new TextEncoder().encode(content))}`;
+      };
+      _recentCopyUndo = new WeakSet();
+      recentCopyUndo_fn = function(pubkey, content) {
+        const key2 = __privateMethod(this, _recentCopyKey, recentCopyKey_fn).call(this, pubkey, content);
+        const prior = __privateGet(this, _recentContent).get(key2);
+        return () => {
+          if (prior === void 0)
+            __privateGet(this, _recentContent).delete(key2);
+          else
+            __privateGet(this, _recentContent).set(key2, prior);
+        };
+      };
+      _emitInlineFile = new WeakSet();
+      emitInlineFile_fn = function(event, stored2, undoCopy) {
+        if (!stored2) {
+          __privateGet(this, _events).emit("inlineFile", event);
+          return;
+        }
+        stored2.push(__privateMethod(this, _emitStored, emitStored_fn).call(this, "inlineFile", event, false).catch((error) => {
+          undoCopy?.();
+          __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `inlineFile from ${event.pubkey} ("${event.name}") not stored; it stays on the Express node: ${error.message}`);
+          throw error;
+        }));
+      };
+      _emitStored = new WeakSet();
+      emitStored_fn = async function(event, payload, requireListener) {
+        const listeners = __privateGet(this, _events).rawListeners(event);
+        if (listeners.length === 0) {
+          if (requireListener)
+            throw new Error(`no ${event} listener`);
+          return;
+        }
+        const results = await Promise.allSettled(listeners.map((listener) => {
+          try {
+            return Promise.resolve(listener.call(__privateGet(this, _events), payload));
+          } catch (error) {
+            return Promise.reject(error);
+          }
+        }));
+        const failed = results.find((r) => r.status === "rejected");
+        if (failed)
+          throw failed.reason;
+      };
       _tryEmitInlineFile = new WeakSet();
-      tryEmitInlineFile_fn = function(friendId, text, via, atMs = Date.now()) {
+      tryEmitInlineFile_fn = function(friendId, text, via, atMs = Date.now(), stored2) {
         const trimmed = text.replaceAll("\0", "").trim();
         if (!trimmed.startsWith("{") || !trimmed.includes('"fileName"') || !trimmed.includes('"data"')) {
           return false;
@@ -18605,18 +19919,20 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
           const ext = parsed.fileExtension ?? "";
           const name = parsed.fileName.endsWith(ext) ? parsed.fileName : parsed.fileName + ext;
           const fileId = sha256Hex(data);
-          if (__privateMethod(this, _isRecentCopy, isRecentCopy_fn).call(this, friendId, `f:${name}:${data.length}:${fileId}`, atMs)) {
+          const copyContent = `f:${name}:${data.length}:${fileId}`;
+          const undoCopy = stored2 ? __privateMethod(this, _recentCopyUndo, recentCopyUndo_fn).call(this, friendId, copyContent) : void 0;
+          if (__privateMethod(this, _isRecentCopy, isRecentCopy_fn).call(this, friendId, copyContent, atMs)) {
             __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `dropping a copy of a recent inline file from ${friendId}: "${name}" (${data.length} bytes, ${via})`);
             return true;
           }
-          __privateGet(this, _events).emit("inlineFile", {
+          __privateMethod(this, _emitInlineFile, emitInlineFile_fn).call(this, {
             pubkey: friendId,
             name,
             fileType: parsed.type,
             data,
             via,
             fileId
-          });
+          }, stored2, undoCopy);
           __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `inline file from ${friendId}: "${name}" (${data.length} bytes, ${via})`);
           return true;
         } catch {
@@ -18624,7 +19940,7 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
         }
       };
       _tryEmitBinaryInlineFile = new WeakSet();
-      tryEmitBinaryInlineFile_fn = function(friendId, bytes, via, atMs = Date.now()) {
+      tryEmitBinaryInlineFile_fn = function(friendId, bytes, via, atMs = Date.now(), stored2) {
         const envelope = unpackOfflineFile(bytes);
         if (!envelope)
           return false;
@@ -18633,18 +19949,20 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
           return true;
         }
         const fileId = sha256Hex(envelope.data);
-        if (__privateMethod(this, _isRecentCopy, isRecentCopy_fn).call(this, friendId, `f:${envelope.name}:${envelope.data.length}:${fileId}`, atMs)) {
+        const copyContent = `f:${envelope.name}:${envelope.data.length}:${fileId}`;
+        const undoCopy = stored2 ? __privateMethod(this, _recentCopyUndo, recentCopyUndo_fn).call(this, friendId, copyContent) : void 0;
+        if (__privateMethod(this, _isRecentCopy, isRecentCopy_fn).call(this, friendId, copyContent, atMs)) {
           __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `dropping a copy of a recent inline file (Android envelope) from ${friendId}: "${envelope.name}" (${envelope.data.length} bytes, ${via})`);
           return true;
         }
-        __privateGet(this, _events).emit("inlineFile", {
+        __privateMethod(this, _emitInlineFile, emitInlineFile_fn).call(this, {
           pubkey: friendId,
           name: envelope.name,
           fileType: inlineFileTypeFor(envelope.name, envelope.contentType),
           data: envelope.data,
           via,
           fileId
-        });
+        }, stored2, undoCopy);
         __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `inline file (Android envelope) from ${friendId}: "${envelope.name}" (${envelope.data.length} bytes, ${via})`);
         return true;
       };
@@ -18709,12 +20027,12 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
           return;
         __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `retransmit request from ${friendId}: resending ${requested.length} packet(s) [${requested.slice(0, 8).join(",")}${requested.length > 8 ? ",\u2026" : ""}]`);
         void (async () => {
-          var _a;
+          var _a2;
           for (const num of requested) {
             const payload = session.sendArray?.get(num);
             if (!payload)
               continue;
-            (_a = __privateGet(this, _testResendSink)) == null ? void 0 : _a.call(this, friendId, num, payload);
+            (_a2 = __privateGet(this, _testResendSink)) == null ? void 0 : _a2.call(this, friendId, num, payload);
             try {
               await __privateMethod(this, _resendReliablePacket, resendReliablePacket_fn).call(this, friendId, session, num, payload);
             } catch {
@@ -18963,8 +20281,19 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
         void mailbox.start().catch((e) => __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `mailbox start failed: ${e.message}`));
         return mailbox;
       };
+      _rearmProfile = new WeakSet();
+      rearmProfile_fn = function(friendId) {
+        __privateGet(this, _profileSentTo).delete(friendId);
+        const profileRetry = __privateGet(this, _profileRetryTimers).get(friendId);
+        if (profileRetry)
+          clearTimeout(profileRetry);
+        __privateGet(this, _profileRetryTimers).delete(friendId);
+        __privateGet(this, _profileRetryAttempts).delete(friendId);
+      };
       _sendProfileAndGreeting = new WeakSet();
       sendProfileAndGreeting_fn = function(friendId) {
+        if (!__privateGet(this, _friends).has(friendId))
+          return;
         if (!__privateGet(this, _profileSentTo).has(friendId)) {
           __privateGet(this, _profileSentTo).add(friendId);
           void (async () => {
@@ -19335,7 +20664,7 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
         const relayValid = relayOctets && relayOctets.length === 4 && !relayOctets.some((o) => Number.isNaN(o));
         const lanIp = getPhysicalLanAddresses().find((ip) => isPrivateAddress(ip));
         const lanOctets = lanIp ? lanIp.split(".").map((s) => parseInt(s, 10)) : void 0;
-        const lanPort = lanIp && _wslHostAddrsCache.has(lanIp) ? srflx.port : __privateGet(this, _udp).localPort() ?? 0;
+        const lanPort = lanIp && _wslHostAddrsCache.has(lanIp) ? srflx.port : __privateMethod(this, _udpSendPort, udpSendPort_fn).call(this);
         const lanValid = !!lanOctets && lanOctets.length === 4 && !lanOctets.some((o) => Number.isNaN(o)) && lanPort > 0;
         const size = lanValid ? 18 : relayValid ? 12 : 6;
         const payload = new Uint8Array(size);
@@ -19521,8 +20850,58 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
         }
         return [...sameLan, ...publicCandidates, ...otherPrivate].slice(0, 8);
       };
+      _noteNativeResponderLoop = new WeakSet();
+      noteNativeResponderLoop_fn = function(friendId, why) {
+        if (__privateGet(this, _opts3).tcpOnlyBootstrap !== true)
+          return false;
+        const now = Date.now();
+        let s = __privateGet(this, _ownSessionLoop).get(friendId);
+        if (!s) {
+          s = { events: [], level: 0, nextAllowedMs: 0, lastTriggerMs: 0 };
+          __privateGet(this, _ownSessionLoop).set(friendId, s);
+        }
+        if (s.level > 0 && now - s.lastTriggerMs > OWN_SESSION_BACKOFF_MAX_MS)
+          s.level = 0;
+        s.events = s.events.filter((t) => now - t <= OWN_SESSION_LOOP_WINDOW_MS);
+        s.events.push(now);
+        if (s.events.length < OWN_SESSION_LOOP_COUNT || now < s.nextAllowedMs)
+          return false;
+        const backoff = Math.min(OWN_SESSION_BACKOFF_MS * 2 ** s.level, OWN_SESSION_BACKOFF_MAX_MS);
+        __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `own session: native friend ${friendId} re-keyed/killed ${s.events.length} sessions we answered in ${Math.round((now - s.events[0]) / 1e3)}s (last: ${why}, tcp-only) \u2014 opening our own; next no sooner than ${Math.round(backoff / 1e3)}s`);
+        s.level += 1;
+        s.lastTriggerMs = now;
+        s.nextAllowedMs = now + backoff;
+        s.events = [];
+        __privateGet(this, _ownSessionUntil).set(friendId, now + OWN_SESSION_HOLD_MS);
+        const old = __privateGet(this, _friendSessions).get(friendId);
+        if (__privateGet(this, _friendSessions).delete(friendId))
+          __privateMethod(this, _setFriendOffline, setFriendOffline_fn).call(this, friendId);
+        const dhtPk = __privateGet(this, _friendDhtKeys).get(friendId) ?? old?.friendDhtPublicKey;
+        if (dhtPk) {
+          __privateGet(this, _friendSessions).set(friendId, {
+            ourSessionKeyPair: createEphemeralKeyPair(),
+            ourBaseNonce: randomBytes2(24),
+            friendRealPublicKey: old?.friendRealPublicKey,
+            friendDhtPublicKey: dhtPk,
+            ...old?.hasTcpRoute ? { hasTcpRoute: true } : {}
+          });
+        }
+        __privateGet(this, _initiateDeferSinceMs).delete(friendId);
+        void __privateMethod(this, _initiateSession, initiateSession_fn).call(this, friendId).catch(() => void 0);
+        return true;
+      };
+      _ownSessionHeld = new WeakSet();
+      ownSessionHeld_fn = function(friendId) {
+        const until = __privateGet(this, _ownSessionUntil).get(friendId);
+        if (until === void 0)
+          return false;
+        if (Date.now() < until)
+          return true;
+        __privateGet(this, _ownSessionUntil).delete(friendId);
+        return false;
+      };
       _initiateSession = new WeakSet();
-      initiateSession_fn = async function(friendId) {
+      initiateSession_fn = async function(friendId, opts) {
         if (!__privateGet(this, _keyPair2) || !__privateGet(this, _cookieSymmetricKey)) {
           return false;
         }
@@ -19531,8 +20910,13 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
           return false;
         }
         let session = __privateGet(this, _friendSessions).get(friendId);
-        if (session?.established) {
+        const parallel = opts?.parallel === true && session?.established === true;
+        if (session?.established && !parallel) {
           return true;
+        }
+        if (parallel && session) {
+          session.pendingEcho = void 0;
+          session.handshakeSentMs = void 0;
         }
         if (session && session.pendingEcho !== void 0) {
           return false;
@@ -19568,7 +20952,7 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
             break;
           }
         }
-        if (pkCmp < 0) {
+        if (pkCmp < 0 && !parallel && !__privateMethod(this, _ownSessionHeld, ownSessionHeld_fn).call(this, friendId)) {
           const firstDefer = __privateGet(this, _initiateDeferSinceMs).get(friendId);
           const now = Date.now();
           if (firstDefer === void 0) {
@@ -19602,7 +20986,7 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
         session.friendDhtPublicKey = friendDhtPk;
         if (tcpAvailable)
           session.hasTcpRoute = true;
-        if (connectCandidates.length > 0) {
+        if (connectCandidates.length > 0 && !parallel) {
           __privateMethod(this, _adoptRemote, adoptRemote_fn).call(this, session, connectCandidates[0].host, connectCandidates[0].port);
           const endpointKey = `${connectCandidates[0].host}:${connectCandidates[0].port}`;
           if (__privateGet(this, _lastEndpointSelectedKey).get(friendId) !== endpointKey) {
@@ -19645,7 +21029,7 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
             }
           }
           let selfSent = 0;
-          if (LAN_SELF_PROBE_ENABLED && (__privateGet(this, _cookieRetryCount).get(friendId) ?? 0) >= 1) {
+          if (LAN_SELF_PROBE_ENABLED && ((__privateGet(this, _cookieRetryCount).get(friendId) ?? 0) >= 1 || parallel)) {
             const ourLocalPort = __privateGet(this, _udp).localPort();
             const lanDiscovery = new Uint8Array(33);
             lanDiscovery[0] = NET_PACKET_LAN_DISCOVERY;
@@ -19899,7 +21283,7 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
           friendId = probed.friendId;
         } else {
           for (const [fid, session2] of __privateGet(this, _friendSessions)) {
-            if (session2.established)
+            if (session2.established && !__privateMethod(this, _sessionSilentFor, sessionSilentFor_fn).call(this, session2, PARALLEL_REHS_AFTER_MS))
               continue;
             if (session2.endpointCandidates?.some((c) => c.host === host && c.port === port)) {
               friendId = fid;
@@ -19909,35 +21293,102 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
         }
         if (!friendId)
           return;
+        if (senderId === friendId)
+          return;
         for (const [fid, s] of __privateGet(this, _friendSessions)) {
           if (fid === friendId || !s.established || !s.friendDhtPublicKey)
             continue;
           if (Buffer2.from(s.friendDhtPublicKey).equals(Buffer2.from(senderDhtPk)))
             return;
         }
-        const byDht = __privateMethod(this, _friendByDhtPk, friendByDhtPk_fn).call(this, senderId);
-        if (byDht && byDht.friendId !== friendId) {
-          const otherSession = __privateGet(this, _friendSessions).get(byDht.friendId);
-          if (otherSession?.established)
-            return;
-          __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `dht_key_steal ${senderId} from=${byDht.friendId} to=${friendId} (other unestablished)`);
-          if (otherSession?.friendDhtPublicKey && Buffer2.from(otherSession.friendDhtPublicKey).equals(Buffer2.from(senderDhtPk))) {
-            otherSession.friendDhtPublicKey = void 0;
-          }
-          __privateGet(this, _friendDhtKeys).delete(byDht.friendId);
-        }
-        if (senderId === friendId)
-          return;
         const session = __privateGet(this, _friendSessions).get(friendId);
-        if (!session || session.established)
+        if (!session)
+          return;
+        if (session.established && !__privateMethod(this, _sessionSilentFor, sessionSilentFor_fn).call(this, session, PARALLEL_REHS_AFTER_MS))
           return;
         const current = session.friendDhtPublicKey;
         if (current && Buffer2.from(current).equals(Buffer2.from(senderDhtPk)))
           return;
-        __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `dht_key_refreshed friend=${friendId} via=${key2} old=${current ? carrierIdFromPublicKey(current) : "none"} new=${senderId}`);
-        __privateMethod(this, _cacheFriendRemote, cacheFriendRemote_fn).call(this, friendId, host, port, void 0, senderDhtPk);
-        __privateGet(this, _cookieRetryCount).delete(friendId);
-        void __privateMethod(this, _initiateSession, initiateSession_fn).call(this, friendId).catch(() => void 0);
+        __privateMethod(this, _startDhtKeyTrial, startDhtKeyTrial_fn).call(this, friendId, session, senderDhtPk, host, port);
+      };
+      _sessionSilentFor = new WeakSet();
+      sessionSilentFor_fn = function(session, ms2) {
+        const lastAlive = session.lastPingRecvMs ?? session.sessionEstablishedAtMs;
+        return lastAlive !== void 0 && Date.now() - lastAlive >= ms2;
+      };
+      _startDhtKeyTrial = new WeakSet();
+      startDhtKeyTrial_fn = function(friendId, session, dhtPk, host, port) {
+        if (!__privateGet(this, _keyPair2))
+          return;
+        const now = Date.now();
+        const prev = session.dhtKeyTrial;
+        if (prev && now - prev.sentMs < DHT_KEY_TRIAL_TTL_MS)
+          return;
+        const echo = randomBigUint64();
+        session.dhtKeyTrial = { dhtPk: new Uint8Array(dhtPk), host, port, echo, sentMs: now };
+        const packet = createCookieRequest({
+          senderRealPublicKey: __privateGet(this, _keyPair2).publicKey,
+          senderDhtPublicKey: __privateGet(this, _keyPair2).publicKey,
+          senderDhtSecretKey: __privateGet(this, _keyPair2).secretKey,
+          receiverDhtPublicKey: dhtPk,
+          echo
+        });
+        __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `dht_key_trial friend=${friendId} via=${host}:${port} key=${carrierIdFromPublicKey(dhtPk)} (unproven \u2014 cookie only)`);
+        void __privateMethod(this, _sendPacket, sendPacket_fn).call(this, packet, { host, port }).catch((error) => {
+          __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `dht_key_trial send failed for ${friendId}: ${error.message}`);
+        });
+      };
+      _handleDhtKeyTrialCookieResponse = new WeakSet();
+      handleDhtKeyTrialCookieResponse_fn = function(packet, remote) {
+        if (!__privateGet(this, _keyPair2) || !__privateGet(this, _cookieSymmetricKey) || __privateMethod(this, _remoteIsTcp, remoteIsTcp_fn).call(this, remote))
+          return false;
+        const now = Date.now();
+        for (const [friendId, session] of __privateGet(this, _friendSessions)) {
+          const trial = session.dhtKeyTrial;
+          if (!trial)
+            continue;
+          let realPk = session.friendRealPublicKey;
+          if (!realPk) {
+            try {
+              realPk = base58ToBytes(friendId);
+            } catch {
+              continue;
+            }
+            if (realPk.length !== 32)
+              continue;
+          }
+          if (now - trial.sentMs > DHT_KEY_TRIAL_TTL_MS) {
+            session.dhtKeyTrial = void 0;
+            continue;
+          }
+          const opened = openCookieResponse(packet, {
+            receiverDhtPublicKey: trial.dhtPk,
+            senderDhtSecretKey: __privateGet(this, _keyPair2).secretKey
+          });
+          if (!opened || opened.echo !== trial.echo)
+            continue;
+          session.dhtKeyTrial = void 0;
+          const handshake = createCryptoHandshake({
+            recipientCookie: opened.cookie,
+            baseNonce: session.ourBaseNonce,
+            sessionPublicKey: session.ourSessionKeyPair.publicKey,
+            senderRealSecretKey: __privateGet(this, _keyPair2).secretKey,
+            senderRealPublicKey: __privateGet(this, _keyPair2).publicKey,
+            senderDhtPublicKey: __privateGet(this, _keyPair2).publicKey,
+            receiverRealPublicKey: realPk,
+            receiverDhtPublicKey: trial.dhtPk,
+            localCookieSymmetricKey: __privateGet(this, _cookieSymmetricKey)
+          });
+          session.handshakeSentMs = now;
+          if (session.established)
+            session.ourChainHandshakeMs = now;
+          __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `dht_key_trial cookie_recv friend=${friendId} from=${remote.address}:${remote.port} \u2014 handshake sent (sealed to the real key)`);
+          void __privateMethod(this, _sendPacket, sendPacket_fn).call(this, handshake, { host: remote.address, port: remote.port }).catch((error) => {
+            __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `dht_key_trial handshake send failed for ${friendId}: ${error.message}`);
+          });
+          return true;
+        }
+        return false;
       };
       _sendDhtGetNodes = new WeakSet();
       sendDhtGetNodes_fn = async function(node, targetPublicKey) {
@@ -20103,8 +21554,8 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
           }
         }
         const packed = [];
-        const ourUdpPort = __privateGet(this, _udp)?.localPort();
-        if (ourUdpPort && ourUdpPort > 0) {
+        const ourUdpPort = __privateMethod(this, _udpSendPort, udpSendPort_fn).call(this);
+        if (ourUdpPort > 0) {
           const ourDhtPk = __privateGet(this, _keyPair2)?.publicKey;
           if (ourDhtPk && ourDhtPk.length === 32) {
             try {
@@ -20258,8 +21709,23 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
           status: "disconnected"
         });
       };
+      _onionCanSend = new WeakSet();
+      onionCanSend_fn = function() {
+        return __privateMethod(this, _udpUsable, udpUsable_fn).call(this) || (__privateGet(this, _tcpRelays)?.connectedCount() ?? 0) > 0;
+      };
+      _waitForFirstRelay = new WeakSet();
+      waitForFirstRelay_fn = async function(ms2) {
+        const deadline2 = Date.now() + ms2;
+        while (Date.now() < deadline2 && (__privateGet(this, _tcpRelays)?.connectedCount() ?? 0) === 0 && __privateGet(this, _started)) {
+          await sleep(Math.min(100, Math.max(1, deadline2 - Date.now())));
+        }
+      };
       _sendAnnounceAndWait = new WeakSet();
       sendAnnounceAndWait_fn = async function(opts) {
+        if (!__privateMethod(this, _onionCanSend, onionCanSend_fn).call(this)) {
+          __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `announce to ${opts.node.host}:${opts.node.port} not sent: no UDP and no relay up`);
+          return void 0;
+        }
         __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `announce request target=${opts.node.host}:${opts.node.port} searchEqSender=${bytesEqual3(opts.searchPublicKey, opts.senderPublicKey)} dataKeyZero=${isAllZero(opts.dataPublicKey)}`);
         const request = createOnionAnnounceRequest({
           senderPublicKey: opts.senderPublicKey,
@@ -20279,6 +21745,7 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
           });
           const routeUsed = await __privateMethod(this, _sendThroughOnionPath, sendThroughOnionPath_fn).call(this, request, opts.node, 0, forcedPath);
           const response = await waiter;
+          __privateMethod(this, _noteRelayedHops, noteRelayedHops_fn).call(this, routeUsed, !!response, nodeId);
           if (response) {
             __privateMethod(this, _recordNodeSuccess, recordNodeSuccess_fn).call(this, nodeId);
             __privateGet(this, _announceRouteUsed).set(nodeId, routeUsed);
@@ -20304,6 +21771,7 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
           });
           const routeUsed = await __privateMethod(this, _sendThroughOnionPath, sendThroughOnionPath_fn).call(this, request, opts.node, attempt);
           const response = await waiter;
+          __privateMethod(this, _noteRelayedHops, noteRelayedHops_fn).call(this, routeUsed, !!response, nodeId);
           if (response) {
             __privateMethod(this, _recordNodeSuccess, recordNodeSuccess_fn).call(this, nodeId);
             __privateGet(this, _announceRouteUsed).set(nodeId, routeUsed);
@@ -20318,47 +21786,48 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
         }
         return void 0;
       };
+      _announceWaiters = new WeakMap();
+      _onAnnounceDatagram = new WeakMap();
       _waitForAnnounceResponse = new WeakSet();
       waitForAnnounceResponse_fn = async function(node, sendBack, openOpts) {
+        const key2 = bytesToHex2(sendBack);
         return new Promise((resolve2) => {
           const timeout = setTimeout(() => {
             cleanup();
             resolve2(void 0);
           }, ANNOUNCE_WAIT_TIMEOUT_MS);
-          const onDatagram = ({ data, remote }) => {
-            const source = `${remote.address}:${remote.port}`;
-            const packet = stripCarrierMagic(data);
-            if (packet.length === 0 || packet[0] !== NET_PACKET_ONION_ANNOUNCE_RESPONSE) {
-              return;
-            }
-            const SEND_BACK_OFFSET = 1;
-            const SEND_BACK_LEN = 8;
-            if (packet.length < SEND_BACK_OFFSET + SEND_BACK_LEN) {
-              return;
-            }
-            const incoming = packet.subarray(SEND_BACK_OFFSET, SEND_BACK_OFFSET + SEND_BACK_LEN);
-            if (!bytesEqual3(incoming, sendBack)) {
-              return;
-            }
+          const onResponse = (packet, source) => {
             const opened = openOnionAnnounceResponse(packet, openOpts);
             if (!opened) {
               __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `announce response decrypt failed from ${source}`);
-              return;
+              return false;
             }
             __privateMethod(this, _recordNodeSuccess, recordNodeSuccess_fn).call(this, source);
             __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `announce response accepted from ${source}`);
             cleanup();
             resolve2(opened);
+            return true;
           };
           const cleanup = () => {
             clearTimeout(timeout);
-            __privateGet(this, _udp).off("datagram", onDatagram);
+            const set2 = __privateGet(this, _announceWaiters).get(key2);
+            set2?.delete(onResponse);
+            if (set2 && set2.size === 0)
+              __privateGet(this, _announceWaiters).delete(key2);
           };
-          __privateGet(this, _udp).on("datagram", onDatagram);
+          let set = __privateGet(this, _announceWaiters).get(key2);
+          if (!set) {
+            set = /* @__PURE__ */ new Set();
+            __privateGet(this, _announceWaiters).set(key2, set);
+          }
+          set.add(onResponse);
         });
       };
+      _testSendTap = new WeakMap();
       _sendPacket = new WeakSet();
       sendPacket_fn = async function(packet, node) {
+        var _a2;
+        (_a2 = __privateGet(this, _testSendTap)) == null ? void 0 : _a2.call(this, packet, node);
         __privateMethod(this, _tracePacket, tracePacket_fn).call(this, "tx", packet, node);
         const wrapped = concatBytes([Uint8Array.of(105, 118, 101, 103), packet]);
         await __privateGet(this, _udp).send(Buffer2.from(wrapped), node.host, node.port);
@@ -20379,6 +21848,16 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
         __privateGet(this, _onionHopKeyCache).delete(id);
         __privateGet(this, _onionHopKeyCache).set(id, { keys, madeMs: now });
         return keys;
+      };
+      _udpSendPort = new WeakSet();
+      udpSendPort_fn = function() {
+        if (__privateGet(this, _opts3).tcpOnlyBootstrap)
+          return 0;
+        return __privateGet(this, _udp)?.localPort() ?? 0;
+      };
+      _udpUsable = new WeakSet();
+      udpUsable_fn = function() {
+        return __privateMethod(this, _udpSendPort, udpSendPort_fn).call(this) > 0;
       };
       _sendOnionOverRelays = new WeakSet();
       sendOnionOverRelays_fn = function(nodeB, nodeC, nodeD, payloadForNodeD) {
@@ -20407,7 +21886,16 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
       };
       _sendThroughOnionPath = new WeakSet();
       sendThroughOnionPath_fn = async function(payloadForNodeD, nodeD, pathOffset = 0, forcedPath) {
-        const udpUsable = (__privateGet(this, _udp)?.localPort() ?? 0) > 0;
+        const udpUsable = __privateMethod(this, _udpUsable, udpUsable_fn).call(this);
+        if (!udpUsable && __privateGet(this, _tcpRelays) && __privateGet(this, _tcpRelays).connectedCount() > 0) {
+          const hops = forcedPath && forcedPath !== "direct" ? forcedPath : __privateMethod(this, _pickRelayedHops, pickRelayedHops_fn).call(this, nodeD);
+          if (hops) {
+            __privateMethod(this, _sendOnionOverRelays, sendOnionOverRelays_fn).call(this, hops.nodeB, hops.nodeC, nodeD, payloadForNodeD);
+            return hops;
+          }
+          __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `no route for ${nodeD.host}:${nodeD.port} \u2014 fewer than two onion hops`);
+          return "direct";
+        }
         const path = forcedPath === "direct" ? void 0 : forcedPath ?? __privateMethod(this, _selectOnionPath, selectOnionPath_fn).call(this, nodeD, pathOffset);
         if (!path) {
           const hops = __privateGet(this, _tcpRelays) && __privateGet(this, _tcpRelays).connectedCount() > 0 ? __privateMethod(this, _selectTcpOnionHops, selectTcpOnionHops_fn).call(this, nodeD, pathOffset) : void 0;
@@ -20545,6 +22033,57 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
           __privateGet(this, _pkBytesCache).set(node.pk, v);
         }
         return v;
+      };
+      _pickRelayedHops = new WeakSet();
+      pickRelayedHops_fn = function(nodeD, now = Date.now()) {
+        const pool = __privateMethod(this, _onionCandidatePool, onionCandidatePool_fn).call(this, nodeD);
+        if (pool.length < 2)
+          return void 0;
+        const suspect = (x) => {
+          const h = __privateGet(this, _relayedHopFails).get(`${x.node.host}:${x.node.port}`);
+          return !!h && h.fails >= RELAYED_HOP_SUSPECT_FAILS && now - h.lastFailMs < RELAYED_HOP_SUSPECT_MS;
+        };
+        const proven = (x) => now - (__privateGet(this, _relayedHopOkMs).get(`${x.node.host}:${x.node.port}`) ?? -Infinity) < RELAYED_HOP_SUSPECT_MS;
+        const usable = pool.filter((x) => !suspect(x));
+        const base2 = usable.length >= 2 ? usable : pool;
+        const good = base2.filter(proven);
+        const from2 = good.length >= 2 ? good.slice(0, RELAYED_HOP_CHOICES) : base2.slice(0, 3);
+        const n = from2.length;
+        const k = __privateWrapper(this, _relayedHopRotation)._++ % (n * (n - 1));
+        const bIdx = k % n;
+        const b = from2[bIdx];
+        const c = from2[(bIdx + 1 + Math.floor(k / n) % (n - 1)) % n];
+        const hop = (x) => ({
+          node: x.node,
+          host: x.node.host,
+          port: x.node.port,
+          publicKey: x.publicKey
+        });
+        return { nodeA: { node: b.node, publicKey: b.publicKey }, nodeB: hop(b), nodeC: hop(c) };
+      };
+      _noteRelayedHops = new WeakSet();
+      noteRelayedHops_fn = function(route, answered, targetId) {
+        if (route === "direct" || __privateMethod(this, _udpUsable, udpUsable_fn).call(this))
+          return;
+        if (!answered && targetId !== void 0) {
+          const lastOk = __privateGet(this, _nodeHealth).get(targetId)?.lastOkMs ?? 0;
+          if (Date.now() - lastOk >= RELAYED_HOP_SUSPECT_MS)
+            return;
+        }
+        for (const h of [route.nodeB, route.nodeC]) {
+          const id = `${h.host}:${h.port}`;
+          if (answered) {
+            __privateGet(this, _relayedHopFails).delete(id);
+            __privateGet(this, _relayedHopOkMs).set(id, Date.now());
+          } else {
+            const prev = __privateGet(this, _relayedHopFails).get(id);
+            __privateGet(this, _relayedHopFails).set(id, { fails: (prev?.fails ?? 0) + 1, lastFailMs: Date.now() });
+          }
+        }
+        if (__privateGet(this, _relayedHopFails).size > 2 * MAX_KNOWN_NODES)
+          __privateGet(this, _relayedHopFails).clear();
+        if (__privateGet(this, _relayedHopOkMs).size > 2 * MAX_KNOWN_NODES)
+          __privateGet(this, _relayedHopOkMs).clear();
       };
       _selectTcpOnionHops = new WeakSet();
       selectTcpOnionHops_fn = function(nodeD, pathOffset = 0) {
@@ -22487,6 +24026,46 @@ ${ts}`);
     return normalizeExpressNodes(cfg.expressNodes);
   }
 
+  // src/offline-seen.js
+  init_buffer_global();
+  init_process_global();
+  init_worker_timers();
+  var OFFLINE_SEEN_KEY = "offline-seen";
+  var MAX_AGE_MS = 30 * 24 * 3600 * 1e3;
+  var MAX_IDS = 5e3;
+  function createOfflineSeen({ kvGet: kvGet3, kvPut: kvPut3, key: key2 = OFFLINE_SEEN_KEY, now = () => Date.now() }) {
+    let seen = null;
+    const load = async () => {
+      if (seen)
+        return seen;
+      const raw = await kvGet3(key2);
+      seen = new Map(raw && typeof raw === "object" ? Object.entries(raw) : []);
+      return seen;
+    };
+    const k = (peer, id) => `${peer}|${id}`;
+    return {
+      async has(peer, id) {
+        if (!id)
+          return false;
+        return (await load()).has(k(peer, id));
+      },
+      /** Durable when it resolves; rejects when the write fails. */
+      async add(peer, id) {
+        if (!id)
+          return;
+        const m = await load();
+        const t = now();
+        m.set(k(peer, id), t);
+        for (const [x, at] of m)
+          if (t - at > MAX_AGE_MS)
+            m.delete(x);
+        while (m.size > MAX_IDS)
+          m.delete(m.keys().next().value);
+        await kvPut3(key2, Object.fromEntries(m));
+      }
+    };
+  }
+
   // src/doorbell.js
   init_buffer_global();
   init_process_global();
@@ -23493,7 +25072,7 @@ ${ts}`);
      * @private
      */
     _create() {
-      var _a;
+      var _a2;
       const opts = pick(this._opts, "agent", "pfx", "key", "passphrase", "cert", "ca", "ciphers", "rejectUnauthorized", "autoUnref");
       opts.xdomain = !!this._opts.xd;
       const xhr = this._xhr = this.createRequest(opts);
@@ -23520,7 +25099,7 @@ ${ts}`);
           xhr.setRequestHeader("Accept", "*/*");
         } catch (e) {
         }
-        (_a = this._opts.cookieJar) === null || _a === void 0 ? void 0 : _a.addCookies(xhr);
+        (_a2 = this._opts.cookieJar) === null || _a2 === void 0 ? void 0 : _a2.addCookies(xhr);
         if ("withCredentials" in xhr) {
           xhr.withCredentials = this._opts.withCredentials;
         }
@@ -23528,9 +25107,9 @@ ${ts}`);
           xhr.timeout = this._opts.requestTimeout;
         }
         xhr.onreadystatechange = () => {
-          var _a2;
+          var _a3;
           if (xhr.readyState === 3) {
-            (_a2 = this._opts.cookieJar) === null || _a2 === void 0 ? void 0 : _a2.parseCookies(
+            (_a3 = this._opts.cookieJar) === null || _a3 === void 0 ? void 0 : _a3.parseCookies(
               // @ts-ignore
               xhr.getResponseHeader("set-cookie")
             );
@@ -23817,8 +25396,8 @@ ${ts}`);
       }
     }
     doClose() {
-      var _a;
-      (_a = this._transport) === null || _a === void 0 ? void 0 : _a.close();
+      var _a2;
+      (_a2 = this._transport) === null || _a2 === void 0 ? void 0 : _a2.close();
     }
   };
 
@@ -23902,7 +25481,7 @@ ${ts}`);
   }
   var Socket = class _Socket extends Emitter {
     constructor(uri, opts = {}) {
-      var _a, _b;
+      var _a2, _b;
       super();
       this.binaryType = defaultBinaryType;
       this.writeBuffer = [];
@@ -23936,7 +25515,7 @@ ${ts}`);
       if (opts.transportImplementations && opts.transports) {
         throw new Error("specifying both 'transportImplementations' and 'transports' options is not supported");
       }
-      if (opts.transportImplementations || ((_a = opts.transports) === null || _a === void 0 ? void 0 : _a.length) && typeof opts.transports[0] === "function") {
+      if (opts.transportImplementations || ((_a2 = opts.transports) === null || _a2 === void 0 ? void 0 : _a2.length) && typeof opts.transports[0] === "function") {
         this.transports = [];
         this._transportsByName = /* @__PURE__ */ Object.create(null);
         ((_b = opts.transportImplementations) !== null && _b !== void 0 ? _b : opts.transports).forEach((t) => {
@@ -25076,7 +26655,7 @@ ${ts}`);
      * @return self
      */
     emit(ev, ...args) {
-      var _a, _b, _c;
+      var _a2, _b, _c;
       if (RESERVED_EVENTS2.hasOwnProperty(ev)) {
         throw new Error('"' + ev.toString() + '" is a reserved event name');
       }
@@ -25097,7 +26676,7 @@ ${ts}`);
         this._registerAckCallback(id, ack);
         packet.id = id;
       }
-      const isTransportWritable = (_b = (_a = this.io.engine) === null || _a === void 0 ? void 0 : _a.transport) === null || _b === void 0 ? void 0 : _b.writable;
+      const isTransportWritable = (_b = (_a2 = this.io.engine) === null || _a2 === void 0 ? void 0 : _a2.transport) === null || _b === void 0 ? void 0 : _b.writable;
       const isConnected = this.connected && !((_c = this.io.engine) === null || _c === void 0 ? void 0 : _c._hasPingExpired());
       const discardPacket = this.flags.volatile && !isTransportWritable;
       if (discardPacket) {
@@ -25114,8 +26693,8 @@ ${ts}`);
      * @private
      */
     _registerAckCallback(id, ack) {
-      var _a;
-      const timeout = (_a = this.flags.timeout) !== null && _a !== void 0 ? _a : this._opts.ackTimeout;
+      var _a2;
+      const timeout = (_a2 = this.flags.timeout) !== null && _a2 !== void 0 ? _a2 : this._opts.ackTimeout;
       if (timeout === void 0) {
         this.acks[id] = ack;
         return;
@@ -25735,7 +27314,7 @@ ${ts}`);
   // node_modules/socket.io-client/build/esm/manager.js
   var Manager = class extends Emitter {
     constructor(uri, opts) {
-      var _a;
+      var _a2;
       super();
       this.nsps = {};
       this.subs = [];
@@ -25751,7 +27330,7 @@ ${ts}`);
       this.reconnectionAttempts(opts.reconnectionAttempts || Infinity);
       this.reconnectionDelay(opts.reconnectionDelay || 1e3);
       this.reconnectionDelayMax(opts.reconnectionDelayMax || 5e3);
-      this.randomizationFactor((_a = opts.randomizationFactor) !== null && _a !== void 0 ? _a : 0.5);
+      this.randomizationFactor((_a2 = opts.randomizationFactor) !== null && _a2 !== void 0 ? _a2 : 0.5);
       this.backoff = new Backoff({
         min: this.reconnectionDelay(),
         max: this.reconnectionDelayMax(),
@@ -25783,27 +27362,27 @@ ${ts}`);
       return this;
     }
     reconnectionDelay(v) {
-      var _a;
+      var _a2;
       if (v === void 0)
         return this._reconnectionDelay;
       this._reconnectionDelay = v;
-      (_a = this.backoff) === null || _a === void 0 ? void 0 : _a.setMin(v);
+      (_a2 = this.backoff) === null || _a2 === void 0 ? void 0 : _a2.setMin(v);
       return this;
     }
     randomizationFactor(v) {
-      var _a;
+      var _a2;
       if (v === void 0)
         return this._randomizationFactor;
       this._randomizationFactor = v;
-      (_a = this.backoff) === null || _a === void 0 ? void 0 : _a.setJitter(v);
+      (_a2 = this.backoff) === null || _a2 === void 0 ? void 0 : _a2.setJitter(v);
       return this;
     }
     reconnectionDelayMax(v) {
-      var _a;
+      var _a2;
       if (v === void 0)
         return this._reconnectionDelayMax;
       this._reconnectionDelayMax = v;
-      (_a = this.backoff) === null || _a === void 0 ? void 0 : _a.setMax(v);
+      (_a2 = this.backoff) === null || _a2 === void 0 ? void 0 : _a2.setMax(v);
       return this;
     }
     timeout(v) {
@@ -26019,9 +27598,9 @@ ${ts}`);
      * @private
      */
     onclose(reason, description) {
-      var _a;
+      var _a2;
       this.cleanup();
-      (_a = this.engine) === null || _a === void 0 ? void 0 : _a.close();
+      (_a2 = this.engine) === null || _a2 === void 0 ? void 0 : _a2.close();
       this.backoff.reset();
       this._readyState = "closed";
       this.emitReserved("close", reason, description);
@@ -27715,6 +29294,7 @@ ${ts}`);
     const fail = (error) => ({ ok: false, error });
     const savePending = () => kvPut2(PENDING_KEY, pending2);
     const saveAliases = () => kvPut2(ALIAS_KEY, aliases);
+    const offlineSeen = createOfflineSeen({ kvGet: (k) => kvGet2(k), kvPut: kvPut2 });
     async function recordMessage(peer2, dir, text, via, file, status, extra) {
       const msg = { peer: peer2, dir, text, via, ts: Date.now(), read: dir === "out", ...extra };
       if (status)
@@ -27723,7 +29303,11 @@ ${ts}`);
         msg.file = file;
       const id = await appendMessage2(msg);
       msg.id = id;
-      onEvent?.({ type: "message", msg });
+      try {
+        onEvent?.({ type: "message", msg });
+      } catch (err) {
+        console.warn("[beagle] message event handler failed", err);
+      }
       return msg;
     }
     const deliveryIdOf = async (m) => {
@@ -27796,18 +29380,20 @@ ${ts}`);
       })()
     });
     peer.onFriendRequest((req) => {
-      void (async () => {
+      return (async () => {
         const userid = req.userid || req.pubkey;
         if (autoAccept) {
           try {
             await peer.acceptFriendRequest(userid);
-          } catch {
+          } catch (err) {
+            onEvent?.({ type: "friend-accept-failed", userid, error: String(err?.message || err) });
+            throw err;
           }
           onEvent?.({ type: "friend-added", userid });
           return;
         }
         if (!pending2.some((p) => p.userid === userid)) {
-          pending2.push({
+          const entry = {
             userid,
             name: req.name || "",
             descr: req.description || "",
@@ -27816,8 +29402,14 @@ ${ts}`);
             nospam: req.nospam,
             ts: Date.now(),
             ...requestPicture(req)
-          });
-          await savePending();
+          };
+          pending2.push(entry);
+          try {
+            await savePending();
+          } catch (err) {
+            pending2 = pending2.filter((p) => p !== entry);
+            throw err;
+          }
           onEvent?.({ type: "friend-request", req: { userid, name: req.name, descr: req.description, hello: req.hello, ...requestPicture(req) } });
         }
       })();
@@ -27853,8 +29445,15 @@ ${ts}`);
         } catch {
         }
       }
-      void recordMessage(msg.pubkey, "in", msg.text, "online");
       void scheduleFlush(msg.pubkey);
+      if (!msg.offlineId)
+        return recordMessage(msg.pubkey, "in", msg.text, "online");
+      return (async () => {
+        if (await offlineSeen.has(msg.pubkey, msg.offlineId))
+          return;
+        await recordMessage(msg.pubkey, "in", msg.text, "online", void 0, void 0, { offlineId: msg.offlineId });
+        await offlineSeen.add(msg.pubkey, msg.offlineId);
+      })();
     });
     const sendChains = /* @__PURE__ */ new Map();
     let sendJobs = 0;
@@ -28036,8 +29635,8 @@ ${ts}`);
     peer.onInlineFile?.((f) => {
       if (f.via === "online")
         confirm(f.pubkey);
-      const rname = uniqueName(f.name);
-      void (async () => {
+      return (async () => {
+        const rname = uniqueName(f.name);
         try {
           await stashFile(rname, f.data);
           await recordMessage(f.pubkey, "in", "", f.via || "online", {
@@ -28053,6 +29652,8 @@ ${ts}`);
             name: f.name,
             error: String(err?.message || err)
           });
+          if (f.via === "offline")
+            throw err;
         }
       })();
     });
