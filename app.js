@@ -805,7 +805,10 @@
         durationMs: voiceDurationMs(m.file.name),
         status: m.file.status,
         pct: m.file.status === "sending" && m.file.size ? Math.min(100, (m.file.sent || 0) / m.file.size * 100) : void 0,
-        kbps: m.file.kbps
+        kbps: m.file.kbps,
+        // Their offline-file node said the recipient has every byte: shown as
+        // delivered (double tick), not "stored on Express".
+        delivered: !!m.file.nodeDelivered
       } : void 0,
       // Pass the real state through. Collapsing everything that was not
       // 'queued' to 'read' meant a message still in flight — or one that
@@ -815,6 +818,10 @@
       // "not_friend": their mailbox refused it (mailbox permits). The row says
       // so instead of "not sent · retry", and offers no retry.
       failReason: m.failReason,
+      // "express_refused": the friend's offline-file node refused the file;
+      // failCode is its code, failWhy its English sentence.
+      failCode: m.failCode,
+      failWhy: m.failWhy,
       // Real sender of a file relayed by a group (the thread is the group).
       origin: m.origin,
       // false = went to a live session but nobody acknowledged it (one tick).
@@ -1038,7 +1045,7 @@
   var actions_default = {
     version: 1,
     scope: "assistant",
-    note: "The Assistant's action list. /help is generated from it, the router dispatches from it, and iOS/Android implement it. A later natural-language layer translates a sentence into one of these actions and nothing else. See docs/assistant/SPEC.md.",
+    note: "The Assistant's action list. /help is generated from it, the router dispatches from it, and iOS/Android implement it. A later natural-language layer translates a sentence into one of these actions and nothing else. See docs/assistant/SPEC.md. `summary_zh`, where present, is the Chinese /help line.",
     actions: [
       {
         name: "help",
@@ -1316,6 +1323,64 @@
         },
         confirm: "none",
         scope: "assistant"
+      },
+      {
+        name: "express",
+        usage: "/express",
+        summary: "My offline-file node (Express): its name, who runs it, whether it is online, and how many files wait there for me and from me.",
+        summary_zh: "\u6211\u7684\u79BB\u7EBF\u6587\u4EF6\u8282\u70B9\uFF08Express\uFF09\uFF1A\u540D\u5B57\u3001\u8FD0\u8425\u8005\u3001\u662F\u5426\u5728\u7EBF\uFF0C\u4EE5\u53CA\u90A3\u91CC\u6709\u591A\u5C11\u6587\u4EF6\u5728\u7B49\u6211\u3001\u591A\u5C11\u662F\u6211\u53D1\u51FA\u7684\u3002",
+        params: {
+          type: "object",
+          properties: {},
+          required: []
+        },
+        confirm: "none",
+        scope: "assistant"
+      },
+      {
+        name: "express-list",
+        usage: "/express list",
+        summary: "The offline-file nodes I can use, each with a number.",
+        summary_zh: "\u53EF\u7528\u7684\u79BB\u7EBF\u6587\u4EF6\u8282\u70B9\uFF0C\u6BCF\u4E2A\u5E26\u7F16\u53F7\u3002",
+        params: {
+          type: "object",
+          properties: {},
+          required: []
+        },
+        confirm: "none",
+        scope: "assistant"
+      },
+      {
+        name: "express-use",
+        usage: "/express use <n|address>",
+        summary: "Make node n from /express list (or the node at this address) my offline-file node. Friends then send my large offline files there.",
+        summary_zh: "\u628A /express list \u91CC\u7684\u7B2C n \u4E2A\u8282\u70B9\uFF08\u6216\u8FD9\u4E2A\u5730\u5740\u7684\u8282\u70B9\uFF09\u8BBE\u4E3A\u6211\u7684\u79BB\u7EBF\u6587\u4EF6\u8282\u70B9\u3002\u597D\u53CB\u7ED9\u6211\u53D1\u7684\u5927\u7684\u79BB\u7EBF\u6587\u4EF6\u4F1A\u5B58\u5728\u90A3\u91CC\u3002",
+        params: {
+          type: "object",
+          properties: {
+            node: {
+              type: "string"
+            }
+          },
+          required: [
+            "node"
+          ]
+        },
+        confirm: "none",
+        scope: "assistant"
+      },
+      {
+        name: "express-off",
+        usage: "/express off",
+        summary: "No offline-file node: large files for me wait on the sender's computer until I am online; small ones still go through Express.",
+        summary_zh: "\u4E0D\u7528\u79BB\u7EBF\u6587\u4EF6\u8282\u70B9\uFF1A\u522B\u4EBA\u7ED9\u6211\u7684\u5927\u6587\u4EF6\u7559\u5728\u5BF9\u65B9\u7535\u8111\u4E0A\uFF0C\u7B49\u6211\u4E0A\u7EBF\u518D\u4F20\uFF1B\u5C0F\u6587\u4EF6\u4ECD\u8D70 Express\u3002",
+        params: {
+          type: "object",
+          properties: {},
+          required: []
+        },
+        confirm: "none",
+        scope: "assistant"
       }
     ],
     filters: [
@@ -1371,8 +1436,8 @@
   var service_peers_default = {
     version: 1,
     source: "static",
-    updated: "2026-09-24",
-    note: "Service providers and network nodes: peers that are infrastructure or agents, not people. The Assistant manages them with /nodes, never /friends. Later this list comes from a service (dora / ENS / bridge / directory) in this same shape; until then it ships inside the app.",
+    updated: "2026-12-20",
+    note: "Service providers and network nodes: peers that are infrastructure or agents, not people. The Assistant manages them with /nodes, never /friends. Later this list comes from a service (dora / ENS / bridge / directory) in this same shape; until then it ships inside the app. Optional per row: operator (who runs it) and official (true for Beagle's own); absent official means not official.",
     peers: [
       {
         userid: "7xmbDbouSYEA5mbAgWxV2BTwjc59XGcVPqXSZx6VibUd",
@@ -1423,16 +1488,22 @@
         role: "server"
       },
       {
-        userid: "72a4A7awtn6BqZnBt3eNhZH9MdYXRkM6Ht5HG2sqoiKR",
-        name: "nv4090-wsl",
+        userid: "AH7Fv8TnxJfATkhFUUoWcH29JwWRihqWNGaW1ennGE59",
+        name: "mac-dev",
         kind: "node",
-        role: "GPU node"
+        role: "AgentNet dev node (mac-dev.beagles.eth)"
+      },
+      {
+        userid: "CspHkL2AyAnAhP4BdQP3NBqTgmbJjhTaRqddzJ8cKz5S",
+        name: "eagle550",
+        kind: "node",
+        role: "GPU node gpu-131 (eagle550.beagles.eth)"
       },
       {
         userid: "6riqxxw18vjwXZEEtFUxbgNBMMe1dcv2kVHqVRQdihjE",
         name: "node-3145",
         kind: "node",
-        role: "GPU node (4090w)"
+        role: "GPU node (4090w.beagles.eth)"
       },
       {
         userid: "6D1PLSVqbSpcxnDMAd8ZXLWycYveeP2hU4g3igDQEqA7",
@@ -1447,28 +1518,94 @@
         role: "node"
       },
       {
-        userid: "GujioyKQRucQgw8mwMPNWtYTdNdrooCuFq3R1D4RqjCW",
-        name: "beagle-help",
-        kind: "agent",
-        role: "product support"
+        userid: "89vny8MrKdDKs7Uta9RdVmspPjnRMdwMmaiEW27pZ7gh",
+        name: "bootstrap",
+        kind: "node",
+        role: "bootstrap node"
+      },
+      {
+        userid: "ECbs4GxwGzxGerNkmqDJFibEmevu8jAXqAZtikccvD95",
+        name: "express-lens",
+        kind: "node",
+        role: "express node (lens.beagle.chat)"
+      },
+      {
+        userid: "fhZcWat6TPhKSnnnLtb1w7hsi5xoz9fkh7jJ8j2HrUz",
+        name: "express-gojipower",
+        kind: "node",
+        role: "express node #2 (express.beagle.chat)"
+      },
+      {
+        userid: "D7tCMLQQ3bCEzGUr9baGjAdoNvGJUtiDVGD7JJG3pCJW",
+        name: "express-push",
+        kind: "node",
+        role: "push gateway node (express.beagle.chat/push)"
       },
       {
         userid: "FhbohSLrj5UjdyFKCEYNeEWAPq3QD9hRg6hsso5ipag2",
         name: "help.beagles.eth",
         kind: "agent",
-        role: "bridge agent"
+        role: "Beagle Chat Help"
       },
       {
-        userid: "9EaFGWuXH2UfREzYMkPPitzjoH6E8tvey4JvqTKtHFJh",
-        name: "openclaw",
+        userid: "GujioyKQRucQgw8mwMPNWtYTdNdrooCuFq3R1D4RqjCW",
+        name: "report.beagles.eth",
         kind: "agent",
-        role: "OpenClaw agent"
+        role: "bug reports and suggestions"
       },
       {
-        userid: "6z2o8ojPVjFGRzcffUdd5btvDYAt4tLuwJ8j1jvMBU8p",
-        name: "ClawAlan",
+        userid: "8gxNFyyzxtuBe8HieQ4WEAihPRa1mfZGuqWoxEoD4DpW",
+        name: "proposals.beagles.eth",
         kind: "agent",
-        role: "OpenClaw agent on snoopy"
+        role: "ideas and proposals"
+      },
+      {
+        userid: "7wcfcahMsnTdXGfdospYkpMKrD5tacZoiV9TmguQKo6x",
+        name: "develop.beagles.eth",
+        kind: "agent",
+        role: "private bug reports and discussion"
+      },
+      {
+        userid: "3DvQjFhTUXnf2Z5d4PNUmB6A5YJqxvbu5L5PTsLkJCyR",
+        name: "fill.beagles.eth",
+        kind: "agent",
+        role: "Beagle Fill: drafts form answers"
+      },
+      {
+        userid: "5Zxu1hwDMkUyZ6w7ZL3e9LY3hm6SWv8TVpX2XJpsmxtf",
+        name: "names.beagles.eth",
+        kind: "agent",
+        role: "Beagle Names: short beagles.eth names"
+      },
+      {
+        userid: "Bk8GiYezsB4cBFGj3vFn6jXRCSo3JmrcsQurNpqMvtFk",
+        name: "groups.beagles.eth",
+        kind: "agent",
+        role: "Beagle Groups: create a group"
+      },
+      {
+        userid: "vjKCJRATdgLmYh2bMHMWYmGHNL88nsPDcxKQgbybgoF",
+        name: "voiceagent.beagles.eth",
+        kind: "agent",
+        role: "Beagle Voice: voice agent on gpu-131"
+      },
+      {
+        userid: "1343AyLBYKfEdSM7FvGMQvSvCJiAyYc32kYCCs3Q2Y9y",
+        name: "beagle-support",
+        kind: "agent",
+        role: "Beagle support agent"
+      },
+      {
+        userid: "72a4A7awtn6BqZnBt3eNhZH9MdYXRkM6Ht5HG2sqoiKR",
+        name: "Ivy",
+        kind: "agent",
+        role: "interview.network dubbing + voice-clone agent (ivy.beagles.eth)"
+      },
+      {
+        userid: "5HXPx2vR8NXMFAcCk33ZvC2FvYiRzVdqcUphphKa7JQe",
+        name: "studio.beagles.eth",
+        kind: "agent",
+        role: "interview.network Studio: dubbing"
       },
       {
         userid: "G7s3YjVfNLTY5pKBd83qQLAdzDddS7ZstsfrUySwK2Cb",
@@ -1495,10 +1632,89 @@
         role: "readyplayer"
       },
       {
+        userid: "CoHMW66WT5Qwuuyxpun3urBKkCry8SgDCDkpsJorTGuu",
+        name: "Noor",
+        kind: "agent",
+        role: "Muse assistant + voice agent (noor.beagles.eth)"
+      },
+      {
+        userid: "9qJwpGJDF9fH4iQMrK7HVbZbdbo3VWHeTfafpmdrxFR1",
+        name: "Rio",
+        kind: "agent",
+        role: "AI developer (rio.beagles.eth)"
+      },
+      {
+        userid: "HTkF2BMBDYEqUCJJzcTiMu1GzMUaLCF9pzAXB3rCw2gn",
+        name: "Decent HQ",
+        kind: "agent",
+        role: "decent-hq mesh agent (decent-hq.beagles.eth)"
+      },
+      {
+        userid: "Ez7ZzcrYMuo4JVjir93RDq8c9vCrtGAo3Fu3TZqXH19p",
+        name: "Decent HQ Voice",
+        kind: "agent",
+        role: "decent-hq voice agent (decent-hq-voice.beagles.eth)"
+      },
+      {
+        userid: "BWTW9pdA69xBqMEu1hFFxHTAp2N4WgbJfVzFybCNMRfu",
+        name: "Codex",
+        kind: "agent",
+        role: "code agent"
+      },
+      {
+        userid: "DUtmT1ZoxvFRyscRLSKAE3AxXQ9BqRYVnDjzKNjQ68WT",
+        name: "Cursor",
+        kind: "agent",
+        role: "code agent"
+      },
+      {
+        userid: "7zDR1qKip7hT9WwVb8YqBCfju5nBXpRAAb6NG4ywYduk",
+        name: "Antigravity",
+        kind: "agent",
+        role: "code agent"
+      },
+      {
+        userid: "73KmNY1FWeFC2PKoqkLXh7hGPLb625fpdYRyoTanA67M",
+        name: "grok-131",
+        kind: "agent",
+        role: "mesh agent on gpu-131"
+      },
+      {
+        userid: "HvcpS212onz9HUuwDbeLiDszumapJ9zqib5WuEhyLZPK",
+        name: "Claude Duet",
+        kind: "agent",
+        role: "Claude Duet mesh agent"
+      },
+      {
+        userid: "6AxLp9YZtr9Y3RYqPGVGcBqdvExC7dXEWvXk3C5uRGDq",
+        name: "chatgpt-mesh",
+        kind: "agent",
+        role: "ChatGPT mesh agent"
+      },
+      {
+        userid: "9EaFGWuXH2UfREzYMkPPitzjoH6E8tvey4JvqTKtHFJh",
+        name: "openclaw",
+        kind: "agent",
+        role: "OpenClaw agent"
+      },
+      {
+        userid: "6z2o8ojPVjFGRzcffUdd5btvDYAt4tLuwJ8j1jvMBU8p",
+        name: "ClawAlan",
+        kind: "agent",
+        role: "OpenClaw agent (clawalan.beagles.eth)"
+      },
+      {
         userid: "7xLPH2kjk7Nn8GrsAt7TYwa6b1WMPLkC2XRx7BzhiXYT",
         name: "ai-btc-trader",
         kind: "agent",
-        role: "btc signals (245)"
+        role: "btc signals (btc.beagles.eth)"
+      },
+      {
+        userid: "8mtSvgSNa4juR9LUaEum6QahccuziaT87Km7uP3wQsGD",
+        name: "GojiBot",
+        kind: "agent",
+        role: "GojiPower's agent (gojibot.beagles.eth)",
+        operator: "GojiPower"
       }
     ]
   };
@@ -1523,6 +1739,19 @@
       if (head === "nodes" && sub === "refresh")
         return { ok: true, name: "nodes-refresh", args: parts.slice(2) };
       return { ok: false, name: head, args: parts.slice(1), error: `${head}-subcommand` };
+    }
+    if (head === "express") {
+      const sub = (parts[1] || "").toLowerCase();
+      if (!sub)
+        return { ok: true, name: "express", args: [] };
+      if (sub === "list" || sub === "off")
+        return { ok: true, name: `express-${sub}`, args: parts.slice(2) };
+      if (sub === "use") {
+        if (!parts[2])
+          return { ok: false, name: "express-use", args: [], error: "express-use-missing" };
+        return { ok: true, name: "express-use", args: parts.slice(2) };
+      }
+      return { ok: false, name: "express", args: parts.slice(1), error: "express-subcommand" };
     }
     return { ok: true, name: head, args: parts.slice(1) };
   }
@@ -1561,9 +1790,10 @@
   }
   function mergeServicePeers(bundled, local) {
     const byId = /* @__PURE__ */ new Map();
+    const base = bundled && bundled.source === "remote" ? "remote" : "app";
     for (const p of bundled && bundled.peers || [])
       if (p && p.userid)
-        byId.set(p.userid, { ...p, source: "app" });
+        byId.set(p.userid, { ...p, source: base });
     for (const p of local && local.peers || [])
       if (p && p.userid)
         byId.set(p.userid, { ...p, source: "local" });
@@ -1654,12 +1884,229 @@
       return { match: partial[0], candidates: partial };
     return { match: null, candidates: partial };
   }
+  var notAdvertised = (zh) => zh ? "\n\n\u6CE8\u610F\uFF1A\u4E2A\u4EBA\u8D44\u6599\u91CC\u653E\u4E0D\u4E0B\u8282\u70B9\u5730\u5740\uFF0C\u597D\u53CB\u6682\u65F6\u8FD8\u4E0D\u80FD\u901A\u8FC7\u5B83\u7ED9\u4F60\u53D1\u6587\u4EF6\u3002" : "\n\nNote: your profile has no room for the node's address, so friends can't send through it yet.";
+  var leftNote = (n, zh) => zh ? `${nodeLabel(n)} \u4E0A\u5DF2\u7ECF\u5728\u7B49\u4F60\u7684\u6587\u4EF6\u4ECD\u4F1A\u9001\u8FBE\uFF0C\u4E4B\u540E\u5B83\u4F1A\u88AB\u79FB\u9664\u3002` : `Files already waiting for you on ${nodeLabel(n)} still arrive; it is removed after that.`;
+  var MB = 1024 * 1024;
+  function nodeLabel(n) {
+    if (!n)
+      return "";
+    return n.name || n.operator || `${String(n.address || n.userid || "").slice(0, 8)}\u2026`;
+  }
+  function where(n, lang) {
+    const bits = [n.operator, n.region].filter(Boolean);
+    if (!bits.length)
+      return "";
+    return lang === "zh" ? `\uFF08${bits.join("\uFF0C")}\uFF09` : ` (${bits.join(", ")})`;
+  }
+  var files = (c, lang) => {
+    if (!c)
+      return lang === "zh" ? "0 \u4E2A\u6587\u4EF6" : "0 files";
+    const mb = c.bytes ? ` \xB7 ${(c.bytes / MB).toFixed(1)} MB` : "";
+    return lang === "zh" ? `${c.files} \u4E2A\u6587\u4EF6${mb}` : `${c.files} file${c.files === 1 ? "" : "s"}${mb}`;
+  };
+  function expressReply(name, r, lang) {
+    const zh = lang === "zh";
+    if (!r || !r.ok) {
+      const why = r && r.error || (zh ? "\u4E0D\u652F\u6301" : "not supported");
+      return zh ? `\u5F53\u524D\u540E\u7AEF\u8FD8\u4E0D\u80FD\u7BA1\u7406\u79BB\u7EBF\u6587\u4EF6\u8282\u70B9\uFF08${why}\uFF09\u3002` : `This backend can't manage an offline-file node yet (${why}).`;
+    }
+    const d = r.data || {};
+    if (d.error) {
+      const e = d.error;
+      if (e === "range")
+        return zh ? "\u6CA1\u6709\u8FD9\u4E2A\u7F16\u53F7\u3002\u5148\u7528 `/express list` \u770B\u770B\u6709\u54EA\u4E9B\u8282\u70B9\u3002" : "No node with that number. `/express list` shows them.";
+      if (e === "address")
+        return zh ? "\u8FD9\u4E0D\u662F\u6709\u6548\u7684\u8282\u70B9\u5730\u5740\uFF08Carrier \u5730\u5740\uFF0C\u6821\u9A8C\u4E0D\u901A\u8FC7\uFF09\u3002" : "That isn't a valid node address (the Carrier address checksum fails).";
+      if (e === "self")
+        return zh ? "\u4E0D\u80FD\u628A\u81EA\u5DF1\u8BBE\u4E3A\u79BB\u7EBF\u6587\u4EF6\u8282\u70B9\u3002" : "You can't be your own offline-file node.";
+      if (e === "friend")
+        return zh ? "\u8FD9\u662F\u4F60\u7684\u597D\u53CB\uFF0C\u4E0D\u80FD\u5F53\u4F5C\u79BB\u7EBF\u6587\u4EF6\u8282\u70B9\uFF08\u90A3\u6837\u4F1A\u628A\u4ED6\u4ECE\u8054\u7CFB\u4EBA\u91CC\u9690\u85CF\uFF09\u3002" : "That's one of your friends: it can't be your offline-file node (that would hide them from your contacts).";
+      return zh ? "\u7528\u6CD5\uFF1A`/express use <\u7F16\u53F7|\u5730\u5740>`" : "Usage: `/express use <n|address>`";
+    }
+    switch (name) {
+      case "express": {
+        const s = d.status || {};
+        if (s.mode === "off") {
+          return zh ? "**\u79BB\u7EBF\u6587\u4EF6\u8282\u70B9\uFF1A\u5173**\n\n\u522B\u4EBA\u53D1\u7ED9\u4F60\u7684\u5927\u6587\u4EF6\u4F1A\u7559\u5728\u5BF9\u65B9\u7535\u8111\u4E0A\uFF0C\u7B49\u4F60\u4E0A\u7EBF\u518D\u4F20\uFF1B\u5C0F\u6587\u4EF6\u4ECD\u8D70 Express\u3002`/express list` \u67E5\u770B\u8282\u70B9\uFF0C`/express use <\u7F16\u53F7>` \u9009\u62E9\u4E00\u4E2A\u3002" : "**Offline-file node: off**\n\nLarge files for you wait on the sender's computer until you are online; small ones still go through Express. `/express list` shows the nodes; `/express use <n>` picks one.";
+        }
+        if (!s.home) {
+          return zh ? "**\u8FD8\u6CA1\u6709\u79BB\u7EBF\u6587\u4EF6\u8282\u70B9**\uFF1A\u76EE\u524D\u6CA1\u6709\u516C\u5E03\u7684\u8282\u70B9\u3002`/express use <\u5730\u5740>` \u53EF\u4EE5\u6DFB\u52A0\u4E00\u4E2A\u3002" : "**No offline-file node yet**: none is listed. `/express use <address>` adds one.";
+        }
+        const h = s.home;
+        const online = h.online ? zh ? "\u5728\u7EBF" : "online" : h.friend ? zh ? "\u79BB\u7EBF" : "offline" : zh ? "\u6B63\u5728\u8FDE\u63A5\uFF08\u5DF2\u53D1\u9001\u597D\u53CB\u8BF7\u6C42\uFF09" : "connecting (friend request sent)";
+        const counts = s.counts ? zh ? `
+- \u5728\u90A3\u91CC\u7B49\u6211\u7684\uFF1A${files(s.counts.forYou, lang)}
+- \u6211\u53D1\u51FA\u3001\u5BF9\u65B9\u8FD8\u6CA1\u53D6\u8D70\u7684\uFF1A${files(s.counts.fromYou, lang)}` : `
+- Waiting there for me: ${files(s.counts.forYou, lang)}
+- From me, not picked up yet: ${files(s.counts.fromYou, lang)}` : zh ? `
+- \u6587\u4EF6\u6570\uFF1A${h.online ? "\u8FD9\u4E2A\u8282\u70B9\u4E0D\u62A5\u544A\u6587\u4EF6\u6570" : "\u8282\u70B9\u5728\u7EBF\u65F6\u624D\u80FD\u67E5\u8BE2"}` : `
+- Files: ${h.online ? "this node doesn't report counts" : "ask again when the node is online"}`;
+        const up = s.pendingUploads ? zh ? `
+- \u6B63\u5728\u4E0A\u4F20\uFF1A${s.pendingUploads}` : `
+- Uploading now: ${s.pendingUploads}` : "";
+        const left = s.leaving ? zh ? `
+- \u4E4B\u524D\u7684\u8282\u70B9\uFF1A${s.leaving} \u4E2A\uFF0C\u7B49\u91CC\u9762\u7684\u6587\u4EF6\u9001\u8FBE\u540E\u79FB\u9664` : `
+- Earlier nodes: ${s.leaving}, removed once their files for you have arrived` : "";
+        return (zh ? `**\u79BB\u7EBF\u6587\u4EF6\u8282\u70B9**
+
+- \u8282\u70B9\uFF1A${nodeLabel(h)}${where(h, lang)}
+- \u72B6\u6001\uFF1A${online}${counts}${up}${left}` : `**Offline-file node**
+
+- Node: ${nodeLabel(h)}${where(h, lang)}
+- State: ${online}${counts}${up}${left}`) + (s.advertised === false ? notAdvertised(zh) : "");
+      }
+      case "express-list": {
+        const nodes = d.nodes || [];
+        if (!nodes.length) {
+          return zh ? "\u76EE\u524D\u6CA1\u6709\u516C\u5E03\u7684\u79BB\u7EBF\u6587\u4EF6\u8282\u70B9\u3002`/express use <\u5730\u5740>` \u53EF\u4EE5\u6DFB\u52A0\u4E00\u4E2A\u3002" : "No offline-file node is listed yet. `/express use <address>` adds one.";
+        }
+        const lines = nodes.map((n) => `${n.n}. ${nodeLabel(n)}${where(n, lang)}${n.home ? zh ? " \u2014 **\u5F53\u524D\u4F7F\u7528**" : " \u2014 **mine**" : ""}${n.source === "user" ? zh ? "\uFF08\u81EA\u5DF1\u6DFB\u52A0\uFF09" : " (added by me)" : ""}`);
+        const tail = d.mode === "off" ? zh ? "\n\n\u79BB\u7EBF\u6587\u4EF6\u8282\u70B9\u5DF2\u5173\u95ED\u3002`/express use <\u7F16\u53F7>` \u9009\u62E9\u4E00\u4E2A\u3002" : "\n\nThe offline-file node is off. `/express use <n>` picks one." : zh ? "\n\n`/express use <\u7F16\u53F7>` \u6362\u4E00\u4E2A\u3002" : "\n\n`/express use <n>` switches.";
+        return (zh ? "**\u79BB\u7EBF\u6587\u4EF6\u8282\u70B9**\n\n" : "**Offline-file nodes**\n\n") + lines.join("\n") + tail;
+      }
+      case "express-use": {
+        const h = d.home || {};
+        const left = d.leaving ? ` ${leftNote(d.leaving, zh)}` : "";
+        return (zh ? `\u79BB\u7EBF\u6587\u4EF6\u8282\u70B9\u5DF2\u8BBE\u4E3A **${nodeLabel(h)}**${where(h, lang)}\u3002\u597D\u53CB\u7ED9\u4F60\u53D1\u7684\u5927\u7684\u79BB\u7EBF\u6587\u4EF6\u4F1A\u5B58\u5728\u90A3\u91CC\uFF0C\u4F60\u4E0A\u7EBF\u65F6\u81EA\u52A8\u6536\u5230\u3002${left}` : `Your offline-file node is now **${nodeLabel(h)}**${where(h, lang)}. Friends' large offline files for you wait there and reach you when you are online.${left}`) + (d.advertised === false ? notAdvertised(zh) : "");
+      }
+      case "express-off": {
+        const gone = d.leaving ? `${leftNote(d.leaving, zh)}${zh ? "" : " "}` : "";
+        return zh ? `\u79BB\u7EBF\u6587\u4EF6\u8282\u70B9\uFF1A**\u5173**\u3002${gone}\u522B\u4EBA\u53D1\u7ED9\u4F60\u7684\u5927\u6587\u4EF6\u4F1A\u7559\u5728\u5BF9\u65B9\u7535\u8111\u4E0A\uFF0C\u7B49\u4F60\u4E0A\u7EBF\u518D\u4F20\u3002` : `Offline-file node: **off**. ${gone}Large files for you wait on the sender's computer until you are online.`;
+      }
+      default:
+        return "";
+    }
+  }
+  function expressRequest(cmd) {
+    if (cmd.name === "express")
+      return { action: "status" };
+    if (cmd.name === "express-list")
+      return { action: "list" };
+    if (cmd.name === "express-off")
+      return { action: "off" };
+    if (cmd.name === "express-use")
+      return { action: "use", arg: String((cmd.args || [])[0] || "") };
+    return null;
+  }
+  var REFUSAL_ZH = {
+    not_bex: "\u8282\u70B9\u53EA\u63A5\u53D7\u52A0\u5BC6\u7684\u79BB\u7EBF\u6587\u4EF6\u5BB9\u5668",
+    bad_recipient: "\u6536\u4EF6\u4EBA\u65E0\u6548",
+    not_friend: "\u5BF9\u65B9\u6CA1\u6709\u5141\u8BB8\u4F60\u901A\u8FC7\u8FD9\u4E2A\u8282\u70B9\u7ED9\u4ED6\u53D1\u6587\u4EF6",
+    too_large: "\u6587\u4EF6\u8D85\u8FC7\u4E86\u8FD9\u4E2A\u8282\u70B9\u5BF9\u4F60\u7684\u5355\u4E2A\u6587\u4EF6\u5927\u5C0F\u9650\u5236",
+    sender_quota: "\u4F60\u5728\u8FD9\u4E2A\u8282\u70B9\u4E0A\u5B58\u7684\u6587\u4EF6\u5DF2\u8FBE\u4E0A\u9650",
+    recipient_quota: "\u5BF9\u65B9\u5728\u8FD9\u4E2A\u8282\u70B9\u4E0A\u7B49\u5F85\u63A5\u6536\u7684\u6587\u4EF6\u5DF2\u8FBE\u4E0A\u9650",
+    disk: "\u8282\u70B9\u78C1\u76D8\u7A7A\u95F4\u4E0D\u8DB3\uFF0C\u7A0D\u540E\u4F1A\u81EA\u52A8\u91CD\u8BD5",
+    blocked: "\u8FD9\u4E2A\u8282\u70B9\u6682\u65F6\u62D2\u7EDD\u4E86\u4F60\uFF087 \u5929\uFF09",
+    busy: "\u4F60\u540C\u65F6\u4E0A\u4F20\u7684\u6587\u4EF6\u592A\u591A\uFF0C\u7A0D\u540E\u4F1A\u81EA\u52A8\u91CD\u8BD5",
+    rejected: "\u8282\u70B9\u68C0\u67E5\u6587\u4EF6\u65F6\u53D1\u73B0\u95EE\u9898\uFF0C\u6CA1\u6709\u4FDD\u5B58",
+    store_failed: "\u8282\u70B9\u6CA1\u80FD\u4FDD\u5B58\u8FD9\u4E2A\u6587\u4EF6\uFF0C\u7A0D\u540E\u4F1A\u81EA\u52A8\u91CD\u8BD5",
+    expired: "\u5BF9\u65B9 30 \u5929\u5185\u6CA1\u6709\u63A5\u6536\uFF0C\u6587\u4EF6\u5DF2\u8FC7\u671F"
+  };
+  function waitingAtNode(m) {
+    return !!m && m.from === "me" && m.via === "offline" && !(m.file && m.file.delivered);
+  }
+  function refusalText(code, why, lang) {
+    if (code === "expired")
+      return lang === "zh" ? `\u672A\u9001\u8FBE\uFF1A${REFUSAL_ZH.expired}` : `not delivered: ${why || "expired: not picked up in 30 days"}`;
+    if (lang === "zh")
+      return `\u79BB\u7EBF\u6587\u4EF6\u8282\u70B9\u62D2\u7EDD\u4E86\uFF1A${REFUSAL_ZH[code] || "\u6CA1\u6709\u8BF4\u660E\u539F\u56E0"}`;
+    return `refused by their offline-file node: ${why || "no reason given"}`;
+  }
+  var SERVICE_PEERS_URL = "https://beagle.chat/service-peers.json";
+  var SERVICE_PEERS_KEY = "beagle.servicePeers.remote";
+  var SERVICE_PEERS_TIMEOUT_MS = 3e3;
+  var USERID = /^[1-9A-HJ-NP-Za-km-z]{43,44}$/;
+  function validServicePeers(json) {
+    if (!json || typeof json !== "object" || !Array.isArray(json.peers))
+      return null;
+    const seen = /* @__PURE__ */ new Set();
+    const peers = [];
+    for (const p of json.peers) {
+      if (!p || typeof p.userid !== "string" || !USERID.test(p.userid) || seen.has(p.userid))
+        continue;
+      if (p.kind !== "node" && p.kind !== "agent")
+        continue;
+      seen.add(p.userid);
+      const row = {
+        userid: p.userid,
+        name: typeof p.name === "string" ? p.name : "",
+        kind: p.kind,
+        role: typeof p.role === "string" ? p.role : ""
+      };
+      if (typeof p.operator === "string" && p.operator)
+        row.operator = p.operator;
+      if (typeof p.official === "boolean")
+        row.official = p.official;
+      peers.push(row);
+    }
+    if (!peers.length)
+      return null;
+    const updated = typeof json.updated === "string" && /^\d{4}-\d{2}-\d{2}/.test(json.updated) ? json.updated : "";
+    return { version: 1, source: "remote", updated, peers };
+  }
+  function pickServicePeers(bundled, remote) {
+    if (!remote)
+      return bundled;
+    const b = bundled && bundled.updated || "";
+    const r = remote.updated || "";
+    return b && r && b > r ? bundled : remote;
+  }
+  function readStored(storage) {
+    try {
+      const raw = storage && storage.getItem(SERVICE_PEERS_KEY);
+      return raw ? validServicePeers(JSON.parse(raw)) : null;
+    } catch {
+      return null;
+    }
+  }
+  async function fetchServicePeers({
+    fetchImpl = globalThis.fetch,
+    storage = globalThis.localStorage,
+    url = SERVICE_PEERS_URL,
+    timeoutMs = SERVICE_PEERS_TIMEOUT_MS
+  } = {}) {
+    let timer;
+    try {
+      if (typeof fetchImpl !== "function")
+        throw new Error("no fetch");
+      const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          if (ctrl)
+            ctrl.abort();
+          reject(new Error("timeout"));
+        }, timeoutMs);
+      });
+      const res = await Promise.race([fetchImpl(url, { cache: "no-cache", signal: ctrl ? ctrl.signal : void 0 }), timeout]);
+      if (!res || !res.ok)
+        throw new Error(`http ${res && res.status}`);
+      const list = validServicePeers(await Promise.race([res.json(), timeout]));
+      if (!list)
+        throw new Error("invalid list");
+      try {
+        storage && storage.setItem(SERVICE_PEERS_KEY, JSON.stringify(list));
+      } catch {
+      }
+      return list;
+    } catch {
+      return readStored(storage);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  var started = null;
+  function remoteServicePeersOnce(opts) {
+    if (!started)
+      started = fetchServicePeers(opts);
+    return started;
+  }
   async function loadServicePeers() {
+    const base = pickServicePeers(service_peers_default, await remoteServicePeersOnce());
     try {
       const local = await fetch("/api/assistant/service-peers").then((r) => r.json());
-      return mergeServicePeers(service_peers_default, local);
+      return mergeServicePeers(base, local);
     } catch (e) {
-      return service_peers_default;
+      return base;
     }
   }
   var ASSISTANT_TS_KEY = "beagle.assistant.lastTs";
@@ -1726,7 +2173,7 @@
   }
   function helpText(lang) {
     const intro = lang === "zh" ? "**Beagle \u52A9\u624B** \u2014 \u53EA\u5728\u672C\u673A\u8FD0\u884C\uFF0C\u4E0D\u4F1A\u628A\u4EFB\u4F55\u5185\u5BB9\u53D1\u5230\u7F51\u7EDC\u4E0A\u3002\n\n\u53EF\u7528\u547D\u4EE4\uFF1A" : "**Beagle Assistant** \u2014 runs on this machine only; nothing here is sent over the network.\n\nCommands:";
-    const cmds = actions_default.actions.map((a) => `- \`${a.usage}\` \u2014 ${a.summary}`).join("\n");
+    const cmds = actions_default.actions.map((a) => `- \`${a.usage}\` \u2014 ${lang === "zh" && a.summary_zh || a.summary}`).join("\n");
     const filters = actions_default.filters.map((f) => `- \`${f.usage}\` \u2014 ${f.summary}`).join("\n");
     const tail = lang === "zh" ? `\u7B5B\u9009\u6761\u4EF6\uFF08\u53EF\u7EC4\u5408\uFF0C\u53D6\u5E76\u96C6\uFF09\uFF1A
 ${filters}
@@ -1854,6 +2301,9 @@ ${cands.map((c) => `- ${nameOf(c)}`).join("\n")}`;
       if (!cmd) {
         return append(asMsg("them", lang === "zh" ? "\u6211\u53EA\u8BA4\u8BC6\u4EE5 `/` \u5F00\u5934\u7684\u547D\u4EE4\u3002\u8F93\u5165 `/help` \u770B\u770B\u80FD\u505A\u4EC0\u4E48\u3002" : "I only understand commands starting with `/`. Type `/help` to see them."));
       }
+      if (cmd.ok === false && String(cmd.name).startsWith("express")) {
+        return append(asMsg("them", lang === "zh" ? "\u7528\u6CD5\uFF1A`/express`\u3001`/express list`\u3001`/express use <\u7F16\u53F7|\u5730\u5740>`\u3001`/express off`" : "Usage: `/express`, `/express list`, `/express use <n|address>`, `/express off`"));
+      }
       if (cmd.ok === false) {
         return append(asMsg("them", lang === "zh" ? `\`/${cmd.name}\` \u9700\u8981 \`list\` \u6216 \`remove\`\uFF0C\u4F8B\u5982 \`/${cmd.name} list silent 90\`\u3002` : `\`/${cmd.name}\` needs \`list\` or \`remove\`, for example \`/${cmd.name} list silent 90\`.`));
       }
@@ -1885,23 +2335,23 @@ ${cands.map((c) => `- ${nameOf(c)}`).join("\n")}`;
             const r = await fetch("/api/assistant/service-candidates").then((x) => x.json());
             const fresh = newCandidates(r.candidates || [], d.svcMap);
             const src = r.sources || {};
-            const where = lang === "zh" ? `\u67E5\u8BE2\u6765\u6E90\uFF1A\u5185\u7F6E\u51FA\u53E3\u8868\uFF08${src.exits || 0} \u6761\uFF09${src.dora == null ? "\uFF0C\u672C\u673A\u4E0D\u662F dora" : `\uFF0C\u672C\u673A dora \u540D\u518C\uFF08${src.dora} \u6761\uFF09`}` : `Looked at: the shipped exit table (${src.exits || 0})${src.dora == null ? ", and this machine is not a dora" : `, and this machine's dora roster (${src.dora})`}`;
+            const where2 = lang === "zh" ? `\u67E5\u8BE2\u6765\u6E90\uFF1A\u5185\u7F6E\u51FA\u53E3\u8868\uFF08${src.exits || 0} \u6761\uFF09${src.dora == null ? "\uFF0C\u672C\u673A\u4E0D\u662F dora" : `\uFF0C\u672C\u673A dora \u540D\u518C\uFF08${src.dora} \u6761\uFF09`}` : `Looked at: the shipped exit table (${src.exits || 0})${src.dora == null ? ", and this machine is not a dora" : `, and this machine's dora roster (${src.dora})`}`;
             if (!fresh.length) {
               return append(asMsg("them", lang === "zh" ? `**\u6CA1\u6709\u65B0\u7684\u670D\u52A1\u8282\u70B9**
 
-\u73B0\u6709 ${d.nodes.length} \u4E2A\u5DF2\u8BC6\u522B\u3002${where}\u3002
+\u73B0\u6709 ${d.nodes.length} \u4E2A\u5DF2\u8BC6\u522B\u3002${where2}\u3002
 
 *\u53EA\u91C7\u7528\u8BC1\u636E\uFF0C\u4E0D\u9760\u540D\u5B57\u731C\u6D4B\u3002*` : `**Nothing new**
 
-${d.nodes.length} service peers are already classified. ${where}.
+${d.nodes.length} service peers are already classified. ${where2}.
 
 *Evidence only \u2014 names are never guessed from.*`));
             }
             const title = lang === "zh" ? `**\u53D1\u73B0 ${fresh.length} \u4E2A\u53EF\u4EE5\u6807\u4E3A\u670D\u52A1\u8282\u70B9\u7684\u597D\u53CB** \u2014 \u52FE\u9009\u540E\u624D\u4F1A\u751F\u6548
 
-${where}\u3002` : `**${fresh.length === 1 ? "1 friend looks" : `${fresh.length} friends look`} like service peers** \u2014 nothing changes until you tick and confirm
+${where2}\u3002` : `**${fresh.length === 1 ? "1 friend looks" : `${fresh.length} friends look`} like service peers** \u2014 nothing changes until you tick and confirm
 
-${where}.`;
+${where2}.`;
             const lines = fresh.map((c) => `- **${c.name}** \`${c.kind}${c.role ? " \xB7 " + c.role : ""}\` \u2014 ${c.why}`).join("\n");
             return append(asMsg("them", `${title}
 
@@ -1987,6 +2437,14 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
             setAlert(cmd.name, on);
             const what = cmd.name === "sound" ? lang === "zh" ? "\u63D0\u793A\u97F3" : "Sound" : lang === "zh" ? "\u7A97\u53E3\u95EA\u70C1" : "Window flash";
             return append(asMsg("them", lang === "zh" ? `${what}\u5DF2${on ? "\u5F00\u542F" : "\u5173\u95ED"}\u3002` : `${what} ${on ? "on" : "off"}.`));
+          }
+          case "express":
+          case "express-list":
+          case "express-use":
+          case "express-off": {
+            const body = expressRequest(cmd);
+            const r = await fetch("/api/express", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((x) => x.json()).catch((e) => ({ ok: false, error: String(e && e.message || e) }));
+            return append(asMsg("them", expressReply(cmd.name, r, lang)));
           }
           default:
             return append(asMsg("them", lang === "zh" ? `\u4E0D\u8BA4\u8BC6\u7684\u547D\u4EE4 \`/${cmd.name}\`\u3002\u8F93\u5165 \`/help\` \u770B\u770B\u53EF\u7528\u547D\u4EE4\u3002` : `I don't know \`/${cmd.name}\`. Type \`/help\` for the list.`));
@@ -2145,8 +2603,8 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       /** Queue every file in `files` (a FileList or an array) for `sender`.
        *  `meta` (`via`, `peerId`) rides on each item for the UI. The FileList
        *  is copied now: the caller clears its <input> right after. */
-      add(files, sender, meta = {}) {
-        const list = Array.from(files || []).filter(Boolean);
+      add(files2, sender, meta = {}) {
+        const list = Array.from(files2 || []).filter(Boolean);
         if (!list.length || typeof sender !== "function")
           return 0;
         for (const file of list) {
@@ -2969,6 +3427,42 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       return cands;
     return cands.filter((c) => [c.insert, c.sender].some((s) => String(s || "").toLowerCase().includes(q)));
   }
+  function knownMemberNames(rows, roster) {
+    const names = /* @__PURE__ */ new Set();
+    for (const m of rosterMembers(roster)) {
+      if (!m.name.endsWith("\u2026"))
+        names.add(m.name.toLowerCase());
+    }
+    for (const r of rows || []) {
+      if (!r || r.day || r.from === "me" || r.dir === "out")
+        continue;
+      if (r.file && r.origin && r.origin.nickname) {
+        names.add(clean(r.origin.nickname).toLowerCase());
+        continue;
+      }
+      if (typeof r.text !== "string")
+        continue;
+      const { sender } = groupMessageBody(r.text);
+      if (sender)
+        names.add(sender.toLowerCase());
+    }
+    names.delete("");
+    return names;
+  }
+  function parseGroupLine(text, known) {
+    const relay = parseGroupRelay(text);
+    if (relay)
+      return relay;
+    if (!known || !known.size)
+      return null;
+    const t = String(text == null ? "" : text).trim();
+    if (t.startsWith("CGP1 "))
+      return null;
+    const split = splitGroupSender(stripGroupTs(t).body.trim());
+    if (!split || !known.has(clean(split.sender).toLowerCase()))
+      return null;
+    return { sender: split.sender, body: split.body.trim(), ts: null };
+  }
   var dkAudioCtx = null;
   function dkAudio() {
     if (dkAudioCtx && dkAudioCtx.state !== "closed")
@@ -3399,6 +3893,386 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     });
     return out;
   }
+  var FENCE2 = "beagle-pay";
+  var MAX_URI = 1e3;
+  var MAX_TITLE = 60;
+  var MAX_NOTE = 200;
+  var MAX_TEXT = 512;
+  var USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+  var GOJIPOWER_MINT = "DYCLLejhtfyCDUY8ygBx7YuwfcdaRzLo7nHHVGdApump";
+  var USDT_MINT = "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB";
+  var WS = " \\t\\n\\x0B\\f\\r";
+  var FENCE_SRC = "```[ \\t]*" + FENCE2 + "[ \\t]*\\r?\\n([\\s\\S]*?)\\r?\\n?```";
+  var OPEN_FENCE_RE = /```[ \t]*beagle-pay[ \t]*(\r?\n|$)/i;
+  var AMOUNT_RE = /^[0-9]+(\.[0-9]+)?$/;
+  var NONZERO_RE = /[1-9]/;
+  var HTTP_RE = /^https?:/i;
+  var SCHEME = "solana:";
+  var BASE58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+  var MD_LINK_SRC = "\\[([^\\]\\n]*)\\]\\([" + WS + "]*(solana:[^" + WS + "()<>\"'`]+)[" + WS + "]*\\)";
+  var BARE_LINK_SRC = "solana:[^" + WS + "()<>\\[\\]\"'`]+";
+  function javaTrim(s) {
+    let a = 0;
+    let b = s.length;
+    while (a < b && s.charCodeAt(a) <= 32)
+      a++;
+    while (b > a && s.charCodeAt(b - 1) <= 32)
+      b--;
+    return s.slice(a, b);
+  }
+  function hasFence2(raw) {
+    return typeof raw === "string" && OPEN_FENCE_RE.test(raw);
+  }
+  function sentence(raw) {
+    if (typeof raw !== "string")
+      return "";
+    let out = raw.replace(new RegExp(FENCE_SRC, "gi"), "");
+    const open = OPEN_FENCE_RE.exec(out);
+    if (open)
+      out = out.slice(0, open.index);
+    return javaTrim(out);
+  }
+  function parse(raw) {
+    if (typeof raw !== "string")
+      return null;
+    const re = new RegExp(FENCE_SRC, "gi");
+    const m = re.exec(raw);
+    if (!m)
+      return hasFence2(raw) ? null : parseLink(raw);
+    const body = javaTrim(m[1]);
+    if (re.exec(raw))
+      return null;
+    let json;
+    try {
+      json = JSON.parse(body);
+    } catch (e) {
+      return null;
+    }
+    if (!json || typeof json !== "object" || Array.isArray(json))
+      return null;
+    if (json.v !== 1 || !/"v"\s*:\s*1(?![.\deE])/.test(body))
+      return null;
+    if (typeof json.uri !== "string")
+      return null;
+    return parseUri(json.uri, textField(json, "title", MAX_TITLE), textField(json, "note", MAX_NOTE));
+  }
+  function parseLink(raw) {
+    if (typeof raw !== "string" || raw.length > 8e3)
+      return null;
+    if (raw.includes("```"))
+      return null;
+    let uri = null;
+    let rest;
+    const md = new RegExp(MD_LINK_SRC, "gi");
+    const first = md.exec(raw);
+    if (first) {
+      uri = first[2];
+      if (md.exec(raw))
+        return null;
+      rest = raw.replace(new RegExp(MD_LINK_SRC, "gi"), "$1");
+    } else {
+      rest = raw;
+    }
+    const bare = new RegExp(BARE_LINK_SRC, "gi");
+    const b = bare.exec(rest);
+    if (b) {
+      if (uri != null)
+        return null;
+      uri = trimEnd(b[0]);
+      const start = b.index;
+      if (bare.exec(rest))
+        return null;
+      rest = rest.slice(0, start) + rest.slice(start + uri.length);
+    }
+    if (uri == null || uri.length > MAX_URI || !isPublicKey(recipientOf(uri)))
+      return null;
+    const c = parseUri(uri, null, null);
+    if (!c || !isKnownToken(c))
+      return null;
+    const text = javaTrim(rest.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n"));
+    return { ...c, title: null, note: null, fromLink: true, text };
+  }
+  function trimEnd(uri) {
+    let end = uri.length;
+    while (end > 0 && ".,;:!?\u3002\uFF0C\uFF1B\uFF01\uFF1F".includes(uri.charAt(end - 1)))
+      end--;
+    return uri.slice(0, end);
+  }
+  function recipientOf(uri) {
+    const rest = uri.slice(SCHEME.length);
+    const q = rest.indexOf("?");
+    return q >= 0 ? rest.slice(0, q) : rest;
+  }
+  function parseUri(uri, title, note) {
+    const r = parseSolanaPayUrl(uri);
+    if (!r || r.amount == null)
+      return null;
+    if (hasExcessPlaces(r.amount, decimalsFor(r.splToken)))
+      return null;
+    return {
+      uri,
+      recipient: r.recipient,
+      amount: r.amount,
+      mint: r.splToken,
+      references: r.references,
+      label: r.label,
+      message: r.message,
+      memo: r.memo,
+      title,
+      note,
+      fromLink: false,
+      text: null
+    };
+  }
+  function parseSolanaPayUrl(text) {
+    const raw = String(text == null ? "" : text).trim();
+    if (raw.length < SCHEME.length || raw.slice(0, SCHEME.length).toLowerCase() !== SCHEME)
+      return null;
+    if (raw.length > MAX_URI)
+      return null;
+    const rest = raw.slice(SCHEME.length);
+    const q = rest.indexOf("?");
+    const path = decode(q < 0 ? rest : rest.slice(0, q));
+    if (path == null || HTTP_RE.test(path))
+      return null;
+    const recipient = cleanKey(path);
+    if (recipient == null)
+      return null;
+    let amount = null;
+    let splToken = null;
+    let label = "";
+    let message = "";
+    let memo = "";
+    const references = [];
+    const seen = /* @__PURE__ */ new Set();
+    const query = q < 0 ? "" : rest.slice(q + 1);
+    for (const pair of query.split("&")) {
+      if (!pair)
+        continue;
+      const eq = pair.indexOf("=");
+      const name = decode(eq < 0 ? pair : pair.slice(0, eq));
+      const value = decode(eq < 0 ? "" : pair.slice(eq + 1));
+      if (name == null || value == null)
+        return null;
+      if (name !== "reference" && seen.has(name))
+        return null;
+      seen.add(name);
+      switch (name) {
+        case "amount":
+          if (!AMOUNT_RE.test(value) || !NONZERO_RE.test(value))
+            return null;
+          amount = value;
+          break;
+        case "spl-token":
+          splToken = cleanKey(value);
+          if (splToken == null)
+            return null;
+          break;
+        case "reference": {
+          const key = cleanKey(value);
+          if (key == null)
+            return null;
+          references.push(key);
+          break;
+        }
+        case "label":
+          label = value.slice(0, MAX_TEXT);
+          break;
+        case "message":
+          message = value.slice(0, MAX_TEXT);
+          break;
+        case "memo":
+          memo = value.slice(0, MAX_TEXT);
+          break;
+        default:
+          break;
+      }
+    }
+    return { recipient, amount, splToken, references, label, message, memo };
+  }
+  function decode(s) {
+    try {
+      return decodeURIComponent(s.replace(/\+/g, " "));
+    } catch (e) {
+      return null;
+    }
+  }
+  function cleanKey(text) {
+    const value = String(text == null ? "" : text).trim();
+    if (!value)
+      return null;
+    return isPublicKey(value) ? value : null;
+  }
+  function hasExcessPlaces(amount, decimals) {
+    if (decimals < 0)
+      return false;
+    const dot = amount.indexOf(".");
+    if (dot < 0)
+      return false;
+    const frac = amount.slice(dot + 1);
+    return frac.length > decimals && NONZERO_RE.test(frac.slice(decimals));
+  }
+  function isPublicKey(s) {
+    if (typeof s !== "string" || s.length < 32 || s.length > 44)
+      return false;
+    const bytes = [];
+    let leadingZeros = 0;
+    let leading = true;
+    for (let i = 0; i < s.length; i++) {
+      let carry = BASE58.indexOf(s.charAt(i));
+      if (carry < 0)
+        return false;
+      if (leading && carry === 0)
+        leadingZeros++;
+      else
+        leading = false;
+      for (let j = 0; j < bytes.length; j++) {
+        carry += bytes[j] * 58;
+        bytes[j] = carry & 255;
+        carry >>= 8;
+      }
+      while (carry > 0) {
+        bytes.push(carry & 255);
+        carry >>= 8;
+      }
+    }
+    return leadingZeros + bytes.length === 32;
+  }
+  function textField(json, name, max) {
+    const value = json[name];
+    if (typeof value !== "string")
+      return null;
+    let s = javaTrim(value.replace(/[ \t\n\x0B\f\r]+/g, " "));
+    if (!s)
+      return null;
+    const cps = Array.from(s);
+    if (cps.length > max)
+      s = javaTrim(cps.slice(0, max - 1).join("")) + "\u2026";
+    return s;
+  }
+  function decimalsFor(mint) {
+    if (mint == null)
+      return 9;
+    if (mint === USDC_MINT || mint === USDT_MINT || mint === GOJIPOWER_MINT)
+      return 6;
+    return -1;
+  }
+  function symbolFor(mint) {
+    if (mint == null)
+      return "SOL";
+    if (mint === USDC_MINT)
+      return "USDC";
+    if (mint === USDT_MINT)
+      return "USDT";
+    if (mint === GOJIPOWER_MINT)
+      return "GOJIPOWER";
+    return null;
+  }
+  var isKnownToken = (card) => symbolFor(card.mint) != null;
+  function tokenLabel(card) {
+    const symbol = symbolFor(card.mint);
+    return symbol != null ? symbol : shortKey(card.mint);
+  }
+  var amountText = (card) => card.amount + " " + tokenLabel(card);
+  function shortKey(key) {
+    if (key == null)
+      return "";
+    if (key.length <= 10)
+      return key;
+    return key.slice(0, 4) + "\u2026" + key.slice(-4);
+  }
+  var STRINGS = {
+    en: {
+      kind: "\u{1F4B3} Payment request",
+      pay: "Pay %1$s",
+      to: "Paid to %1$s",
+      memo: "Memo: %1$s",
+      unknownToken: "Unknown token \xB7 %1$s",
+      you: "you",
+      preparedBy: "Payment code prepared by %1$s",
+      preparedByYou: "Payment code prepared by you",
+      unverifiedMember: 'Sent by a member named "%1$s". Name not verified.',
+      orPage: "Or open the pay page",
+      orPageOn: "Or pay on %1$s",
+      copyAddress: "Copy address",
+      copyAmount: "Copy amount",
+      copyMemo: "Copy memo",
+      copied: "Copied",
+      scan: "Scan with a phone wallet that supports Solana Pay",
+      exact: "Send exactly %1$s, every digit: the last digits show the payment is yours.",
+      check: "Check the address and amount in your wallet before you confirm.",
+      memoHint: "Keep the memo: it ties the payment to your account.",
+      never: "Beagle never pays by itself."
+    },
+    zh: {
+      kind: "\u{1F4B3} \u4ED8\u6B3E\u8BF7\u6C42",
+      pay: "\u652F\u4ED8 %1$s",
+      to: "\u6536\u6B3E\u5730\u5740 %1$s",
+      memo: "\u5907\u6CE8\uFF1A%1$s",
+      unknownToken: "\u672A\u77E5\u4EE3\u5E01 \xB7 %1$s",
+      you: "\u4F60",
+      preparedBy: "\u4ED8\u6B3E\u7801\u7531 %1$s \u751F\u6210",
+      preparedByYou: "\u4ED8\u6B3E\u7801\u7531\u4F60\u751F\u6210",
+      unverifiedMember: "\u7531\u6635\u79F0\u4E3A\u300C%1$s\u300D\u7684\u7FA4\u6210\u5458\u53D1\u9001\uFF0C\u8EAB\u4EFD\u672A\u9A8C\u8BC1",
+      orPage: "\u6216\u6253\u5F00\u4ED8\u6B3E\u9875\u9762",
+      orPageOn: "\u6216\u5728 %1$s \u4ED8\u6B3E",
+      copyAddress: "\u590D\u5236\u5730\u5740",
+      copyAmount: "\u590D\u5236\u91D1\u989D",
+      copyMemo: "\u590D\u5236\u5907\u6CE8",
+      copied: "\u5DF2\u590D\u5236",
+      scan: "\u7528\u652F\u6301 Solana Pay \u7684\u624B\u673A\u94B1\u5305\u626B\u7801",
+      exact: "\u8BF7\u7CBE\u786E\u652F\u4ED8 %1$s\uFF0C\u4E00\u4F4D\u90FD\u4E0D\u80FD\u6539\uFF1A\u5C3E\u6570\u7528\u6765\u786E\u8BA4\u662F\u4F60\u7684\u4ED8\u6B3E\u3002",
+      check: "\u786E\u8BA4\u524D\uFF0C\u8BF7\u5728\u94B1\u5305\u91CC\u6838\u5BF9\u5730\u5740\u548C\u91D1\u989D\u3002",
+      memoHint: "\u8BF7\u4FDD\u7559\u5907\u6CE8\uFF1A\u5B83\u628A\u4ED8\u6B3E\u548C\u4F60\u7684\u8D26\u6237\u5BF9\u4E0A\u3002",
+      never: "Beagle \u4E0D\u4F1A\u81EA\u52A8\u4ED8\u6B3E\u3002"
+    }
+  };
+  function payNickname(nick) {
+    const one = String(nick == null ? "" : nick).replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g, "").replace(/\s+/g, " ").trim().replace(/["“”]/g, "'").replace(/「/g, "\u300E").replace(/」/g, "\u300F");
+    const cps = Array.from(one);
+    return cps.length > 24 ? cps.slice(0, 23).join("") + "\u2026" : one;
+  }
+  function payFriend(userid, peers) {
+    if (!userid)
+      return null;
+    return (peers || []).find((p) => p && !p.pending && !p.app && p.userId === userid) || null;
+  }
+  function payMemberRow(member, friend, verdict) {
+    if (!member)
+      return null;
+    if (member.senderId && friend && friend.userId === member.senderId)
+      return { kind: "friend" };
+    if (member.senderId && verdict && verdict.mark && verdict.label)
+      return { kind: "verified", label: verdict.label };
+    return { kind: "unverified", name: payNickname(member.sender) };
+  }
+  var isZh = (lang) => String(lang || "").toLowerCase().startsWith("zh");
+  function payText(key, lang, arg) {
+    const s = (isZh(lang) ? STRINGS.zh : STRINGS.en)[key] || STRINGS.en[key] || "";
+    return arg == null ? s : s.replace("%1$s", arg);
+  }
+  var headline = (card, lang) => payText("pay", lang, amountText(card));
+  var previewText = (card, lang) => "\u{1F4B3} " + headline(card, lang);
+  function payPageUrl(text) {
+    if (typeof text !== "string")
+      return null;
+    const links = [];
+    const re = /https:\/\/[^\s<>()"'`\]]+/gi;
+    let m;
+    while (m = re.exec(text)) {
+      const url = m[0].replace(/[.,;:!?。，；！？]+$/, "");
+      try {
+        const u = new URL(url);
+        if (u.protocol === "https:" && u.hostname)
+          links.push(u);
+      } catch (e) {
+      }
+    }
+    if (!links.length)
+      return null;
+    const pay = links.find((u) => /pay/i.test(u.pathname + u.search));
+    return (pay || links[0]).href;
+  }
   function handOffToBig(small) {
     if (!small || typeof small.pause !== "function")
       return null;
@@ -3450,7 +4324,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     }
   }
   function dkNotFriendText(T, peer) {
-    const name = verifiedLabel(peer && !peer.app ? peer.userId : null, peer && peer.alias) || peer && shortKey(peer.userId || peer.id || "", 8, 4) || "";
+    const name = verifiedLabel(peer && !peer.app ? peer.userId : null, peer && peer.alias) || peer && shortKey2(peer.userId || peer.id || "", 8, 4) || "";
     return (T && T.notFriendRow || "You're no longer friends with {name}").replace("{name}", name);
   }
   var DK_CMD_HIST_KEY = "beagle.assistant.history";
@@ -3504,7 +4378,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       overflow: "hidden",
       textOverflow: "ellipsis",
       whiteSpace: "nowrap"
-    } }, r.name) : /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 12.5, color: "var(--faint)", fontStyle: "italic" } }, T.noName || "no name given"), /* @__PURE__ */ React.createElement(Mono, { size: 11, copy: r.carrier, title: r.carrier }, shortKey(r.carrier, 8, 6)), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--mono)", fontSize: 10.5, color: "var(--faint)", marginTop: 2 } }, requestGreeting(r).transport ? "via " + requestGreeting(r).transport + " \xB7 " : "", r.time))), /* @__PURE__ */ React.createElement(DkRequestGreeting, { T, text: requestGreeting(r).greeting }), r.descr && /* @__PURE__ */ React.createElement("div", { style: {
+    } }, r.name) : /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 12.5, color: "var(--faint)", fontStyle: "italic" } }, T.noName || "no name given"), /* @__PURE__ */ React.createElement(Mono, { size: 11, copy: r.carrier, title: r.carrier }, shortKey2(r.carrier, 8, 6)), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--mono)", fontSize: 10.5, color: "var(--faint)", marginTop: 2 } }, requestGreeting(r).transport ? "via " + requestGreeting(r).transport + " \xB7 " : "", r.time))), /* @__PURE__ */ React.createElement(DkRequestGreeting, { T, text: requestGreeting(r).greeting }), r.descr && /* @__PURE__ */ React.createElement("div", { style: {
       fontFamily: "var(--ui)",
       fontSize: 12,
       color: "var(--dim, var(--faint))",
@@ -3625,7 +4499,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       fontFamily: "inherit",
       border: "1px solid " + (active ? "var(--line)" : "transparent"),
       background: active ? "var(--panel-2)" : "transparent"
-    } }, /* @__PURE__ */ React.createElement(DkAvatar, { peer, size: 32, radius: 7 }), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 6 } }, /* @__PURE__ */ React.createElement(DkVerifiedName, { userid: peer.app ? null : peer.userId, name: peer.alias, fallback: shortKey(peer.userId, 8, 5), T, style: {
+    } }, /* @__PURE__ */ React.createElement(DkAvatar, { peer, size: 32, radius: 7 }), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 6 } }, /* @__PURE__ */ React.createElement(DkVerifiedName, { userid: peer.app ? null : peer.userId, name: peer.alias, fallback: shortKey2(peer.userId, 8, 5), T, style: {
       fontFamily: peer.alias ? "var(--ui)" : "var(--mono)",
       fontSize: 13.5,
       fontWeight: 600,
@@ -3862,6 +4736,9 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     const card = dkContactPreview(text);
     if (card)
       return card;
+    const pay = dkPayPreview(text, T);
+    if (pay)
+      return pay;
     const s = String(stripFence(text == null ? "" : String(text)));
     const mine = /^you:\s*/i.test(s);
     const media = nativeMediaFromText(s.replace(/^you:\s*/i, ""));
@@ -3871,6 +4748,17 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     if (cgp)
       return (mine ? "you: " : "") + cgp.sender + ": " + (cgp.file ? fileLabel(cgp.file, T) : cgp.body.replace(/\s+/g, " "));
     return s;
+  }
+  function dkPayPreview(text, T) {
+    const s = String(text == null ? "" : text);
+    if (!/beagle-pay|solana:/i.test(s))
+      return null;
+    const you = /^you:\s*/i.test(s) ? "you: " : "";
+    const body = s.replace(/^you:\s*/i, "");
+    const card = parse(body);
+    if (card)
+      return you + previewText(card, T && T.uiLang || "en");
+    return hasFence2(body) ? you + sentence(body) : null;
   }
   function dkContactPreview(text) {
     const s = String(text == null ? "" : text);
@@ -3901,7 +4789,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
         }
       },
       card.avatar ? /* @__PURE__ */ React.createElement(DkImgAvatar, { url: card.avatar, seed: card.userid || card.address || card.name, size: 40, radius: 10 }) : /* @__PURE__ */ React.createElement(DkEnsAvatar, { userid: card.userid || card.address, fallbackSeed: card.userid || card.address || card.name, size: 40, radius: 10 }),
-      /* @__PURE__ */ React.createElement("span", { style: { minWidth: 0, display: "flex", flexDirection: "column", gap: 2 } }, /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--ui)", fontSize: 13.5, fontWeight: 700, color: mine ? "#fff" : "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, card.name || card.ens || shortKey(card.userid || card.address, 8, 6)), card.ens && /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 11, color: mine ? "rgba(255,255,255,0.8)" : "var(--accent)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, card.ens), card.description && /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--ui)", fontSize: 11, color: mine ? "rgba(255,255,255,0.7)" : "var(--dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, card.description), /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 10, color: mine ? "rgba(255,255,255,0.6)" : "var(--faint)", marginTop: 2, textTransform: "uppercase", letterSpacing: 0.5 } }, T && T.nameCard || "name card", " \u203A"))
+      /* @__PURE__ */ React.createElement("span", { style: { minWidth: 0, display: "flex", flexDirection: "column", gap: 2 } }, /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--ui)", fontSize: 13.5, fontWeight: 700, color: mine ? "#fff" : "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, card.name || card.ens || shortKey2(card.userid || card.address, 8, 6)), card.ens && /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 11, color: mine ? "rgba(255,255,255,0.8)" : "var(--accent)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, card.ens), card.description && /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--ui)", fontSize: 11, color: mine ? "rgba(255,255,255,0.7)" : "var(--dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, card.description), /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 10, color: mine ? "rgba(255,255,255,0.6)" : "var(--faint)", marginTop: 2, textTransform: "uppercase", letterSpacing: 0.5 } }, T && T.nameCard || "name card", " \u203A"))
     );
   }
   function dkAddressFromHref(href) {
@@ -3945,6 +4833,8 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
         if (lang === "beagle-contact")
           continue;
         if (lang === "beagle-buttons")
+          continue;
+        if (lang === "beagle-pay")
           continue;
         html += "<pre><code>" + dkHtmlEscape(code.join("\n")) + "</code></pre>";
         continue;
@@ -3995,16 +4885,17 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     const file = cgpFile(j.message);
     return { sender, senderId, body: String(body), ts: null, strong: true, file };
   }
-  function dkGroupParse(text) {
+  function dkGroupParse(text, known) {
     const cgp = dkParseCGP1(text);
     if (cgp)
       return cgp;
-    const relay = parseGroupRelay(text);
-    if (!relay)
+    const line = known ? parseGroupLine(text, known) : parseGroupRelay(text);
+    if (!line)
       return null;
-    return { sender: relay.sender, senderId: null, body: relay.body, ts: relay.ts, strong: true };
+    return { sender: line.sender, senderId: null, body: line.body, ts: line.ts, strong: !!line.ts };
   }
-  function DkGroupSender({ grp, T, avatar }) {
+  function DkGroupSender({ grp, T, avatar, noNameLookup }) {
+    const lookupName = noNameLookup && !grp.senderId ? null : grp.sender;
     const [open, setOpen] = React.useState(false);
     const [busy, setBusy] = React.useState(false);
     const [done, setDone] = React.useState(null);
@@ -4028,7 +4919,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
         title: grp.sender,
         style: { display: "inline-flex", alignItems: "center", gap: 5, background: "none", border: "none", padding: 0, cursor: "pointer" }
       },
-      avatar ? /* @__PURE__ */ React.createElement(DkEnsAvatar, { userid: grp.senderId, name: grp.sender, fallbackSeed: seed, size: 24, radius: 6 }) : /* @__PURE__ */ React.createElement(DkVerifiedName, { userid: grp.senderId, name: grp.sender, T, markSize: 10, style: { fontFamily: "var(--mono)", fontSize: 10.5, color: "var(--faint)" } })
+      avatar ? /* @__PURE__ */ React.createElement(DkEnsAvatar, { userid: grp.senderId, name: lookupName, fallbackSeed: seed, size: 24, radius: 6 }) : /* @__PURE__ */ React.createElement(DkVerifiedName, { userid: grp.senderId, name: grp.sender, T, markSize: 10, style: { fontFamily: "var(--mono)", fontSize: 10.5, color: "var(--faint)" } })
     ), open && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("span", { onClick: () => setOpen(false), style: { position: "fixed", inset: 0, zIndex: 40 } }), /* @__PURE__ */ React.createElement("span", { style: {
       position: "absolute",
       left: 0,
@@ -4043,7 +4934,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       display: "flex",
       flexDirection: "column",
       gap: 8
-    } }, /* @__PURE__ */ React.createElement("span", { style: { display: "flex", alignItems: "center", gap: 8 } }, /* @__PURE__ */ React.createElement(DkEnsAvatar, { userid: grp.senderId, name: grp.sender, fallbackSeed: seed, size: 34, radius: 8 }), /* @__PURE__ */ React.createElement(DkVerifiedName, { userid: grp.senderId, name: grp.sender, T, style: { fontFamily: "var(--mono)", fontSize: 12.5, fontWeight: 700, color: "var(--text)", wordBreak: "break-all" } })), grp.senderId ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(Mono, { size: 10.5, dim: true, copy: grp.senderId, title: grp.senderId }, shortKey(grp.senderId, 12, 8)), /* @__PURE__ */ React.createElement(
+    } }, /* @__PURE__ */ React.createElement("span", { style: { display: "flex", alignItems: "center", gap: 8 } }, /* @__PURE__ */ React.createElement(DkEnsAvatar, { userid: grp.senderId, name: lookupName, fallbackSeed: seed, size: 34, radius: 8 }), /* @__PURE__ */ React.createElement(DkVerifiedName, { userid: grp.senderId, name: grp.sender, T, style: { fontFamily: "var(--mono)", fontSize: 12.5, fontWeight: 700, color: "var(--text)", wordBreak: "break-all" } })), grp.senderId ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(Mono, { size: 10.5, dim: true, copy: grp.senderId, title: grp.senderId }, shortKey2(grp.senderId, 12, 8)), /* @__PURE__ */ React.createElement(
       "button",
       {
         onClick: addFriend,
@@ -4112,7 +5003,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
           init[c.id] = c.default || "";
       return init;
     });
-    const [files, setFiles] = React.useState({});
+    const [files2, setFiles] = React.useState({});
     const [busy, setBusy] = React.useState(false);
     const [step, setStep] = React.useState("");
     const [err, setErr] = React.useState("");
@@ -4134,7 +5025,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       }), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 6, marginTop: 2, color: "var(--faint)", fontSize: 11.5, fontFamily: "var(--mono)" } }, /* @__PURE__ */ React.createElement(Icon, { name: "check", size: 12, stroke: 3, color: "var(--ok, #46d17f)" }), /* @__PURE__ */ React.createElement("span", null, "submitted")));
     }
     const attachments = items.filter((c) => c.type === "attachment");
-    const missing = items.filter((c) => c.required && window.ChatComponents.INPUT_TYPES.has(c.type) && (c.type === "attachment" ? !files[c.id] : !vals[c.id]));
+    const missing = items.filter((c) => c.required && window.ChatComponents.INPUT_TYPES.has(c.type) && (c.type === "attachment" ? !files2[c.id] : !vals[c.id]));
     const send = async (componentId) => {
       if (missing.length) {
         setErr("Fill in: " + missing.map((c) => c.label || c.id).join(", "));
@@ -4146,7 +5037,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
         const CC = window.ChatComponents;
         const answers = { ...vals };
         for (const c of attachments) {
-          const f = files[c.id];
+          const f = files2[c.id];
           if (!f)
             continue;
           setStep("Sending " + f.name + "\u2026");
@@ -4233,7 +5124,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
         ));
       }
       if (c.type === "attachment") {
-        const picked = files[c.id];
+        const picked = files2[c.id];
         const tooBig = picked && c.max_bytes && picked.size > c.max_bytes;
         return /* @__PURE__ */ React.createElement("label", { key: c.id, style: { display: "flex", flexDirection: "column", gap: 4 } }, /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 11.5, color: "var(--faint)" } }, c.label || c.id, c.required ? " *" : ""), /* @__PURE__ */ React.createElement(
           "input",
@@ -4330,6 +5221,149 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       })
     );
   }
+  var DK_PAY_ROW = { display: "flex", alignItems: "center", gap: 8, marginTop: 8 };
+  var DK_PAY_LINE = { minWidth: 0, fontSize: 12.5, lineHeight: 1.35, color: "var(--dim)", overflowWrap: "anywhere" };
+  var DK_PAY_ONE_LINE = { display: "inline-block", maxWidth: "100%", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", verticalAlign: "bottom" };
+  function dkPayAround(key, lang, name) {
+    const [pre, post] = payText(key, lang, "\0").split("\0");
+    return /* @__PURE__ */ React.createElement(React.Fragment, null, pre, /* @__PURE__ */ React.createElement("span", { "data-pay-sender-name": true, style: { color: "var(--text)", fontWeight: 600 } }, name), post);
+  }
+  function DkPayPeerRow({ peer: p, kind, lang, T }) {
+    return /* @__PURE__ */ React.createElement("div", { "data-pay-sender": kind, style: DK_PAY_ROW }, /* @__PURE__ */ React.createElement(DkAvatar, { peer: p, size: 22, radius: 6, dot: false }), /* @__PURE__ */ React.createElement("div", { style: DK_PAY_LINE }, dkPayAround(
+      "preparedBy",
+      lang,
+      /* @__PURE__ */ React.createElement(
+        DkVerifiedName,
+        {
+          userid: p.app ? null : p.userId,
+          name: p.alias,
+          fallback: shortKey2(p.userId || p.id || "", 8, 4),
+          T,
+          markSize: 11,
+          style: { ...DK_PAY_ONE_LINE, fontFamily: p.alias ? "var(--ui)" : "var(--mono)" }
+        }
+      )
+    )));
+  }
+  function DkPayMemberRow({ member: g, friend, lang, T }) {
+    const verdict = useEnsVerdict(g.senderId || null, g.sender);
+    const row = payMemberRow(g, friend, verdict);
+    if (row.kind === "friend")
+      return /* @__PURE__ */ React.createElement(DkPayPeerRow, { peer: friend, kind: "friend", lang, T });
+    const avatar = g.senderId ? /* @__PURE__ */ React.createElement(DkEnsAvatar, { userid: g.senderId, name: null, fallbackSeed: g.senderId, size: 22, radius: 6 }) : /* @__PURE__ */ React.createElement(DkIdenticon, { seed: g.sender || "member", size: 22, radius: 6 });
+    if (row.kind === "verified") {
+      return /* @__PURE__ */ React.createElement("div", { "data-pay-sender": "verified", style: DK_PAY_ROW }, avatar, /* @__PURE__ */ React.createElement("div", { style: DK_PAY_LINE }, dkPayAround("preparedBy", lang, /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("span", { style: DK_PAY_ONE_LINE }, row.label), /* @__PURE__ */ React.createElement(DkEnsMark, { verdict, T, size: 11 })))));
+    }
+    return /* @__PURE__ */ React.createElement("div", { "data-pay-sender": "unverified", style: DK_PAY_ROW }, avatar, /* @__PURE__ */ React.createElement("div", { style: { ...DK_PAY_LINE, color: "var(--warn)", fontWeight: 600 } }, dkPayAround("unverifiedMember", lang, row.name)));
+  }
+  function DkPaySender({ sender, lang, T }) {
+    if (sender.you) {
+      const me = sender.me;
+      const avatar = me && me.userId ? /* @__PURE__ */ React.createElement(DkAvatar, { peer: { ...me, id: me.userId, agent: false }, size: 22, radius: 6, dot: false }) : /* @__PURE__ */ React.createElement(DkIdenticon, { seed: "me", size: 22, radius: 6 });
+      return /* @__PURE__ */ React.createElement("div", { "data-pay-sender": "you", style: DK_PAY_ROW }, avatar, /* @__PURE__ */ React.createElement("div", { style: DK_PAY_LINE }, payText("preparedByYou", lang)));
+    }
+    if (sender.member)
+      return /* @__PURE__ */ React.createElement(DkPayMemberRow, { member: sender.member, friend: sender.friend, lang, T });
+    return /* @__PURE__ */ React.createElement(DkPayPeerRow, { peer: sender.peer || {}, kind: "peer", lang, T });
+  }
+  function DkPayCard({ card, pageUrl, sender, lang, T }) {
+    const [copied, setCopied] = React.useState(null);
+    const copy = (what, value) => (e) => {
+      e.stopPropagation();
+      dkCopy(value).then((ok) => {
+        if (ok === false)
+          return;
+        setCopied(what);
+        setTimeout(() => setCopied((c) => c === what ? null : c), 1400);
+      });
+    };
+    let host2 = null;
+    try {
+      host2 = pageUrl ? new URL(pageUrl).hostname.replace(/^www\./, "") : null;
+    } catch (e) {
+      host2 = null;
+    }
+    const sub = card.fromLink ? card.label : card.title;
+    const chip = (what, label, value) => /* @__PURE__ */ React.createElement(
+      "button",
+      {
+        key: what,
+        type: "button",
+        "data-copy": what,
+        onClick: copy(what, value),
+        style: {
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 5,
+          padding: "5px 10px",
+          borderRadius: 8,
+          cursor: "pointer",
+          border: "1px solid var(--line)",
+          background: "var(--panel-2)",
+          color: copied === what ? "var(--online)" : "var(--text)",
+          fontFamily: "var(--ui)",
+          fontSize: 12,
+          fontWeight: 600
+        }
+      },
+      /* @__PURE__ */ React.createElement(Icon, { name: copied === what ? "check" : "copy", size: 12, stroke: 2.2, color: copied === what ? "var(--online)" : "var(--dim)" }),
+      copied === what ? payText("copied", lang) : label
+    );
+    return /* @__PURE__ */ React.createElement(
+      "div",
+      {
+        "data-testid": "beagle-pay",
+        "data-from-link": card.fromLink ? "1" : void 0,
+        onClick: (e) => e.stopPropagation(),
+        style: {
+          width: 320,
+          maxWidth: "100%",
+          boxSizing: "border-box",
+          borderRadius: 14,
+          overflow: "hidden",
+          border: "1px solid var(--line)",
+          background: "var(--bub-them)",
+          color: "var(--text)",
+          fontFamily: "var(--ui)"
+        }
+      },
+      /* @__PURE__ */ React.createElement("div", { style: { padding: "12px 14px 11px" } }, /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11.5, fontWeight: 600, color: "var(--dim)", letterSpacing: 0.2 } }, payText("kind", lang)), /* @__PURE__ */ React.createElement("div", { "data-pay-headline": true, style: { fontSize: 22, fontWeight: 700, letterSpacing: -0.3, marginTop: 3, wordBreak: "break-word" } }, headline(card, lang)), sub && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, color: "var(--dim)", marginTop: 2, wordBreak: "break-word" } }, sub), !isKnownToken(card) && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 12, fontWeight: 600, color: "var(--warn)", marginTop: 5 } }, payText("unknownToken", lang, shortKey(card.mint))), sender && /* @__PURE__ */ React.createElement(DkPaySender, { sender, lang, T }), card.note && /* @__PURE__ */ React.createElement("div", { style: {
+        fontSize: 13,
+        lineHeight: 1.4,
+        marginTop: 8,
+        wordBreak: "break-word",
+        display: "-webkit-box",
+        WebkitLineClamp: 3,
+        WebkitBoxOrient: "vertical",
+        overflow: "hidden"
+      } }, card.note), card.fromLink && card.memo && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, marginTop: 8, fontFamily: "var(--mono)", wordBreak: "break-all" } }, payText("memo", lang, card.memo)), card.fromLink && card.text && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 13, lineHeight: 1.4, marginTop: 8, wordBreak: "break-word" } }, /* @__PURE__ */ React.createElement(MarkdownText, { text: card.text })), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexWrap: "wrap", gap: "2px 12px", marginTop: 9, fontSize: 12, color: "var(--dim)" } }, /* @__PURE__ */ React.createElement("span", { title: card.recipient }, payText("to", lang, ""), /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", color: "var(--text)" } }, shortKey(card.recipient))))),
+      /* @__PURE__ */ React.createElement("div", { style: { borderTop: "1px solid var(--line)", padding: "11px 14px 12px", display: "flex", flexDirection: "column", gap: 10 } }, /* @__PURE__ */ React.createElement("div", { "data-pay-qr": true, style: { alignSelf: "center", width: 200, maxWidth: "100%" } }, /* @__PURE__ */ React.createElement(DkQr, { value: card.uri, px: 200 })), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11.5, lineHeight: 1.45, color: "var(--dim)", textAlign: "center" } }, /* @__PURE__ */ React.createElement("div", { style: { color: "var(--text)", fontWeight: 600, marginBottom: 4 } }, payText("scan", lang)), pageUrl ? /* @__PURE__ */ React.createElement("div", { "data-pay-exact": true, style: { color: "var(--warn)", fontWeight: 600, wordBreak: "break-word" } }, payText("exact", lang, amountText(card))) : /* @__PURE__ */ React.createElement("div", { "data-pay-check": true }, payText("check", lang)), card.memo && !pageUrl && /* @__PURE__ */ React.createElement("div", { "data-pay-memo-hint": true, style: { marginTop: 4 } }, payText("memoHint", lang))), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexWrap: "wrap", gap: 6 } }, chip("address", payText("copyAddress", lang), card.recipient), chip("amount", payText("copyAmount", lang) + " \xB7 " + amountText(card), card.amount), card.memo ? chip("memo", payText("copyMemo", lang), card.memo) : null), pageUrl && /* @__PURE__ */ React.createElement(
+        "a",
+        {
+          href: pageUrl,
+          target: "_blank",
+          rel: "noopener noreferrer",
+          "data-pay-page": true,
+          title: pageUrl,
+          style: {
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 6,
+            padding: "7px 12px",
+            borderRadius: 9,
+            border: "1px solid var(--line)",
+            color: "var(--accent)",
+            textDecoration: "none",
+            fontSize: 12.5,
+            fontWeight: 600
+          }
+        },
+        /* @__PURE__ */ React.createElement(Icon, { name: "link", size: 13, stroke: 2.2, color: "var(--accent)" }),
+        host2 ? payText("orPageOn", lang, host2) : payText("orPage", lang)
+      ), /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, color: "var(--faint)" } }, payText("never", lang)))
+    );
+  }
   function Msg(props) {
     if (isGreetingItem(props.m))
       return /* @__PURE__ */ React.createElement(DkGreetingMsg, { m: props.m, peer: props.peer, T: props.T });
@@ -4367,13 +5401,15 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       textOverflow: "ellipsis"
     } }, label), /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--ui)", fontSize: 11, color: "var(--faint)", lineHeight: 1.35 } }, file.size != null ? dkFileSize(file.size) + " \xB7 " : "", T && T.groupFileNotDelivered || "Not delivered to this device: the group sends agents only a description of files.")));
   }
-  function DkMsgBody({ m, peer, T, lang, onTheater, onDelete, onCancel, onRetry, onRetryMsg, onReveal, onOpenFile, onCall, onFormSubmit, onNameCard, onAssistantRemove, onAssistantAdopt, answered, cardChosen, onCardButton, selMode, selected, onToggleSel, busy, isGroup }) {
+  function DkMsgBody({ m, peer, peers, me, T, lang, onTheater, onDelete, onCancel, onRetry, onRetryMsg, onReveal, onOpenFile, onCall, onFormSubmit, onNameCard, onAssistantRemove, onAssistantAdopt, answered, cardChosen, onCardButton, selMode, selected, onToggleSel, busy, isGroup, knownMembers }) {
     const mine = m.from === "me";
     const nativeMedia = !m.file ? nativeMediaFromText(m.text) : null;
-    const grp = isGroup && m.dir !== "out" && !m.file && !nativeMedia ? dkGroupParse(m.text) : null;
+    const grp = isGroup && m.dir !== "out" && !m.file && !nativeMedia ? dkGroupParse(m.text, knownMembers) : null;
     const fileSender = !mine && m.file && m.origin && (m.origin.userid || m.origin.nickname) ? { sender: m.origin.nickname || (m.origin.userid || "").slice(0, 10), senderId: m.origin.userid || null } : null;
     const grpSender = grp || fileSender || (nativeMedia && nativeMedia.sender ? { sender: nativeMedia.sender, senderId: nativeMedia.senderId || null } : null);
-    const shownSrc = stripFence((grp ? grp.body : m.text) || "");
+    const msgSrc = stripFence((grp ? grp.body : m.text) || "");
+    const payCard = !m.file && !nativeMedia ? parse(msgSrc) : null;
+    const shownSrc = hasFence2(msgSrc) ? sentence(msgSrc) : msgSrc;
     const read = window.ChatComponents ? window.ChatComponents.readMessage(shownSrc || "") : { text: shownSrc, form: null, interaction: null };
     const cardButtons = !mine && !m.file && !grp && !nativeMedia && isOwnCard(m.text) ? parseButtons(m.text) : [];
     const [tappedCard, setTappedCard] = React.useState(null);
@@ -4415,7 +5451,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
         alignItems: "center",
         justifyContent: "center"
       } }, selected && /* @__PURE__ */ React.createElement(Icon, { name: "check", size: 12, stroke: 3, color: "#fff" })),
-      !mine && (grpSender ? /* @__PURE__ */ React.createElement(DkGroupSender, { grp: grpSender, T, avatar: true }) : /* @__PURE__ */ React.createElement(DkAvatar, { peer, size: 24, radius: 6, dot: false })),
+      !mine && (grpSender ? /* @__PURE__ */ React.createElement(DkGroupSender, { grp: grpSender, T, avatar: true, noNameLookup: !!payCard }) : /* @__PURE__ */ React.createElement(DkAvatar, { peer, size: 24, radius: 6, dot: false })),
       /* @__PURE__ */ React.createElement("div", { style: { maxWidth: m.file && (m.file.media === "image" || m.file.media === "video") || rtcFile && (rtcFile.media === "image" || rtcFile.media === "video") ? "min(680px, 88%)" : "75%", display: "flex", flexDirection: "column", alignItems: mine ? "flex-end" : "flex-start" } }, callRec ? /* @__PURE__ */ React.createElement(
         "button",
         {
@@ -4582,7 +5618,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
             cursor: mine ? "default" : "pointer"
           };
           const icon = /* @__PURE__ */ React.createElement("div", { style: { width: 34, height: 34, borderRadius: 7, flexShrink: 0, background: mine ? "rgba(255,255,255,0.16)" : "var(--chip)", display: "flex", alignItems: "center", justifyContent: "center", color: mine ? "#fff" : "var(--accent)" } }, /* @__PURE__ */ React.createElement(Icon, { name: m.file.media === "image" ? "image" : m.file.media === "video" ? "video" : m.file.media === "audio" ? "play" : "file", size: 18, stroke: 1.9 }));
-          const meta = /* @__PURE__ */ React.createElement("div", { style: { minWidth: 0, flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--mono)", fontSize: 12.5, fontWeight: 600, color: mine ? "#fff" : "var(--text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, m.file.name), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--mono)", fontSize: 11, color: mine ? "rgba(255,255,255,0.7)" : "var(--faint)", marginTop: 1 } }, busy === "cancel" ? `${m.file.size} \xB7 ${T.cancelling || "Cancelling\u2026"}` : busy === "retry" ? `${m.file.size} \xB7 ${T.retrying || "Retrying\u2026"}` : m.file.status === "queued" ? `${m.file.size} \xB7 ${mine ? T.fileWaitsHere || "waits on this computer until they are online" : T.queued || "queued"}` : m.file.status === "sending" ? `${m.file.size} \xB7 ${dkPct(m.file.pct)}${m.file.kbps ? " \xB7 " + dkSpeed(m.file.kbps) : ""}` : m.file.status === "failed" && m.failReason === "not_friend" ? `${m.file.size} \xB7 ${dkNotFriendText(T, peer)}` : m.file.status === "failed" && m.failReason === "source_changed" ? `${m.file.size} \xB7 ${T.fileSourceChanged || "not sent: the file was moved or changed \xB7 retry"}` : m.file.status === "failed" ? `${m.file.size} \xB7 failed` : m.file.status === "cancelled" ? `${m.file.size} \xB7 ${T.cancelled || "cancelled"}` : mine && m.via === "offline" ? `${m.file.size} \xB7 ${T.fileOnExpress || "offline \xB7 stored on Express"}` : mine ? `${m.file.size} \xB7 sent` : `${m.file.size} \xB7 ${T.open || "open"}`));
+          const meta = /* @__PURE__ */ React.createElement("div", { style: { minWidth: 0, flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--mono)", fontSize: 12.5, fontWeight: 600, color: mine ? "#fff" : "var(--text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, m.file.name), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--mono)", fontSize: 11, color: mine ? "rgba(255,255,255,0.7)" : "var(--faint)", marginTop: 1 } }, busy === "cancel" ? `${m.file.size} \xB7 ${T.cancelling || "Cancelling\u2026"}` : busy === "retry" ? `${m.file.size} \xB7 ${T.retrying || "Retrying\u2026"}` : m.file.status === "queued" ? `${m.file.size} \xB7 ${mine ? T.fileWaitsHere || "waits on this computer until they are online" : T.queued || "queued"}` : m.file.status === "sending" ? `${m.file.size} \xB7 ${dkPct(m.file.pct)}${m.file.kbps ? " \xB7 " + dkSpeed(m.file.kbps) : ""}` : m.file.status === "failed" && m.failReason === "not_friend" ? `${m.file.size} \xB7 ${dkNotFriendText(T, peer)}` : m.file.status === "failed" && m.failReason === "source_changed" ? `${m.file.size} \xB7 ${T.fileSourceChanged || "not sent: the file was moved or changed \xB7 retry"}` : m.file.status === "failed" && m.failReason === "express_refused" ? `${m.file.size} \xB7 ${refusalText(m.failCode, m.failWhy, lang)}` : m.file.status === "failed" ? `${m.file.size} \xB7 failed` : m.file.status === "cancelled" ? `${m.file.size} \xB7 ${T.cancelled || "cancelled"}` : waitingAtNode(m) ? `${m.file.size} \xB7 ${T.fileOnExpress || "offline \xB7 stored on Express"}` : mine ? `${m.file.size} \xB7 sent` : `${m.file.size} \xB7 ${T.open || "open"}`));
           if (mine) {
             const btnBusy = !!busy;
             return /* @__PURE__ */ React.createElement(
@@ -4617,7 +5653,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
                 },
                 /* @__PURE__ */ React.createElement(Icon, { name: "download", size: 15, stroke: 2, color: "rgba(255,255,255,0.85)" })
               ),
-              busy === "cancel" || busy === "retry" ? /* @__PURE__ */ React.createElement(Icon, { name: "clock", size: 16, stroke: 2, color: "rgba(255,255,255,0.85)" }) : m.file.status === "queued" ? /* @__PURE__ */ React.createElement(Icon, { name: "clock", size: 16, stroke: 2, color: "rgba(255,255,255,0.85)" }) : m.file.status === "sending" ? /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 11, fontWeight: 700, color: "rgba(255,255,255,0.9)", whiteSpace: "nowrap" } }, dkPct(m.file.pct), m.file.kbps ? " \xB7 " + dkSpeed(m.file.kbps) : "") : m.file.status === "failed" || m.file.status === "cancelled" ? /* @__PURE__ */ React.createElement(Icon, { name: "x", size: 16, stroke: 2.4, color: "rgba(255,200,190,0.95)" }) : m.via === "offline" ? /* @__PURE__ */ React.createElement(Icon, { name: "check", size: 16, stroke: 2, color: "rgba(255,255,255,0.85)" }) : /* @__PURE__ */ React.createElement(Icon, { name: "checkCheck", size: 16, stroke: 2, color: "rgba(255,255,255,0.85)" }),
+              busy === "cancel" || busy === "retry" ? /* @__PURE__ */ React.createElement(Icon, { name: "clock", size: 16, stroke: 2, color: "rgba(255,255,255,0.85)" }) : m.file.status === "queued" ? /* @__PURE__ */ React.createElement(Icon, { name: "clock", size: 16, stroke: 2, color: "rgba(255,255,255,0.85)" }) : m.file.status === "sending" ? /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 11, fontWeight: 700, color: "rgba(255,255,255,0.9)", whiteSpace: "nowrap" } }, dkPct(m.file.pct), m.file.kbps ? " \xB7 " + dkSpeed(m.file.kbps) : "") : m.file.status === "failed" || m.file.status === "cancelled" ? /* @__PURE__ */ React.createElement(Icon, { name: "x", size: 16, stroke: 2.4, color: "rgba(255,200,190,0.95)" }) : waitingAtNode(m) ? /* @__PURE__ */ React.createElement(Icon, { name: "check", size: 16, stroke: 2, color: "rgba(255,255,255,0.85)" }) : /* @__PURE__ */ React.createElement(Icon, { name: "checkCheck", size: 16, stroke: 2, color: "rgba(255,255,255,0.85)" }),
               (m.file.status === "sending" || m.file.status === "queued" || busy === "cancel") && m.id && /* @__PURE__ */ React.createElement(
                 "button",
                 {
@@ -4731,7 +5767,16 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
         nativeMedia.name
       )) : grp && grp.file ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(DkGroupSender, { grp, T }), /* @__PURE__ */ React.createElement(DkGroupFileCard, { file: grp.file, T, offline: m.via === "offline" })) : (() => {
         const contact = !read.form ? dkParseBeagleContact(read.text) : null;
-        return /* @__PURE__ */ React.createElement(React.Fragment, null, grp && /* @__PURE__ */ React.createElement(DkGroupSender, { grp, T }), contact && (contact.address || contact.userid) ? /* @__PURE__ */ React.createElement(DkContactCardMsg, { card: contact, mine, T, onNameCard }) : /* @__PURE__ */ React.createElement("div", { style: {
+        return /* @__PURE__ */ React.createElement(React.Fragment, null, grp && /* @__PURE__ */ React.createElement(DkGroupSender, { grp, T, noNameLookup: !!payCard }), payCard ? /* @__PURE__ */ React.createElement(
+          DkPayCard,
+          {
+            card: payCard,
+            pageUrl: payPageUrl(shownSrc),
+            lang,
+            T,
+            sender: mine ? { you: true, me } : grp ? { member: grp, friend: payFriend(grp.senderId, peers) } : isGroup ? null : { peer }
+          }
+        ) : contact && (contact.address || contact.userid) ? /* @__PURE__ */ React.createElement(DkContactCardMsg, { card: contact, mine, T, onNameCard }) : /* @__PURE__ */ React.createElement("div", { style: {
           padding: "8px 12px",
           borderRadius: 12,
           borderBottomRightRadius: mine ? 4 : 12,
@@ -4766,7 +5811,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
         const via = !mine ? m.via : sentDone ? m.via === "offline" ? "offline" : "online" : null;
         if (!via)
           return null;
-        const title = mine ? via === "offline" ? T.viaOutOffline || "posted to the offline relay \u2014 they get it when they come online" : T.viaOutOnline || "sent over a live session (online)" : via === "offline" ? T.viaInOffline || "delivered via express relay (offline)" : T.viaInOnline || "delivered over a live session (online)";
+        const title = mine ? via === "offline" ? m.file && m.file.delivered ? T.viaOutOfflineDone || "delivered through their offline-file node" : T.viaOutOffline || "posted to the offline relay \u2014 they get it when they come online" : T.viaOutOnline || "sent over a live session (online)" : via === "offline" ? T.viaInOffline || "delivered via express relay (offline)" : T.viaInOnline || "delivered over a live session (online)";
         return /* @__PURE__ */ React.createElement("span", { title, style: { fontFamily: "var(--mono)", fontSize: 9, color: via === "offline" ? "#f59e0b" : "var(--faint)" } }, via === "offline" ? T.viaOffline || "offline" : T.viaOnline || "online");
       })(), !selMode && copyText && /* @__PURE__ */ React.createElement(
         "button",
@@ -4833,10 +5878,10 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
         },
         /* @__PURE__ */ React.createElement(Icon, { name: "clock", size: 11, stroke: 2.2, color: "var(--faint)" }),
         /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 10, color: "var(--faint)" } }, m.status === "sending" ? T.sendingMsg || "sending" : T.queued || "queued")
-      ) : mine && m.via === "offline" && m.status !== "queued" && m.status !== "sending" ? /* @__PURE__ */ React.createElement(Icon, { name: "check", size: 12, stroke: 2.2, color: "#f59e0b", title: T.viaOutOffline || "posted to the offline relay \u2014 they get it when they come online" }) : mine && m.status === "sent" && m.confirmed === false ? /* @__PURE__ */ React.createElement(Icon, { name: "check", size: 12, stroke: 2.2, color: "var(--faint)", title: T.sentUnconfirmed || "sent \u2014 not confirmed by the peer" }) : mine && m.status && /* @__PURE__ */ React.createElement(Icon, { name: "checkCheck", size: 12, stroke: 2.2, color: m.status === "read" ? "var(--accent)" : "var(--faint)" })))
+      ) : waitingAtNode(m) && m.status !== "queued" && m.status !== "sending" ? /* @__PURE__ */ React.createElement(Icon, { name: "check", size: 12, stroke: 2.2, color: "#f59e0b", title: T.viaOutOffline || "posted to the offline relay \u2014 they get it when they come online" }) : mine && m.status === "sent" && m.confirmed === false ? /* @__PURE__ */ React.createElement(Icon, { name: "check", size: 12, stroke: 2.2, color: "var(--faint)", title: T.sentUnconfirmed || "sent \u2014 not confirmed by the peer" }) : mine && m.status && /* @__PURE__ */ React.createElement(Icon, { name: "checkCheck", size: 12, stroke: 2.2, color: m.status === "read" ? "var(--accent)" : "var(--faint)" })))
     );
   }
-  function Conversation({ T, peer, lang, peers, onShareMe, onOpenChat, thread: threadProp, onSend, onSendFile, onSendRtcFile, onAlias, onRemove, onOpenNet, onCall, onReloadThread, hasEarlier, onLoadEarlier, onAssistantRemove, onAssistantAdopt, isProtocol, muted, onToggleMute, phone, onBack }) {
+  function Conversation({ T, peer, lang, me, peers, onShareMe, onOpenChat, thread: threadProp, onSend, onSendFile, onSendRtcFile, onAlias, onRemove, onOpenNet, onCall, onReloadThread, hasEarlier, onLoadEarlier, onAssistantRemove, onAssistantAdopt, isProtocol, muted, onToggleMute, phone, onBack }) {
     const scrollRef = React.useRef(null);
     const prependRef = React.useRef(null);
     const [earlierBusy, setEarlierBusy] = React.useState(false);
@@ -5014,6 +6059,8 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
           const msg = (T.cancelFailed || "Cancel failed") + ": " + (r && r.error || "daemon unavailable");
           showFlash("err", msg);
           window.alert(msg);
+        } else if (r.tooLate && r.tooLate.length) {
+          showFlash("err", lang === "zh" ? "\u6587\u4EF6\u5DF2\u5168\u90E8\u4E0A\u4F20\u5230\u5BF9\u65B9\u7684\u79BB\u7EBF\u6587\u4EF6\u8282\u70B9\uFF0C\u65E0\u6CD5\u64A4\u56DE\uFF0C\u4ECD\u4F1A\u9001\u8FBE\u3002" : "Too late to cancel: the file is already on their offline-file node and will still be delivered.");
         } else if (!r.cancelled) {
           const msg = T.cancelMissing || "No active transfer was found. Refresh and try again.";
           showFlash("err", msg);
@@ -5087,7 +6134,11 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
         ids.forEach((i) => n.add(i));
         return n;
       });
-      dkApi.delFiles(peer.userId, ids).catch(() => {
+      dkApi.delFiles(peer.userId, ids).then((r) => {
+        if (r && r.stillDelivered && r.stillDelivered.length) {
+          showFlash("err", lang === "zh" ? "\u5DF2\u5220\u9664\u3002\u4F46\u6587\u4EF6\u5DF2\u5168\u90E8\u4E0A\u4F20\u5230\u5BF9\u65B9\u7684\u79BB\u7EBF\u6587\u4EF6\u8282\u70B9\uFF0C\u65E0\u6CD5\u64A4\u56DE\uFF0C\u4ECD\u4F1A\u9001\u8FBE\u3002" : "Deleted here, but the file is already on their offline-file node and will still be delivered.");
+        }
+      }).catch(() => {
       });
       setSel(/* @__PURE__ */ new Set());
       setSelMode(false);
@@ -5115,6 +6166,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       } catch (e) {
       }
     }, [rosterKey, isGroup, roster]);
+    const knownMembers = React.useMemo(() => isGroup ? knownMemberNames(threadProp || [], roster) : null, [isGroup, threadProp, roster]);
     const members = React.useMemo(() => isGroup ? memberCandidates(threadProp || [], { myUserId: mentionUserId(), myNames: mentionNames(), roster }) : [], [isGroup, threadProp, roster]);
     React.useEffect(() => {
       if (!mq)
@@ -5248,8 +6300,8 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     React.useEffect(() => {
       dropPending();
     }, [peer.id]);
-    const addPending = (files, pasted) => {
-      const list = Array.from(files || []).filter(Boolean);
+    const addPending = (files2, pasted) => {
+      const list = Array.from(files2 || []).filter(Boolean);
       if (!list.length || peer.app)
         return;
       const items = list.map((f, i) => {
@@ -5286,20 +6338,20 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       const cd = e.clipboardData;
       if (!cd)
         return;
-      const files = [];
+      const files2 = [];
       for (const it of Array.from(cd.items || [])) {
         if (it.kind === "file") {
           const f = it.getAsFile();
           if (f)
-            files.push(f);
+            files2.push(f);
         }
       }
-      if (!files.length && cd.files && cd.files.length)
-        files.push(...Array.from(cd.files));
+      if (!files2.length && cd.files && cd.files.length)
+        files2.push(...Array.from(cd.files));
       const md = pasteText(cd.getData("text/html"), cd.getData("text/plain"));
-      if (files.length && !peer.app) {
+      if (files2.length && !peer.app) {
         e.preventDefault();
-        addPending(files, true);
+        addPending(files2, true);
         if (md)
           insertAtCaret(md);
         return;
@@ -5352,12 +6404,12 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
         onFinish: (done) => finishRef.current && finishRef.current(done)
       });
     }
-    const sendFiles = (files, mode) => {
+    const sendFiles = (files2, mode) => {
       const sender = mode === "webrtc" ? onSendRtcFile : onSendFile;
-      if (!files || !files.length || !sender)
+      if (!files2 || !files2.length || !sender)
         return;
       followScrollRef.current = true;
-      queueRef.current.add(files, sender, { via: mode, peerId: peer.id });
+      queueRef.current.add(files2, sender, { via: mode, peerId: peer.id });
     };
     const mySending = sending ? sending.filter((s) => s.peerId === peer.id) : [];
     const myResults = sendResults.filter((s) => s.peerId === peer.id);
@@ -5398,7 +6450,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
         {
           userid: peer.app ? null : peer.userId,
           name: peer.alias,
-          fallback: shortKey(peer.userId, phone ? 6 : 10, phone ? 4 : 6),
+          fallback: shortKey2(peer.userId, phone ? 6 : 10, phone ? 4 : 6),
           T,
           markSize: 14,
           style: { fontFamily: peer.alias ? "var(--ui)" : "var(--mono)", fontSize: 15, fontWeight: 700, color: "var(--text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }
@@ -5407,7 +6459,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
         // The internal id is not an address anyone can use and not a name
         // anyone chose; saying what this row IS is more use than showing it.
         /* @__PURE__ */ React.createElement("div", { style: { marginTop: 2, fontFamily: "var(--mono)", fontSize: 11.5, color: "var(--faint)" } }, T && T.assistantSub || "Local \xB7 APP")
-      ) : phone ? /* @__PURE__ */ React.createElement("div", { style: { marginTop: 2, display: "flex" } }, /* @__PURE__ */ React.createElement(RouteTag, { peer })) : /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, marginTop: 2 } }, /* @__PURE__ */ React.createElement(Mono, { size: 11.5, dim: true, copy: peer.userId, title: peer.userId }, shortKey(peer.userId, 10, 6)), onOpenNet && /* @__PURE__ */ React.createElement("span", { style: { color: "var(--line)" } }, "\xB7"), onOpenNet && /* @__PURE__ */ React.createElement("button", { onClick: () => onOpenNet(peer), title: T && T.openNet || "Network view", style: { background: "none", border: "none", cursor: "pointer", padding: 0, color: "var(--accent)", display: "inline-flex", alignItems: "center" } }, /* @__PURE__ */ React.createElement(Icon, { name: "network", size: 12, stroke: 2 })), /* @__PURE__ */ React.createElement(Mono, { size: 11.5, dim: true, copy: peer.ip, title: peer.ip }, peer.ip), peer.address && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("span", { style: { color: "var(--line)" } }, "\xB7"), /* @__PURE__ */ React.createElement(
+      ) : phone ? /* @__PURE__ */ React.createElement("div", { style: { marginTop: 2, display: "flex" } }, /* @__PURE__ */ React.createElement(RouteTag, { peer })) : /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, marginTop: 2 } }, /* @__PURE__ */ React.createElement(Mono, { size: 11.5, dim: true, copy: peer.userId, title: peer.userId }, shortKey2(peer.userId, 10, 6)), onOpenNet && /* @__PURE__ */ React.createElement("span", { style: { color: "var(--line)" } }, "\xB7"), onOpenNet && /* @__PURE__ */ React.createElement("button", { onClick: () => onOpenNet(peer), title: T && T.openNet || "Network view", style: { background: "none", border: "none", cursor: "pointer", padding: 0, color: "var(--accent)", display: "inline-flex", alignItems: "center" } }, /* @__PURE__ */ React.createElement(Icon, { name: "network", size: 12, stroke: 2 })), /* @__PURE__ */ React.createElement(Mono, { size: 11.5, dim: true, copy: peer.ip, title: peer.ip }, peer.ip), peer.address && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("span", { style: { color: "var(--line)" } }, "\xB7"), /* @__PURE__ */ React.createElement(
         Mono,
         {
           size: 11.5,
@@ -5417,7 +6469,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
           title: `${T && T.copyAddr || "Copy address \u2014 share it so someone else can add this friend"}
 ${peer.address}`
         },
-        shortKey(peer.address, 8, 6)
+        shortKey2(peer.address, 8, 6)
       )))), !phone && /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }), onToggleMute && !phone && /* @__PURE__ */ React.createElement(
         Btn,
         {
@@ -5492,9 +6544,12 @@ ${peer.address}`
           key: m.id || i,
           m,
           peer,
+          peers,
+          me,
           T,
           lang,
           isGroup,
+          knownMembers,
           onTheater: setTheater,
           onAssistantRemove,
           onAssistantAdopt,
@@ -5725,7 +6780,7 @@ ${peer.address}`
                 e.preventDefault();
             }
           },
-          placeholder: phone ? `${T.message}\u2026` : `${T.message} ${verifiedLabel(peer.app ? null : peer.userId, peer.alias) || shortKey(peer.userId, 6, 4)}\u2026`,
+          placeholder: phone ? `${T.message}\u2026` : `${T.message} ${verifiedLabel(peer.app ? null : peer.userId, peer.alias) || shortKey2(peer.userId, 6, 4)}\u2026`,
           style: { flex: 1, minHeight: 38, maxHeight: 180, boxSizing: "border-box", resize: "none", overflowY: "auto", borderRadius: 9, border: "1px solid var(--line)", background: "var(--panel-2)", color: "var(--text)", fontFamily: "var(--ui)", fontSize: 13.5, lineHeight: "18px", padding: "9px 14px", outline: "none", minWidth: 0 }
         }
       )), /* @__PURE__ */ React.createElement(Btn, { tone: "solid", icon: "arrowUp", title: T.send, onClick: sendDraft }))),
@@ -5820,12 +6875,12 @@ ${peer.address}`
   function ChatEmpty({ T }) {
     return /* @__PURE__ */ React.createElement("div", { style: { flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 12, color: "var(--faint)", background: "var(--bg)" } }, /* @__PURE__ */ React.createElement(Icon, { name: "message", size: 40, stroke: 1.4, color: "var(--line)" }), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--mono)", fontSize: 13 } }, T.pickPeer));
   }
-  function ChatTab({ T, lang, peers, onShareMe, requests, activeId, thread, isProtocol, protocolFix, onSelect, onAct, onAdd, onSend, onSendFile, onSendRtcFile, onAlias, onRemove, onOpenNet, onCall, onReloadThread, hasEarlier, onLoadEarlier, onAssistantRemove, onAssistantAdopt, prefillAddr, onPrefillConsumed, muted, onToggleMute, phone, onBack }) {
+  function ChatTab({ T, lang, me, peers, onShareMe, requests, activeId, thread, isProtocol, protocolFix, onSelect, onAct, onAdd, onSend, onSendFile, onSendRtcFile, onAlias, onRemove, onOpenNet, onCall, onReloadThread, hasEarlier, onLoadEarlier, onAssistantRemove, onAssistantAdopt, prefillAddr, onPrefillConsumed, muted, onToggleMute, phone, onBack }) {
     const peer = peers.find((p) => p.id === activeId);
     if (phone) {
-      return peer ? /* @__PURE__ */ React.createElement(Conversation, { T, peer, lang, peers, onShareMe, onOpenChat: onSelect, thread, isProtocol, onSend, onSendFile, onSendRtcFile, onAlias, onRemove, onOpenNet, onCall, onReloadThread, hasEarlier, onLoadEarlier, onAssistantRemove, onAssistantAdopt, muted: !!muted && muted.includes(peer.id), onToggleMute, phone: true, onBack }) : /* @__PURE__ */ React.createElement(PeerSidebar, { T, peers, requests, activeId, onSelect, onAct, onAdd, prefillAddr, onPrefillConsumed, muted, isProtocol, protocolFix, wide: true });
+      return peer ? /* @__PURE__ */ React.createElement(Conversation, { T, peer, lang, me, peers, onShareMe, onOpenChat: onSelect, thread, isProtocol, onSend, onSendFile, onSendRtcFile, onAlias, onRemove, onOpenNet, onCall, onReloadThread, hasEarlier, onLoadEarlier, onAssistantRemove, onAssistantAdopt, muted: !!muted && muted.includes(peer.id), onToggleMute, phone: true, onBack }) : /* @__PURE__ */ React.createElement(PeerSidebar, { T, peers, requests, activeId, onSelect, onAct, onAdd, prefillAddr, onPrefillConsumed, muted, isProtocol, protocolFix, wide: true });
     }
-    return /* @__PURE__ */ React.createElement("div", { style: { flex: 1, display: "flex", minWidth: 0, minHeight: 0 } }, /* @__PURE__ */ React.createElement(PeerSidebar, { T, peers, requests, activeId, onSelect, onAct, onAdd, prefillAddr, onPrefillConsumed, muted, isProtocol, protocolFix }), peer ? /* @__PURE__ */ React.createElement(Conversation, { T, peer, lang, peers, onShareMe, onOpenChat: onSelect, thread, isProtocol, onSend, onSendFile, onSendRtcFile, onAlias, onRemove, onOpenNet, onCall, onReloadThread, hasEarlier, onLoadEarlier, onAssistantRemove, onAssistantAdopt, muted: !!muted && muted.includes(peer.id), onToggleMute }) : /* @__PURE__ */ React.createElement(ChatEmpty, { T }));
+    return /* @__PURE__ */ React.createElement("div", { style: { flex: 1, display: "flex", minWidth: 0, minHeight: 0 } }, /* @__PURE__ */ React.createElement(PeerSidebar, { T, peers, requests, activeId, onSelect, onAct, onAdd, prefillAddr, onPrefillConsumed, muted, isProtocol, protocolFix }), peer ? /* @__PURE__ */ React.createElement(Conversation, { T, peer, lang, me, peers, onShareMe, onOpenChat: onSelect, thread, isProtocol, onSend, onSendFile, onSendRtcFile, onAlias, onRemove, onOpenNet, onCall, onReloadThread, hasEarlier, onLoadEarlier, onAssistantRemove, onAssistantAdopt, muted: !!muted && muted.includes(peer.id), onToggleMute }) : /* @__PURE__ */ React.createElement(ChatEmpty, { T }));
   }
   Object.assign(window, { ChatTab });
   var PLATFORM = { ios: "iOS", android: "Android", darwin: "macOS", macos: "macOS", linux: "Linux", win32: "Windows", windows: "Windows", js: "Browser", browser: "Browser", web: "Browser", agent: "Agent" };
@@ -5840,10 +6895,10 @@ ${peer.address}`
     const s = clean2(v);
     return !s || /^[a-z]+-?$/i.test(s) ? "" : s;
   }
-  function rspLabel(protocol, notAdvertised) {
+  function rspLabel(protocol, notAdvertised2) {
     if (typeof protocol !== "string")
       return "";
-    return protocol ? protocol.toUpperCase() : notAdvertised || "Not advertised";
+    return protocol ? protocol.toUpperCase() : notAdvertised2 || "Not advertised";
   }
   var LINK_BASE = { twitter: "https://x.com/", linkedin: "https://www.linkedin.com/in/", github: "https://github.com/" };
   var shortDate = (ms) => {
@@ -6389,7 +7444,7 @@ ${peer.address}`
     const lbl = { width: 110, flexShrink: 0, fontFamily: "var(--mono)", fontSize: 11, fontWeight: 600, color: "var(--faint)", textTransform: "uppercase", letterSpacing: 0.5 };
     const rowS = { display: "flex", alignItems: "center", gap: 10, padding: "10px 0", borderTop: "1px solid var(--line)" };
     const cta = { padding: "7px 16px", borderRadius: 9, cursor: "pointer", fontFamily: "var(--ui)", fontSize: 12.5, border: "none", background: "var(--accent)", color: "#fff" };
-    const kvRow = (label, value, head = 8) => /* @__PURE__ */ React.createElement("div", { style: rowS, key: label }, /* @__PURE__ */ React.createElement("span", { style: lbl }, label), /* @__PURE__ */ React.createElement("span", { title: value, style: { flex: 1, minWidth: 0, fontFamily: "var(--mono)", fontSize: 11.5, color: "var(--dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, shortKey(value, head, 6)), /* @__PURE__ */ React.createElement(CopyBtn, { value, copiedText: T.copied, copyFailedText: T.copyFailed, copyTitle: T.copy }));
+    const kvRow = (label, value, head = 8) => /* @__PURE__ */ React.createElement("div", { style: rowS, key: label }, /* @__PURE__ */ React.createElement("span", { style: lbl }, label), /* @__PURE__ */ React.createElement("span", { title: value, style: { flex: 1, minWidth: 0, fontFamily: "var(--mono)", fontSize: 11.5, color: "var(--dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, shortKey2(value, head, 6)), /* @__PURE__ */ React.createElement(CopyBtn, { value, copiedText: T.copied, copyFailedText: T.copyFailed, copyTitle: T.copy }));
     const add = () => {
       setAddState("busy");
       fetch("/api/add", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address: view.address }) }).then((r) => r.json()).then((r) => setAddState(r.ok !== false ? "sent" : r.error || T.addFailed || "failed")).catch((e) => setAddState(String(e && e.message || e)));
@@ -6453,7 +7508,7 @@ ${peer.address}`
     const cardAddress = fv ? fv.address : pv.address;
     const lbl = { width: 110, flexShrink: 0, fontFamily: "var(--mono)", fontSize: 11, fontWeight: 600, color: "var(--faint)", textTransform: "uppercase", letterSpacing: 0.5 };
     const rowS = { display: "flex", alignItems: "center", gap: 10, padding: "10px 0", borderTop: "1px solid var(--line)" };
-    return /* @__PURE__ */ React.createElement("div", { onClick: onClose, style: { position: "fixed", inset: 0, zIndex: 90, background: "color-mix(in oklab, #000, transparent 38%)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 } }, /* @__PURE__ */ React.createElement("div", { onClick: (e) => e.stopPropagation(), style: { width: 420, maxWidth: "94vw", maxHeight: "calc(100dvh - 48px)", overflowY: "auto", background: "var(--panel)", border: "1px solid var(--line)", borderRadius: 16, padding: "20px 22px", display: "flex", flexDirection: "column", gap: 14 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 14 } }, prof && prof.avatarUrl ? /* @__PURE__ */ React.createElement(DkImgAvatar, { url: prof.avatarUrl, seed: userid, size: 56, radius: 14 }) : prof && prof.punkId != null ? /* @__PURE__ */ React.createElement(DkPunkAvatar, { id: prof.punkId, size: 56, radius: 14, fallbackSeed: userid }) : fv && fv.avatarUrl ? /* @__PURE__ */ React.createElement(DkImgAvatar, { url: fv.avatarUrl, seed: userid, size: 56, radius: 14 }) : friend ? /* @__PURE__ */ React.createElement(DkAvatar, { peer: friend, size: 56, radius: 14, dot: false }) : card && card.avatar ? /* @__PURE__ */ React.createElement(DkImgAvatar, { url: card.avatar, seed: userid, size: 56, radius: 14 }) : /* @__PURE__ */ React.createElement(DkIdenticon, { seed: userid, size: 56, radius: 14 }), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 17, fontWeight: 700, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, fv && fv.name || prof && prof.displayName || fallbackName || shortKey(userid, 10, 6)), (fv ? fv.ens : prof && prof.ens) && /* @__PURE__ */ React.createElement("div", { "data-testid": "friend-card-ens", style: { display: "flex", alignItems: "center", gap: 5, fontFamily: "var(--mono)", fontSize: 12, color: "var(--accent)", marginTop: 2 } }, fv ? fv.ens : prof.ens, /* @__PURE__ */ React.createElement(DkEnsMark, { verdict: ensV, T }))), /* @__PURE__ */ React.createElement(Btn, { icon: "x", size: "sm", onClick: onClose })), st.loading && !fv ? /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 12.5, color: "var(--faint)" } }, T.dirLoading || "loading\u2026") : !prof && !fv && view ? /* @__PURE__ */ React.createElement(DkNameCardNoProfile, { T, view, card, onMessage, isMe }) : !prof && !fv ? /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 12.5, color: "var(--faint)" } }, T.pubNone || "No public profile \u2014 this user has not registered a beagles.eth name.") : /* @__PURE__ */ React.createElement("div", { "data-testid": fv ? "friend-card" : void 0, style: { display: "flex", flexDirection: "column" } }, (fv ? fv.description : pv.description) && /* @__PURE__ */ React.createElement("div", { "data-testid": "friend-card-bio", style: { fontFamily: "var(--ui)", fontSize: 12.5, color: "var(--dim)", paddingBottom: 12, lineHeight: 1.5, overflowWrap: "anywhere" } }, fv ? fv.description : pv.description), links.length > 0 && // Label keeps its column; pills wrap inside their OWN container so
+    return /* @__PURE__ */ React.createElement("div", { onClick: onClose, style: { position: "fixed", inset: 0, zIndex: 90, background: "color-mix(in oklab, #000, transparent 38%)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 } }, /* @__PURE__ */ React.createElement("div", { onClick: (e) => e.stopPropagation(), style: { width: 420, maxWidth: "94vw", maxHeight: "calc(100dvh - 48px)", overflowY: "auto", background: "var(--panel)", border: "1px solid var(--line)", borderRadius: 16, padding: "20px 22px", display: "flex", flexDirection: "column", gap: 14 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 14 } }, prof && prof.avatarUrl ? /* @__PURE__ */ React.createElement(DkImgAvatar, { url: prof.avatarUrl, seed: userid, size: 56, radius: 14 }) : prof && prof.punkId != null ? /* @__PURE__ */ React.createElement(DkPunkAvatar, { id: prof.punkId, size: 56, radius: 14, fallbackSeed: userid }) : fv && fv.avatarUrl ? /* @__PURE__ */ React.createElement(DkImgAvatar, { url: fv.avatarUrl, seed: userid, size: 56, radius: 14 }) : friend ? /* @__PURE__ */ React.createElement(DkAvatar, { peer: friend, size: 56, radius: 14, dot: false }) : card && card.avatar ? /* @__PURE__ */ React.createElement(DkImgAvatar, { url: card.avatar, seed: userid, size: 56, radius: 14 }) : /* @__PURE__ */ React.createElement(DkIdenticon, { seed: userid, size: 56, radius: 14 }), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 17, fontWeight: 700, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, fv && fv.name || prof && prof.displayName || fallbackName || shortKey2(userid, 10, 6)), (fv ? fv.ens : prof && prof.ens) && /* @__PURE__ */ React.createElement("div", { "data-testid": "friend-card-ens", style: { display: "flex", alignItems: "center", gap: 5, fontFamily: "var(--mono)", fontSize: 12, color: "var(--accent)", marginTop: 2 } }, fv ? fv.ens : prof.ens, /* @__PURE__ */ React.createElement(DkEnsMark, { verdict: ensV, T }))), /* @__PURE__ */ React.createElement(Btn, { icon: "x", size: "sm", onClick: onClose })), st.loading && !fv ? /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 12.5, color: "var(--faint)" } }, T.dirLoading || "loading\u2026") : !prof && !fv && view ? /* @__PURE__ */ React.createElement(DkNameCardNoProfile, { T, view, card, onMessage, isMe }) : !prof && !fv ? /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 12.5, color: "var(--faint)" } }, T.pubNone || "No public profile \u2014 this user has not registered a beagles.eth name.") : /* @__PURE__ */ React.createElement("div", { "data-testid": fv ? "friend-card" : void 0, style: { display: "flex", flexDirection: "column" } }, (fv ? fv.description : pv.description) && /* @__PURE__ */ React.createElement("div", { "data-testid": "friend-card-bio", style: { fontFamily: "var(--ui)", fontSize: 12.5, color: "var(--dim)", paddingBottom: 12, lineHeight: 1.5, overflowWrap: "anywhere" } }, fv ? fv.description : pv.description), links.length > 0 && // Label keeps its column; pills wrap inside their OWN container so
     // an overflowing pill lands under the first pill, never under the label.
     /* @__PURE__ */ React.createElement("div", { style: { ...rowS, alignItems: "flex-start" } }, /* @__PURE__ */ React.createElement("span", { style: { ...lbl, paddingTop: 5 } }, T.linksCard || "links"), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0, display: "flex", gap: 8, flexWrap: "wrap" } }, links.map(([k, h, full]) => /* @__PURE__ */ React.createElement(
       "a",
@@ -6467,7 +7522,7 @@ ${peer.address}`
       k,
       " \u2197"
     )))), (() => {
-      const kvRow = (label, value, head = 8) => /* @__PURE__ */ React.createElement("div", { style: rowS, key: label }, /* @__PURE__ */ React.createElement("span", { style: lbl }, label), /* @__PURE__ */ React.createElement("span", { title: value, style: { flex: 1, minWidth: 0, fontFamily: "var(--mono)", fontSize: 11.5, color: "var(--dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, shortKey(value, head, 6)), /* @__PURE__ */ React.createElement(CopyBtn, { value, copiedText: T.copied, copyFailedText: T.copyFailed, copyTitle: T.copy }));
+      const kvRow = (label, value, head = 8) => /* @__PURE__ */ React.createElement("div", { style: rowS, key: label }, /* @__PURE__ */ React.createElement("span", { style: lbl }, label), /* @__PURE__ */ React.createElement("span", { title: value, style: { flex: 1, minWidth: 0, fontFamily: "var(--mono)", fontSize: 11.5, color: "var(--dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, shortKey2(value, head, 6)), /* @__PURE__ */ React.createElement(CopyBtn, { value, copiedText: T.copied, copyFailedText: T.copyFailed, copyTitle: T.copy }));
       if (fv) {
         return /* @__PURE__ */ React.createElement(React.Fragment, null, fv.rows.map((r) => r.copy ? kvRow(r.label, r.value, r.head) : /* @__PURE__ */ React.createElement("div", { style: rowS, key: r.key, "data-testid": "friend-card-" + r.key }, /* @__PURE__ */ React.createElement("span", { style: lbl }, r.label), /* @__PURE__ */ React.createElement("span", { style: { flex: 1, minWidth: 0, display: "inline-flex", alignItems: "center", gap: 6, fontFamily: "var(--mono)", fontSize: 11.5, color: "var(--dim)" } }, r.key === "status" && /* @__PURE__ */ React.createElement("span", { style: { width: 7, height: 7, borderRadius: 999, flexShrink: 0, background: r.online ? "var(--online)" : "var(--faint)" } }), r.value))));
       }
@@ -6505,7 +7560,7 @@ ${peer.address}`
         style: { display: "flex", alignItems: "center", gap: 9, padding: "6px 8px", borderRadius: 9, border: "none", background: "transparent", cursor: recState[p.id] ? "default" : "pointer", textAlign: "left" }
       },
       /* @__PURE__ */ React.createElement(DkAvatar, { peer: p, size: 26, radius: 7, dot: false }),
-      /* @__PURE__ */ React.createElement("span", { style: { flex: 1, minWidth: 0, fontFamily: "var(--ui)", fontSize: 12.5, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, /* @__PURE__ */ React.createElement(DkVerifiedName, { userid: p.userId, name: p.alias, fallback: shortKey(p.userId, 8, 6), T })),
+      /* @__PURE__ */ React.createElement("span", { style: { flex: 1, minWidth: 0, fontFamily: "var(--ui)", fontSize: 12.5, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, /* @__PURE__ */ React.createElement(DkVerifiedName, { userid: p.userId, name: p.alias, fallback: shortKey2(p.userId, 8, 6), T })),
       recState[p.id] === "sent" ? /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--ui)", fontSize: 11.5, color: "var(--online)" } }, T.pubRecSent || "sent \u2713") : recState[p.id] === "busy" ? /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--ui)", fontSize: 11.5, color: "var(--faint)" } }, "\u2026") : recState[p.id] ? /* @__PURE__ */ React.createElement("span", { title: recState[p.id], style: { fontFamily: "var(--ui)", fontSize: 11.5, color: "var(--warn, #f59e0b)" } }, T.addFailed || "failed") : /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--ui)", fontSize: 11.5, color: "var(--accent)" } }, T.send || "Send")
     ))), fv && fv.client.length > 0 && /* @__PURE__ */ React.createElement("div", { "data-testid": "friend-card-client" }, fv.client.map((r) => /* @__PURE__ */ React.createElement("div", { key: r.key, style: rowS, "data-testid": "friend-card-" + r.key }, /* @__PURE__ */ React.createElement("span", { style: lbl }, r.label), /* @__PURE__ */ React.createElement("span", { title: r.value, style: { flex: 1, minWidth: 0, color: "var(--dim)", fontFamily: "var(--mono)", fontSize: 11.5, overflowWrap: "anywhere" } }, r.value)))))));
   }
@@ -7182,7 +8237,7 @@ ${peer.address}`
       whiteSpace: "nowrap"
     } }, children, copy && /* @__PURE__ */ React.createElement(Icon, { name: hit ? "check" : icon, size: 12, stroke: 2, color: hit ? "var(--online)" : "var(--faint)" }));
   }
-  function shortKey(s, head = 6, tail = 5) {
+  function shortKey2(s, head = 6, tail = 5) {
     if (!s || s.length <= head + tail + 1)
       return s;
     return s.slice(0, head) + "\u2026" + s.slice(-tail);
@@ -7276,7 +8331,7 @@ ${peer.address}`
   function Section({ label, count, trailing, style }) {
     return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, padding: "0 2px", ...style } }, /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", color: "var(--faint)" } }, label), count != null && /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 11, fontWeight: 700, color: "var(--faint)" } }, count), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, height: 1, background: "var(--line)" } }), trailing);
   }
-  Object.assign(window, { useIsPhone, DkPhoneStyles, DkIdenticon, DkBot, DkAvatar, DkImgAvatar, StatusDot, Mono, shortKey, RouteTag, Tag, Unread, Btn, Section });
+  Object.assign(window, { useIsPhone, DkPhoneStyles, DkIdenticon, DkBot, DkAvatar, DkImgAvatar, StatusDot, Mono, shortKey: shortKey2, RouteTag, Tag, Unread, Btn, Section });
   var BUILTIN_TABS = ["chat", "people", "network", "apps", "profile"];
   var warned = /* @__PURE__ */ new Set();
   function warnOnce(what) {
@@ -7693,7 +8748,7 @@ ${peer.address}`
     const handlers = /* @__PURE__ */ new Map();
     const pendingCalls = [];
     const PENDING_CALL_CAP = 16;
-    let started = false;
+    let started2 = false;
     let stopped = false;
     function emit(kind, userid, payload) {
       const set = handlers.get(kind);
@@ -7755,9 +8810,9 @@ ${peer.address}`
     }
     const bus = {
       start() {
-        if (started)
+        if (started2)
           return;
-        started = true;
+        started2 = true;
         stopped = false;
         pollLoop();
       },
@@ -8390,7 +9445,7 @@ ${peer.address}`
     if (!inc)
       return null;
     const peer = (peers || []).find((p) => p.id === inc.peerId) || { id: inc.peerId };
-    const name = verifiedLabel(inc.peerId, peer.alias) || peer.name || shortKey(inc.peerId, 10, 6);
+    const name = verifiedLabel(inc.peerId, peer.alias) || peer.name || shortKey2(inc.peerId, 10, 6);
     return /* @__PURE__ */ React.createElement("div", { "data-testid": "incoming-call", style: { position: "fixed", inset: 0, zIndex: DK_Z_INCOMING_CALL, background: "color-mix(in oklab, var(--bg), transparent 15%)", display: "flex", alignItems: "center", justifyContent: "center" } }, /* @__PURE__ */ React.createElement("div", { style: { width: 320, padding: 26, borderRadius: 18, background: "var(--panel)", border: "1px solid var(--line)", textAlign: "center", boxShadow: "0 20px 60px rgba(0,0,0,0.4)" } }, /* @__PURE__ */ React.createElement("div", { style: { position: "relative", display: "inline-flex", alignItems: "center", justifyContent: "center", marginBottom: 14 } }, /* @__PURE__ */ React.createElement("span", { style: { position: "absolute", width: 96, height: 96, borderRadius: 999, border: "2px solid var(--accent)", animation: "dkpulse 2s ease-out infinite" } }), /* @__PURE__ */ React.createElement(DkIdenticon, { seed: inc.peerId, size: 72, radius: 18 })), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--mono)", fontSize: 17, fontWeight: 700, color: "var(--text)" } }, name), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--mono)", fontSize: 12.5, color: "var(--faint)", marginTop: 4, display: "flex", gap: 6, alignItems: "center", justifyContent: "center" } }, /* @__PURE__ */ React.createElement(Icon, { name: inc.video ? "video" : "phone", size: 14, stroke: 2 }), T && (inc.video ? T.incomingVideo : T.incomingAudio) || "Incoming " + (inc.video ? "video" : "audio") + " call"), (inc.via === "rsp" || inc.via === "rsp-doorbell") && /* @__PURE__ */ React.createElement("div", { style: { color: "var(--faint)", fontSize: 12, marginTop: 6 } }, inc.via === "rsp-doorbell" ? "RSP \xB7 Doorbell" : "RSP"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 14, justifyContent: "center", marginTop: 22 } }, /* @__PURE__ */ React.createElement(CallBtn, { icon: "phone", label: T && T.decline || "Decline", danger: true, onClick: ctl.reject }), /* @__PURE__ */ React.createElement(CallBtn, { icon: inc.video ? "video" : "phone", label: T && T.accept || "Accept", active: true, onClick: ctl.accept }))));
   }
   function CallBtn({ icon, label, onClick, active, danger, wide }) {
@@ -8430,7 +9485,7 @@ ${peer.address}`
     if (!call)
       return null;
     const peer = (peers || []).find((p) => p.id === call.peerId) || { id: call.peerId };
-    const name = verifiedLabel(call.peerId, peer.alias) || peer.name || shortKey(call.peerId, 10, 6);
+    const name = verifiedLabel(call.peerId, peer.alias) || peer.name || shortKey2(call.peerId, 10, 6);
     const streamHasVideo = (s) => !!(s && s.getVideoTracks && s.getVideoTracks().length > 0);
     const video = call.video || ctl.sharing || streamHasVideo(ctl.remoteStream) || streamHasVideo(ctl.localStream);
     const mm = String(Math.floor(secs / 60)).padStart(2, "0");
@@ -8562,7 +9617,7 @@ ${peer.address}`
         border: "2px solid var(--panel)",
         background: p.online ? "#3fb950" : "var(--faint)"
       } })),
-      /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "baseline", gap: 8, minWidth: 0 } }, /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--ui)", fontSize: 13.5, fontWeight: 600, color: "var(--text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, p.name), p.points != null && /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 11, color: "var(--accent)", flexShrink: 0 } }, p.points.toLocaleString(), " pts"), p.ens && p.ens !== p.name && /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 11, color: "var(--faint)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, p.ens)), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, minWidth: 0 } }, /* @__PURE__ */ React.createElement(Mono, { size: 10.5, dim: true, copy: p.userid, title: p.userid }, shortKey(p.userid, 10, 6)), p.description && /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--ui)", fontSize: 11, color: "var(--faint)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, p.description))),
+      /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "baseline", gap: 8, minWidth: 0 } }, /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--ui)", fontSize: 13.5, fontWeight: 600, color: "var(--text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, p.name), p.points != null && /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 11, color: "var(--accent)", flexShrink: 0 } }, p.points.toLocaleString(), " pts"), p.ens && p.ens !== p.name && /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 11, color: "var(--faint)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, p.ens)), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, minWidth: 0 } }, /* @__PURE__ */ React.createElement(Mono, { size: 10.5, dim: true, copy: p.userid, title: p.userid }, shortKey2(p.userid, 10, 6)), p.description && /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--ui)", fontSize: 11, color: "var(--faint)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, p.description))),
       isMe ? /* @__PURE__ */ React.createElement(Tag, null, T.dirMe || "me") : isFriend ? btn(T.dirOpenChat || "chat", () => onOpenChat(p.userid), false) : state === "sent" ? /* @__PURE__ */ React.createElement(Tag, { tone: "accent" }, T.dirSent || "requested") : state && state !== "busy" ? /* @__PURE__ */ React.createElement("span", { title: state, style: { fontFamily: "var(--ui)", fontSize: 11, color: "var(--warn, #f59e0b)", flexShrink: 0 } }, T.addFailed || "failed") : btn(state === "busy" ? "\u2026" : T.dirAdd || "Add", add, state === "busy")
     );
   }
@@ -9154,7 +10209,7 @@ ${peer.address}`
     const downloadLabel = T && T.downloadFile || "Download";
     return /* @__PURE__ */ React.createElement("div", { style: { position: "fixed", right: 72, bottom: 18, zIndex: 90, width: 360, maxWidth: "calc(100vw - 96px)", display: "flex", flexDirection: "column", gap: 10 } }, items.map((it) => {
       const peer = (peers || []).find((p) => p.id === it.peerId || p.userId === it.peerId) || {};
-      const who = verifiedLabel(peer.userId || it.peerId, peer.alias) || peer.name || shortKey(it.peerId, 8, 5);
+      const who = verifiedLabel(peer.userId || it.peerId, peer.alias) || peer.name || shortKey2(it.peerId, 8, 5);
       return /* @__PURE__ */ React.createElement("div", { key: it.id, style: { border: "1px solid var(--line)", background: "var(--panel)", borderRadius: 12, padding: 12, boxShadow: "0 14px 40px rgba(0,0,0,0.35)" } }, /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--mono)", fontSize: 12, color: "var(--faint)", marginBottom: 6 } }, T && T.receivedFile || "Received file", " \xB7 ", who), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 13, fontWeight: 700, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, it.name), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--mono)", fontSize: 11, color: "var(--faint)", marginTop: 3 } }, dkFileSize(it.size)), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 10, paddingRight: 2 } }, /* @__PURE__ */ React.createElement("button", { onClick: () => ctl.dismissIncoming(it.id), style: { height: 30, minWidth: 58, borderRadius: 8, border: "1px solid var(--line)", background: "transparent", color: "var(--dim)", cursor: "pointer" } }, closeLabel), /* @__PURE__ */ React.createElement("a", { href: it.url, download: it.name, onClick: () => setTimeout(() => ctl.dismissIncoming(it.id), 500), style: { height: 30, minWidth: 76, textAlign: "center", borderRadius: 8, padding: "6px 10px", background: "var(--accent)", color: "#fff", textDecoration: "none", fontFamily: "var(--mono)", fontSize: 12 } }, downloadLabel)));
     }));
   }
@@ -9172,7 +10227,7 @@ ${peer.address}`
     if (!peers.length)
       return null;
     if (phone) {
-      return /* @__PURE__ */ React.createElement("div", { style: { borderRadius: 11, border: "1px solid var(--line)", overflow: "hidden", background: "var(--panel)" } }, peers.map((p, i) => /* @__PURE__ */ React.createElement("div", { key: p.id, onClick: () => onOpenChat(p.id), style: { display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", cursor: "pointer", borderBottom: i < peers.length - 1 ? "1px solid var(--line)" : "none" } }, /* @__PURE__ */ React.createElement(DkAvatar, { peer: p, size: 30, radius: 7 }), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 6, minWidth: 0 } }, /* @__PURE__ */ React.createElement(DkVerifiedName, { userid: p.userId, name: p.alias, fallback: shortKey(p.userId, 8, 5), T, style: { fontFamily: p.alias ? "var(--ui)" : "var(--mono)", fontSize: 13.5, fontWeight: 600, color: "var(--text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 } }), p.agent && /* @__PURE__ */ React.createElement(Icon, { name: "bot", size: 12, color: "var(--faint)", stroke: 2 })), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 6, minWidth: 0 } }, /* @__PURE__ */ React.createElement(RouteTag, { peer: p }), p.ip ? /* @__PURE__ */ React.createElement(Mono, { size: 11.5, dim: true, copy: p.ip }, p.ip) : null)), /* @__PURE__ */ React.createElement(Icon, { name: "chevronRight", size: 16, color: "var(--faint)", stroke: 2 }))));
+      return /* @__PURE__ */ React.createElement("div", { style: { borderRadius: 11, border: "1px solid var(--line)", overflow: "hidden", background: "var(--panel)" } }, peers.map((p, i) => /* @__PURE__ */ React.createElement("div", { key: p.id, onClick: () => onOpenChat(p.id), style: { display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", cursor: "pointer", borderBottom: i < peers.length - 1 ? "1px solid var(--line)" : "none" } }, /* @__PURE__ */ React.createElement(DkAvatar, { peer: p, size: 30, radius: 7 }), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 6, minWidth: 0 } }, /* @__PURE__ */ React.createElement(DkVerifiedName, { userid: p.userId, name: p.alias, fallback: shortKey2(p.userId, 8, 5), T, style: { fontFamily: p.alias ? "var(--ui)" : "var(--mono)", fontSize: 13.5, fontWeight: 600, color: "var(--text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 } }), p.agent && /* @__PURE__ */ React.createElement(Icon, { name: "bot", size: 12, color: "var(--faint)", stroke: 2 })), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 6, minWidth: 0 } }, /* @__PURE__ */ React.createElement(RouteTag, { peer: p }), p.ip ? /* @__PURE__ */ React.createElement(Mono, { size: 11.5, dim: true, copy: p.ip }, p.ip) : null)), /* @__PURE__ */ React.createElement(Icon, { name: "chevronRight", size: 16, color: "var(--faint)", stroke: 2 }))));
     }
     return /* @__PURE__ */ React.createElement("div", { style: { borderRadius: 11, border: "1px solid var(--line)", overflow: "hidden", background: "var(--panel)" } }, /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "1.4fr 1fr 1fr 0.8fr 90px", gap: 0, padding: "9px 16px", borderBottom: "1px solid var(--line)", background: "var(--panel-2)" } }, [T.colPeer, T.colVip, T.colPath, T.colWire, ""].map((h, i) => /* @__PURE__ */ React.createElement("span", { key: i, style: { fontFamily: "var(--mono)", fontSize: 10.5, fontWeight: 700, letterSpacing: 0.8, textTransform: "uppercase", color: "var(--faint)", textAlign: i === 4 ? "right" : "left" } }, h))), peers.map((p, i) => /* @__PURE__ */ React.createElement("div", { key: p.id, style: {
       display: "grid",
@@ -9181,7 +10236,7 @@ ${peer.address}`
       alignItems: "center",
       padding: "11px 16px",
       borderBottom: i < peers.length - 1 ? "1px solid var(--line)" : "none"
-    } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10, minWidth: 0 } }, /* @__PURE__ */ React.createElement(DkAvatar, { peer: p, size: 26, radius: 6 }), /* @__PURE__ */ React.createElement(DkVerifiedName, { userid: p.userId, name: p.alias, fallback: shortKey(p.userId, 8, 5), T, style: { fontFamily: p.alias ? "var(--ui)" : "var(--mono)", fontSize: 13, fontWeight: 600, color: "var(--text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }), p.agent && /* @__PURE__ */ React.createElement(Icon, { name: "bot", size: 12, color: "var(--faint)", stroke: 2 })), /* @__PURE__ */ React.createElement(Mono, { size: 12.5, dim: true, copy: p.ip }, p.ip), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement(RouteTag, { peer: p })), /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 11.5, color: p.wire === "64" ? "var(--warn)" : "var(--dim)" } }, p.wire === "64" ? "old\xB764" : "new\xB7163"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", justifyContent: "flex-end", gap: 6 } }, /* @__PURE__ */ React.createElement(Btn, { icon: "message", size: "sm", title: T.openChat, onClick: () => onOpenChat(p.id) }), /* @__PURE__ */ React.createElement(Btn, { icon: "signal", size: "sm", title: T.ping })))));
+    } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10, minWidth: 0 } }, /* @__PURE__ */ React.createElement(DkAvatar, { peer: p, size: 26, radius: 6 }), /* @__PURE__ */ React.createElement(DkVerifiedName, { userid: p.userId, name: p.alias, fallback: shortKey2(p.userId, 8, 5), T, style: { fontFamily: p.alias ? "var(--ui)" : "var(--mono)", fontSize: 13, fontWeight: 600, color: "var(--text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }), p.agent && /* @__PURE__ */ React.createElement(Icon, { name: "bot", size: 12, color: "var(--faint)", stroke: 2 })), /* @__PURE__ */ React.createElement(Mono, { size: 12.5, dim: true, copy: p.ip }, p.ip), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement(RouteTag, { peer: p })), /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 11.5, color: p.wire === "64" ? "var(--warn)" : "var(--dim)" } }, p.wire === "64" ? "old\xB764" : "new\xB7163"), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", justifyContent: "flex-end", gap: 6 } }, /* @__PURE__ */ React.createElement(Btn, { icon: "message", size: "sm", title: T.openChat, onClick: () => onOpenChat(p.id) }), /* @__PURE__ */ React.createElement(Btn, { icon: "signal", size: "sm", title: T.ping })))));
   }
   function ReconnectBtn({ T, ip, onReconnect, label, icon = "refresh" }) {
     const [busy, setBusy] = React.useState(false);
@@ -9614,6 +10669,7 @@ ${peer.address}`
       updLater: "Later",
       brandAbout: "What is Beagle?",
       viaOutOffline: "posted to the offline relay \u2014 they get it when they come online",
+      viaOutOfflineDone: "delivered through their offline-file node",
       viaOutOnline: "sent over a live session (online)",
       viaOnline: "online",
       viaOffline: "offline",
@@ -9698,6 +10754,7 @@ ${peer.address}`
       joinGroup: "Join group",
       cardIsFriend: "Already in your chats.",
       cardNoEns: "No beagles.eth name registered.",
+      uiLang: "en",
       mentionYou: "[@ you]",
       mentionNotifyTitle: "{sender} mentioned you in {group}",
       mentionPickerHint: "Mention a member",
@@ -9875,6 +10932,7 @@ ${peer.address}`
       updLater: "\u7A0D\u540E",
       brandAbout: "Beagle \u662F\u4EC0\u4E48?",
       viaOutOffline: "\u5DF2\u5B58\u5230\u79BB\u7EBF\u4E2D\u8F6C\u2014\u2014\u5BF9\u65B9\u4E0A\u7EBF\u540E\u6536\u5230",
+      viaOutOfflineDone: "\u5DF2\u7ECF\u7531\u5BF9\u65B9\u7684\u79BB\u7EBF\u6587\u4EF6\u8282\u70B9\u9001\u8FBE",
       viaOutOnline: "\u5728\u7EBF\u76F4\u63A5\u9001\u8FBE",
       viaOnline: "\u5728\u7EBF",
       viaOffline: "\u79BB\u7EBF",
@@ -9961,6 +11019,7 @@ ${peer.address}`
       joinGroup: "\u52A0\u5165\u7FA4",
       cardIsFriend: "\u5DF2\u5728\u4F60\u7684\u4F1A\u8BDD\u91CC\u3002",
       cardNoEns: "\u5BF9\u65B9\u8FD8\u6CA1\u6709\u6CE8\u518C beagles.eth \u540D\u5B57\u3002",
+      uiLang: "zh",
       mentionYou: "[\u6709\u4EBA@\u4F60]",
       mentionNotifyTitle: "{sender} \u5728 {group} \u4E2D@\u4E86\u4F60",
       mentionPickerHint: "@ \u7FA4\u6210\u5458",
@@ -10171,6 +11230,9 @@ ${peer.address}`
     const [activeId, setActiveId] = React.useState(null);
     const data = useDaemonData({ exits: tab === "network" });
     const me = data.me;
+    React.useEffect(() => {
+      remoteServicePeersOnce();
+    }, []);
     const [upd, setUpd] = React.useState(null);
     React.useEffect(() => {
       let dead = false;
@@ -10621,7 +11683,7 @@ ${peer.address}`
       fontWeight: 600,
       background: tab === n.id ? "var(--accent)" : "transparent",
       color: tab === n.id ? "#fff" : "var(--dim)"
-    } }, /* @__PURE__ */ React.createElement(Icon, { name: n.icon, size: 14, stroke: 2, color: tab === n.id ? "#fff" : "var(--dim)" }), n.label))), tab === "chat" && /* @__PURE__ */ React.createElement(ChatTab, { T, lang: t.lang, onShareMe: () => setSharing(true), phone, isProtocol, protocolFix, onBack: closeConversation, peers, requests, activeId, thread: activeId === ASSISTANT_ID ? assistant.thread : data.threads[activeId], onSelect, onAct, onAdd, onSend, onSendFile, onSendRtcFile, onAlias, onRemove, onOpenNet, onCall, onReloadThread: () => activeId && data.loadThread(activeId), hasEarlier: !!(activeId && activeId !== ASSISTANT_ID && data.earlier[activeId]), onAssistantRemove: activeId === ASSISTANT_ID ? assistant.removeFriends : null, onAssistantAdopt: activeId === ASSISTANT_ID ? assistant.adoptServicePeers : null, onLoadEarlier: () => activeId && data.loadEarlier(activeId), prefillAddr: pendingAddr, onPrefillConsumed: () => setPendingAddr(""), muted: mutedIds, onToggleMute }), tab === "here" && /* @__PURE__ */ React.createElement(DiscoverTab, { T, kind: "bridge", peers, meId: me.userId, onAdd, onOpenChat }), tab === "recommended" && /* @__PURE__ */ React.createElement(DiscoverTab, { T, kind: "recommended", peers, meId: me.userId, onAdd, onOpenChat }), tab === "registered" && /* @__PURE__ */ React.createElement(DiscoverTab, { T, kind: "registered", peers, meId: me.userId, onAdd, onOpenChat }), tab === "network" && /* @__PURE__ */ React.createElement(NetworkTab, { T, me, peers, exits, activeExit, exitFeature: data.exitFeature, routeFallback: data.routeFallback, onReconnectExit, onRefreshExits, reqCount: requests.length, onSetExit, onOpenChat, backend, onArmLan: armLan, onCancelLan: cancelLan }), tab === "apps" && /* @__PURE__ */ React.createElement(AppsTab, { T, t, me, peers, phone, setTab }), tabs.map((x) => x.kind === "host" && tab === x.id ? /* @__PURE__ */ React.createElement(HostTabPane, { key: x.id, tab: x, props: { T, t, me, peers, phone, setTab }, lang: t.lang }) : null), tab === "profile" && /* @__PURE__ */ React.createElement(
+    } }, /* @__PURE__ */ React.createElement(Icon, { name: n.icon, size: 14, stroke: 2, color: tab === n.id ? "#fff" : "var(--dim)" }), n.label))), tab === "chat" && /* @__PURE__ */ React.createElement(ChatTab, { T, lang: t.lang, me, onShareMe: () => setSharing(true), phone, isProtocol, protocolFix, onBack: closeConversation, peers, requests, activeId, thread: activeId === ASSISTANT_ID ? assistant.thread : data.threads[activeId], onSelect, onAct, onAdd, onSend, onSendFile, onSendRtcFile, onAlias, onRemove, onOpenNet, onCall, onReloadThread: () => activeId && data.loadThread(activeId), hasEarlier: !!(activeId && activeId !== ASSISTANT_ID && data.earlier[activeId]), onAssistantRemove: activeId === ASSISTANT_ID ? assistant.removeFriends : null, onAssistantAdopt: activeId === ASSISTANT_ID ? assistant.adoptServicePeers : null, onLoadEarlier: () => activeId && data.loadEarlier(activeId), prefillAddr: pendingAddr, onPrefillConsumed: () => setPendingAddr(""), muted: mutedIds, onToggleMute }), tab === "here" && /* @__PURE__ */ React.createElement(DiscoverTab, { T, kind: "bridge", peers, meId: me.userId, onAdd, onOpenChat }), tab === "recommended" && /* @__PURE__ */ React.createElement(DiscoverTab, { T, kind: "recommended", peers, meId: me.userId, onAdd, onOpenChat }), tab === "registered" && /* @__PURE__ */ React.createElement(DiscoverTab, { T, kind: "registered", peers, meId: me.userId, onAdd, onOpenChat }), tab === "network" && /* @__PURE__ */ React.createElement(NetworkTab, { T, me, peers, exits, activeExit, exitFeature: data.exitFeature, routeFallback: data.routeFallback, onReconnectExit, onRefreshExits, reqCount: requests.length, onSetExit, onOpenChat, backend, onArmLan: armLan, onCancelLan: cancelLan }), tab === "apps" && /* @__PURE__ */ React.createElement(AppsTab, { T, t, me, peers, phone, setTab }), tabs.map((x) => x.kind === "host" && tab === x.id ? /* @__PURE__ */ React.createElement(HostTabPane, { key: x.id, tab: x, props: { T, t, me, peers, phone, setTab }, lang: t.lang }) : null), tab === "profile" && /* @__PURE__ */ React.createElement(
       ProfileTab,
       {
         T,
