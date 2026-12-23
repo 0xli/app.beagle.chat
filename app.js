@@ -8426,6 +8426,15 @@ ${peer.address}`
       icon: "users"
     },
     {
+      // feedback#206 (Weili 2026-12-23). The page reads `#beagle=` from 12-24 on.
+      id: "nostr",
+      name: "Beagle \xD7 Nostr",
+      origin: "https://nostr.beagle.chat",
+      url: "https://nostr.beagle.chat",
+      blurb: { en: "Post in public with your Beagle name. News about Beagle is here too.", zh: "\u7528 Beagle \u540D\u5B57\u516C\u5F00\u53D1\u5E16\uFF0CBeagle \u7684\u65B0\u6D88\u606F\u4E5F\u5728\u8FD9\u91CC\u3002" },
+      icon: "globe"
+    },
+    {
       id: "readyplayer",
       name: "readyplayer.network",
       origin: "https://readyplayer.network",

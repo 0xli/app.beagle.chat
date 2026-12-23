@@ -1,4 +1,4 @@
-globalThis.__BEAGLE_BUILD__={"id":"f5bd1bf-mxzoe51j","web":"f5bd1bf","peer":"0.1.196","ui":"0.2.67","webrtc":"0.3.3","builtAt":"2026-12-23T05:11:53.863Z"};
+globalThis.__BEAGLE_BUILD__={"id":"38e8543-my0cig5p","web":"38e8543","peer":"0.1.196","ui":"0.2.68","webrtc":"0.3.3","builtAt":"2026-12-23T16:27:05.677Z"};
 (() => {
   var __create = Object.create;
   var __defProp = Object.defineProperty;
