@@ -1,4 +1,4 @@
-globalThis.__BEAGLE_BUILD__={"id":"64e9933-my3qt176","web":"64e9933","peer":"0.1.196","ui":"0.2.69","webrtc":"0.3.3","builtAt":"2026-12-26T01:30:32.658Z"};
+globalThis.__BEAGLE_BUILD__={"id":"dbc17d1-my4cz6bj","web":"dbc17d1","peer":"0.1.196","ui":"0.2.70","webrtc":"0.3.3","builtAt":"2026-12-26T11:51:10.783Z"};
 (() => {
   var __create = Object.create;
   var __defProp = Object.defineProperty;
@@ -30677,6 +30677,71 @@ ${ts}`);
     };
   }
 
+  // src/received-file.js
+  init_buffer_global();
+  init_process_global();
+  init_worker_timers();
+  var MIME = {
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    png: "image/png",
+    gif: "image/gif",
+    webp: "image/webp",
+    svg: "image/svg+xml",
+    svgz: "image/svg+xml",
+    bmp: "image/bmp",
+    heic: "image/heic",
+    mp4: "video/mp4",
+    webm: "video/webm",
+    mov: "video/quicktime",
+    m4v: "video/mp4",
+    mp3: "audio/mpeg",
+    m4a: "audio/mp4",
+    wav: "audio/wav",
+    ogg: "audio/ogg",
+    opus: "audio/opus",
+    pdf: "application/pdf",
+    txt: "text/plain",
+    md: "text/markdown",
+    json: "application/json"
+  };
+  var ACTIVE = /* @__PURE__ */ new Set([
+    "html",
+    "htm",
+    "shtml",
+    "xhtml",
+    "xht",
+    "mht",
+    "mhtml",
+    "xml",
+    "xsl",
+    "xslt",
+    "rss",
+    "atom",
+    "rdf",
+    "svg",
+    "svgz"
+  ]);
+  var extOf = (name) => (String(name || "").split(".").pop() || "").toLowerCase();
+  function isActiveFile(name) {
+    return ACTIVE.has(extOf(name));
+  }
+  function mimeFor(name) {
+    return MIME[extOf(name)] || "application/octet-stream";
+  }
+  function fileHeaders(name, { download = false, asPicture = false } = {}) {
+    const active = isActiveFile(name);
+    const picture = active && asPicture && mimeFor(name).startsWith("image/");
+    const type2 = active && !picture ? "application/octet-stream" : mimeFor(name);
+    const attach = download || active && !picture;
+    return {
+      "content-type": type2,
+      "content-disposition": `${attach ? "attachment" : "inline"}; filename="${encodeURIComponent(name || "file")}"`,
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "sandbox"
+    };
+  }
+
   // node_modules/@decentnetwork/beagle-ui/dist/wallet-proof.js
   init_buffer_global();
   init_process_global();
@@ -34799,33 +34864,6 @@ ${body.length}`);
       return null;
     }
   }
-  var MIME = {
-    jpg: "image/jpeg",
-    jpeg: "image/jpeg",
-    png: "image/png",
-    gif: "image/gif",
-    webp: "image/webp",
-    svg: "image/svg+xml",
-    bmp: "image/bmp",
-    heic: "image/heic",
-    mp4: "video/mp4",
-    webm: "video/webm",
-    mov: "video/quicktime",
-    m4v: "video/mp4",
-    mp3: "audio/mpeg",
-    m4a: "audio/mp4",
-    wav: "audio/wav",
-    ogg: "audio/ogg",
-    opus: "audio/opus",
-    pdf: "application/pdf",
-    txt: "text/plain",
-    md: "text/markdown",
-    json: "application/json"
-  };
-  function mimeFor(name) {
-    const ext = (String(name || "").split(".").pop() || "").toLowerCase();
-    return MIME[ext] || "application/octet-stream";
-  }
   function shortClock(ts) {
     if (!ts)
       return "";
@@ -35508,12 +35546,11 @@ ${body.length}`);
           const r = await call("file-get", { name });
           if (!r.ok || !r.data?.bytes)
             return new Response("not found", { status: 404 });
-          const dl = url2.searchParams.get("dl") === "1";
           return new Response(r.data.bytes, {
-            headers: {
-              "content-type": mimeFor(name),
-              "content-disposition": `${dl ? "attachment" : "inline"}; filename="${encodeURIComponent(name || "file")}"`
-            }
+            headers: fileHeaders(name, {
+              download: url2.searchParams.get("dl") === "1",
+              asPicture: url2.searchParams.get("as") === "picture"
+            })
           });
         }
         case "GET /api/punk-list": {

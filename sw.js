@@ -1,7 +1,5 @@
 (() => {
-  // src/sw.js
-  var DB_NAME = "beagle-web";
-  var KV = "kv";
+  // src/received-file.js
   var MIME = {
     jpg: "image/jpeg",
     jpeg: "image/jpeg",
@@ -9,6 +7,7 @@
     gif: "image/gif",
     webp: "image/webp",
     svg: "image/svg+xml",
+    svgz: "image/svg+xml",
     bmp: "image/bmp",
     heic: "image/heic",
     mp4: "video/mp4",
@@ -25,7 +24,46 @@
     md: "text/markdown",
     json: "application/json"
   };
-  var mimeFor = (name) => MIME[(String(name || "").split(".").pop() || "").toLowerCase()] || "application/octet-stream";
+  var ACTIVE = /* @__PURE__ */ new Set([
+    "html",
+    "htm",
+    "shtml",
+    "xhtml",
+    "xht",
+    "mht",
+    "mhtml",
+    "xml",
+    "xsl",
+    "xslt",
+    "rss",
+    "atom",
+    "rdf",
+    "svg",
+    "svgz"
+  ]);
+  var extOf = (name) => (String(name || "").split(".").pop() || "").toLowerCase();
+  function isActiveFile(name) {
+    return ACTIVE.has(extOf(name));
+  }
+  function mimeFor(name) {
+    return MIME[extOf(name)] || "application/octet-stream";
+  }
+  function fileHeaders(name, { download = false, asPicture = false } = {}) {
+    const active = isActiveFile(name);
+    const picture = active && asPicture && mimeFor(name).startsWith("image/");
+    const type = active && !picture ? "application/octet-stream" : mimeFor(name);
+    const attach = download || active && !picture;
+    return {
+      "content-type": type,
+      "content-disposition": `${attach ? "attachment" : "inline"}; filename="${encodeURIComponent(name || "file")}"`,
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "sandbox"
+    };
+  }
+
+  // src/sw.js
+  var DB_NAME = "beagle-web";
+  var KV = "kv";
   var DB_TIMEOUT_MS = 1500;
   var deadline = (ms) => new Promise((resolve) => setTimeout(() => resolve(null), ms));
   function openDB() {
@@ -99,14 +137,11 @@
       const bytes = name ? await getFile(name) : null;
       if (!bytes)
         return new Response("not found", { status: 404 });
-      const dl = url.searchParams.get("dl") === "1";
-      return new Response(bytes, {
-        headers: {
-          "content-type": mimeFor(name),
-          "content-disposition": `${dl ? "attachment" : "inline"}; filename="${encodeURIComponent(name)}"`,
-          "cache-control": "no-store"
-        }
+      const headers = fileHeaders(name, {
+        download: url.searchParams.get("dl") === "1",
+        asPicture: event.request.destination === "image"
       });
+      return new Response(bytes, { headers: { ...headers, "cache-control": "no-store" } });
     })());
   });
 })();

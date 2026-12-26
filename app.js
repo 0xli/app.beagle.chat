@@ -10244,11 +10244,37 @@ ${peer.address}`
       _ended: ended
     };
   }
+  var SAFE = {
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    png: "image/png",
+    gif: "image/gif",
+    webp: "image/webp",
+    bmp: "image/bmp",
+    heic: "image/heic",
+    mp4: "video/mp4",
+    webm: "video/webm",
+    mov: "video/quicktime",
+    m4v: "video/mp4",
+    mp3: "audio/mpeg",
+    m4a: "audio/mp4",
+    wav: "audio/wav",
+    ogg: "audio/ogg",
+    opus: "audio/opus",
+    pdf: "application/pdf",
+    txt: "text/plain",
+    md: "text/markdown",
+    json: "application/json"
+  };
+  function receivedBlobType(name) {
+    const ext = (String(name || "").split(".").pop() || "").toLowerCase();
+    return SAFE[ext] || "application/octet-stream";
+  }
   function dkFileIceServers() {
     return dkFreshIceServers();
   }
   function dkFileDownload(blob, name) {
-    const url = URL.createObjectURL(blob);
+    const url = URL.createObjectURL(new Blob([blob], { type: receivedBlobType(name) }));
     const a = document.createElement("a");
     a.href = url;
     a.download = name || "agentnet-file";
@@ -13097,6 +13123,29 @@ ${peer.address}`
     ));
   }
 
+  // src/received-file.js
+  var ACTIVE = /* @__PURE__ */ new Set([
+    "html",
+    "htm",
+    "shtml",
+    "xhtml",
+    "xht",
+    "mht",
+    "mhtml",
+    "xml",
+    "xsl",
+    "xslt",
+    "rss",
+    "atom",
+    "rdf",
+    "svg",
+    "svgz"
+  ]);
+  var extOf = (name) => (String(name || "").split(".").pop() || "").toLowerCase();
+  function isActiveFile(name) {
+    return ACTIVE.has(extOf(name));
+  }
+
   // src/ui/ui-host.jsx
   var LISTED_T = {
     en: {
@@ -13144,11 +13193,21 @@ ${peer.address}`
     ), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 14, fontWeight: 500, color: "var(--text)" } }, L.title), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 13, color: "var(--dim)", marginTop: 2 } }, listed ? L.on : L.off, saved ? " " + L.later : "")))));
   }
   var dkBlobUrls = /* @__PURE__ */ new Map();
+  var dkSaveBlobUrls = /* @__PURE__ */ new Map();
   var DK_BLOB_MAX = 64 * 1024 * 1024;
+  var DK_PICTURE_DATA_MAX = 2 * 1024 * 1024;
+  var asDataUrl = (blob) => new Promise((resolve) => {
+    const r = new FileReader();
+    r.onload = () => resolve(typeof r.result === "string" ? r.result : null);
+    r.onerror = () => resolve(null);
+    r.readAsDataURL(blob);
+  });
   function fileUrl2(name) {
     return dkBlobUrls.get(name) || "/api/file-download?name=" + encodeURIComponent(name);
   }
   function fileDownloadUrl2(name) {
+    if (isActiveFile(name))
+      return dkSaveBlobUrls.get(name) || "/api/file-download?name=" + encodeURIComponent(name) + "&dl=1";
     return dkBlobUrls.get(name) || fileUrl2(name) + "&dl=1";
   }
   async function ensureBlob(name, size) {
@@ -13157,14 +13216,56 @@ ${peer.address}`
     if (size && size > DK_BLOB_MAX)
       return;
     try {
-      const r = await fetch("/api/file-download?name=" + encodeURIComponent(name));
+      const r = await fetch("/api/file-download?as=picture&name=" + encodeURIComponent(name));
       if (!r.ok)
         return;
       const b = await r.blob();
-      if (b.size && !dkBlobUrls.has(name))
+      if (!b.size || dkBlobUrls.has(name))
+        return;
+      if (!isActiveFile(name)) {
         dkBlobUrls.set(name, URL.createObjectURL(b));
+        return;
+      }
+      if (!dkSaveBlobUrls.has(name))
+        dkSaveBlobUrls.set(name, URL.createObjectURL(new Blob([b], { type: "application/octet-stream" })));
+      const picture = b.type.startsWith("image/") && b.size <= DK_PICTURE_DATA_MAX ? await asDataUrl(b) : null;
+      dkBlobUrls.set(name, picture || dkSaveBlobUrls.get(name));
     } catch (e) {
     }
+  }
+  function storedFileOf(url) {
+    const u = String(url || "");
+    for (const [name, blob] of dkBlobUrls)
+      if (blob === u)
+        return name;
+    try {
+      const x = new URL(u, location.href);
+      if (x.origin === location.origin && x.pathname === "/api/file-download" && x.searchParams.get("dl") !== "1")
+        return x.searchParams.get("name");
+    } catch (e) {
+    }
+    return null;
+  }
+  function saveStoredFile(name) {
+    const a = document.createElement("a");
+    a.href = fileDownloadUrl2(name);
+    a.download = name;
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+  if (typeof window !== "undefined" && !window.__dkOpenGuard) {
+    window.__dkOpenGuard = true;
+    const open = window.open.bind(window);
+    window.open = function(url, ...rest) {
+      const name = storedFileOf(url);
+      if (name && isActiveFile(name)) {
+        saveStoredFile(name);
+        return null;
+      }
+      return open(url, ...rest);
+    };
   }
   async function prefetchThreadFiles2(messages) {
     await Promise.all((messages || []).filter((m) => m.file && m.file.name && m.file.status !== "sending" && m.file.status !== "queued").map((m) => ensureBlob(m.file.name, m.file.size)));
