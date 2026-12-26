@@ -109,82 +109,76 @@
     return (bytes[offset] | bytes[offset + 1] << 8 | bytes[offset + 2] << 16 | bytes[offset + 3] << 24) >>> 0;
   }
 
-  // src/fetch-json.js
-  var CONFIG_TIMEOUT_MS = 6e3;
-  var CACHE_PREFIX = "beagle-web:cfg:";
-  var inflight = /* @__PURE__ */ new Map();
-  function remember(url, data) {
-    try {
-      localStorage.setItem(CACHE_PREFIX + url, JSON.stringify({ at: Date.now(), data }));
-    } catch {
+  // src/name-service.js
+  var NAME_HOST = "https://ens.beagle.chat";
+  var NAME_HOST_OLD = "https://ens-gateway.beaglechat.workers.dev";
+  var NAME_PICTURE_HOSTS = Object.freeze(["ens.beagle.chat", "ens-gateway.beaglechat.workers.dev"]);
+  var NAME_READ_MS = 1e4;
+  var NAME_READ_OLD_MS = 15e3;
+  var OLD_FIRST_MS = 10 * 6e4;
+  var NameServiceUnreachable = class extends Error {
+    constructor(detail) {
+      super(`the beagles.eth name service is unreachable (${detail})`);
+      this.name = "NameServiceUnreachable";
     }
+  };
+  var oldFirstUntil = 0;
+  var fetchImpl = (...a) => fetch(...a);
+  var now = () => Date.now();
+  function nameHosts() {
+    return now() < oldFirstUntil ? [NAME_HOST_OLD, NAME_HOST] : [NAME_HOST, NAME_HOST_OLD];
   }
-  function recall(url) {
+  var retryable = (status) => status >= 500 || status === 429;
+  async function ask(host, path, init, ms, readJson) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), ms);
     try {
-      const raw = localStorage.getItem(CACHE_PREFIX + url);
-      return raw ? JSON.parse(raw) : null;
-    } catch {
-      return null;
-    }
-  }
-  var KEPT_GRACE_MS = 1500;
-  function fetchJsonWithTimeout(url, ms = CONFIG_TIMEOUT_MS, { keep = true } = {}) {
-    const key = `${keep ? "k" : "n"}:${url}`;
-    if (inflight.has(key))
-      return inflight.get(key);
-    const kept = keep ? recall(url) : null;
-    const network = (async () => {
-      const ctl = new AbortController();
-      const timer = setTimeout(() => ctl.abort(), ms);
-      try {
-        const res = await fetch(url, { cache: "no-store", signal: ctl.signal });
-        if (!res.ok)
-          throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        if (keep)
-          remember(url, data);
-        return data;
-      } catch (err) {
-        throw new Error(`${url}: ${err?.name === "AbortError" ? `no answer in ${ms} ms` : String(err?.message || err)}`);
-      } finally {
-        clearTimeout(timer);
-      }
-    })();
-    const p = new Promise((resolve, reject) => {
-      let done = false;
-      const useKept = (why) => {
-        if (done)
-          return;
-        done = true;
-        console.warn(`beagle-web: ${url}: ${why}; using the copy from ${new Date(kept.at).toISOString()}`);
-        resolve(kept.data);
-      };
-      const grace = kept ? setTimeout(() => useKept(`no answer in ${KEPT_GRACE_MS} ms`), Math.min(KEPT_GRACE_MS, ms)) : null;
-      network.then(
-        (data) => {
-          clearTimeout(grace);
-          if (!done) {
-            done = true;
-            resolve(data);
-          }
-        },
-        (err) => {
-          clearTimeout(grace);
-          if (kept)
-            useKept(err.message.slice(url.length + 2));
-          else if (!done) {
-            done = true;
-            reject(err);
-          }
+      const res = await fetchImpl(host + path, { cache: "no-store", ...init, signal: ctl.signal });
+      let data;
+      if (readJson) {
+        try {
+          data = await res.json();
+        } catch (err) {
+          if (res.ok)
+            throw err?.name === "AbortError" ? err : new Error(`HTTP ${res.status} with no readable JSON`);
+          data = null;
         }
-      );
-    }).finally(() => inflight.delete(key));
-    inflight.set(key, p);
-    return p;
+      }
+      return { res, data };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  async function read(path, readJson) {
+    const hosts = nameHosts();
+    let last = "";
+    for (const host of hosts) {
+      const ms = host === NAME_HOST ? NAME_READ_MS : NAME_READ_OLD_MS;
+      let got;
+      try {
+        got = await ask(host, path, { method: "GET" }, ms, readJson);
+      } catch (err) {
+        last = `${new URL(host).hostname}: ${err?.name === "AbortError" ? `no answer in ${ms / 1e3} s` : err?.message || err}`;
+        continue;
+      }
+      if (retryable(got.res.status)) {
+        last = `${new URL(host).hostname}: HTTP ${got.res.status}`;
+        continue;
+      }
+      if (host === NAME_HOST_OLD && hosts[0] === NAME_HOST)
+        oldFirstUntil = now() + OLD_FIRST_MS;
+      if (host === NAME_HOST && hosts[0] === NAME_HOST_OLD)
+        oldFirstUntil = 0;
+      return got;
+    }
+    throw new NameServiceUnreachable(last);
+  }
+  async function nameJson(path) {
+    const { res, data } = await read(path, true);
+    return { status: res.status, data };
   }
 
   // src/profile.js
-  var ENS_GATEWAY = "https://ens-gateway.beaglechat.workers.dev";
   var REF_KEY = "beagle-web:ref";
   var IDENTITY_MIRROR = "beagle-web:kv:identity";
   var ACTION_CHANNEL = "beagle-web-actions";
@@ -350,7 +344,7 @@
   };
   async function ensByKey(key) {
     try {
-      const rec = await fetchJsonWithTimeout(`${ENS_GATEWAY}/getAddress/${encodeURIComponent(key)}`, void 0, { keep: false });
+      const { data: rec } = await nameJson(`/getAddress/${encodeURIComponent(key)}`);
       return rec && rec.name && !rec.error ? rec : null;
     } catch {
       return null;
@@ -358,7 +352,9 @@
   }
   async function ensByName(name) {
     try {
-      const all = await fetchJsonWithTimeout(`${ENS_GATEWAY}/names`, void 0, { keep: false });
+      const { status, data: all } = await nameJson("/names");
+      if (status !== 200)
+        return null;
       const norm = (x) => String(x || "").toLowerCase().replace(/\s+/g, "");
       const hit = Object.entries(all || {}).find(([k]) => norm(k) === norm(name));
       return hit ? { name: hit[0], ...hit[1] } : null;

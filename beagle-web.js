@@ -1,4 +1,4 @@
-globalThis.__BEAGLE_BUILD__={"id":"38e8543-my0cig5p","web":"38e8543","peer":"0.1.196","ui":"0.2.68","webrtc":"0.3.3","builtAt":"2026-12-23T16:27:05.677Z"};
+globalThis.__BEAGLE_BUILD__={"id":"64e9933-my3qt176","web":"64e9933","peer":"0.1.196","ui":"0.2.69","webrtc":"0.3.3","builtAt":"2026-12-26T01:30:32.658Z"};
 (() => {
   var __create = Object.create;
   var __defProp = Object.defineProperty;
@@ -10574,15 +10574,15 @@ onmessage = (e) => {
         async pollTick() {
           if (__privateGet(this, _stopping))
             return;
-          const now = Date.now();
+          const now2 = Date.now();
           const due = [];
           for (const node of __privateGet(this, _nodes2)) {
             const bell = __privateGet(this, _bells).get(node.id);
             const retry = __privateGet(this, _nodeRetry).get(node.id);
             if (!bell?.connected) {
-              if (!retry || now >= retry.holdUntilMs || now >= retry.retryAtMs)
+              if (!retry || now2 >= retry.holdUntilMs || now2 >= retry.retryAtMs)
                 due.push({ node, reason: "poll" });
-            } else if (now - (__privateGet(this, _lastPullMs).get(node.id) ?? 0) >= __privateGet(this, _safetyPullMs) || retry && now >= retry.retryAtMs) {
+            } else if (now2 - (__privateGet(this, _lastPullMs).get(node.id) ?? 0) >= __privateGet(this, _safetyPullMs) || retry && now2 >= retry.retryAtMs) {
               due.push({ node, reason: "safety" });
             }
           }
@@ -10649,10 +10649,10 @@ onmessage = (e) => {
       _pullNode = new WeakSet();
       pullNode_fn = async function(node, reason) {
         {
-          const now = Date.now();
+          const now2 = Date.now();
           const id = node.id;
           const h = __privateGet(this, _health).get(id) ?? { fails: 0, lastError: "", lastOkMs: 0, nextTryMs: 0 };
-          if (h.fails > 0 && now < h.nextTryMs && reason !== "ring" && reason !== "ready")
+          if (h.fails > 0 && now2 < h.nextTryMs && reason !== "ring" && reason !== "ready")
             return;
           __privateMethod(this, _debugLog, debugLog_fn).call(this, `pull ${id} (${reason})`);
           let body;
@@ -10662,7 +10662,7 @@ onmessage = (e) => {
             const msg = error?.message ?? String(error);
             h.fails += 1;
             h.lastError = msg;
-            h.nextTryMs = now + Math.min(12e4, 5e3 * 2 ** Math.min(5, h.fails - 1));
+            h.nextTryMs = now2 + Math.min(12e4, 5e3 * 2 ** Math.min(5, h.fails - 1));
             __privateGet(this, _health).set(id, h);
             __privateMethod(this, _debugLog, debugLog_fn).call(this, `pull from ${id} failed (${h.fails} in a row): ${msg}`);
             if (h.fails === 1 || h.fails % 10 === 0) {
@@ -10674,7 +10674,7 @@ onmessage = (e) => {
             __privateMethod(this, _debugLog, debugLog_fn).call(this, `pull from ${id} recovered after ${h.fails} failure(s)`);
             __privateGet(this, _callbacks).onNodeRecovered?.(id, h.fails);
           }
-          __privateGet(this, _health).set(id, { fails: 0, lastError: "", lastOkMs: now, nextTryMs: 0 });
+          __privateGet(this, _health).set(id, { fails: 0, lastError: "", lastOkMs: now2, nextTryMs: 0 });
           const messages = parseExpressResponseFrames(body);
           if (messages.length === 0) {
             __privateMethod(this, _debugLog, debugLog_fn).call(this, `pullOnce: ${body.length} byte(s) from ${node.host} parsed to 0 frames`);
@@ -12193,11 +12193,11 @@ onmessage = (e) => {
           return false;
         }
         const queued = __privateGet(this, _socket).writableLength;
-        const now = Date.now();
+        const now2 = Date.now();
         if (queued <= RELAY_SEND_BUFFER_CAP) {
-          __privateSet(this, _sendProgressMs, now);
-        } else if (now - __privateGet(this, _sendProgressMs) > (__privateGet(this, _opts).stallTimeoutMs ?? RELAY_STALL_MS)) {
-          __privateMethod(this, _close, close_fn).call(this, `send stalled: ${queued} bytes queued, nothing flushed for ${Math.round((now - __privateGet(this, _sendProgressMs)) / 1e3)}s \u2014 relay stopped reading`);
+          __privateSet(this, _sendProgressMs, now2);
+        } else if (now2 - __privateGet(this, _sendProgressMs) > (__privateGet(this, _opts).stallTimeoutMs ?? RELAY_STALL_MS)) {
+          __privateMethod(this, _close, close_fn).call(this, `send stalled: ${queued} bytes queued, nothing flushed for ${Math.round((now2 - __privateGet(this, _sendProgressMs)) / 1e3)}s \u2014 relay stopped reading`);
           return false;
         }
         if (droppable && queued > RELAY_SEND_BUFFER_CAP) {
@@ -12541,18 +12541,18 @@ onmessage = (e) => {
          *
          * Override with `DECENT_ONION_RELAY_FANOUT`.
          */
-        sendOnionRequest(packet, fanout = ONION_RELAY_FANOUT, now = Date.now()) {
+        sendOnionRequest(packet, fanout = ONION_RELAY_FANOUT, now2 = Date.now()) {
           const connected = __privateGet(this, _relays).filter((r) => r.client?.state() === "connected");
           if (connected.length === 0)
             return 0;
           const start = __privateWrapper(this, _onionRotation)._++ % connected.length;
           const rotated = [...connected.slice(start), ...connected.slice(0, start)];
-          const quiet = (r) => (r.onionSentSinceRecv ?? 0) >= ONION_RELAY_QUIET_AFTER && now - (r.firstUnansweredOnionMs ?? now) >= ONION_RELAY_QUIET_MS;
-          const probe = rotated.find((r) => quiet(r) && now - (r.lastQuietProbeMs ?? (r.firstUnansweredOnionMs ?? now) + ONION_RELAY_QUIET_MS) >= ONION_RELAY_QUIET_RETRY_MS);
+          const quiet = (r) => (r.onionSentSinceRecv ?? 0) >= ONION_RELAY_QUIET_AFTER && now2 - (r.firstUnansweredOnionMs ?? now2) >= ONION_RELAY_QUIET_MS;
+          const probe = rotated.find((r) => quiet(r) && now2 - (r.lastQuietProbeMs ?? (r.firstUnansweredOnionMs ?? now2) + ONION_RELAY_QUIET_MS) >= ONION_RELAY_QUIET_RETRY_MS);
           const order = [...rotated.filter((r) => !quiet(r)), ...rotated.filter(quiet)];
           let sent = 0;
           if (probe && order.slice(0, fanout).indexOf(probe) < 0 && probe.client.sendOnionRequest(packet)) {
-            probe.lastQuietProbeMs = now;
+            probe.lastQuietProbeMs = now2;
             probe.onionSentSinceRecv = (probe.onionSentSinceRecv ?? 0) + 1;
           }
           for (const r of order) {
@@ -12560,10 +12560,10 @@ onmessage = (e) => {
               break;
             if (r.client.sendOnionRequest(packet)) {
               if (r === probe)
-                r.lastQuietProbeMs = now;
+                r.lastQuietProbeMs = now2;
               sent += 1;
               if (!r.onionSentSinceRecv)
-                r.firstUnansweredOnionMs = now;
+                r.firstUnansweredOnionMs = now2;
               r.onionSentSinceRecv = (r.onionSentSinceRecv ?? 0) + 1;
             }
           }
@@ -12571,13 +12571,13 @@ onmessage = (e) => {
         }
         /** Per relay: onion requests since its last onion response, and whether it
          *  is passed over as quiet (diagnostics and tests). */
-        onionRelayHealth(now = Date.now()) {
+        onionRelayHealth(now2 = Date.now()) {
           return __privateGet(this, _relays).filter((r) => r.client?.state() === "connected").map((r) => ({
             host: r.node.host,
             port: r.node.port,
             unanswered: r.onionSentSinceRecv ?? 0,
             lastRecvMs: r.lastOnionRecvMs ?? 0,
-            quiet: (r.onionSentSinceRecv ?? 0) >= ONION_RELAY_QUIET_AFTER && now - (r.firstUnansweredOnionMs ?? now) >= ONION_RELAY_QUIET_MS
+            quiet: (r.onionSentSinceRecv ?? 0) >= ONION_RELAY_QUIET_AFTER && now2 - (r.firstUnansweredOnionMs ?? now2) >= ONION_RELAY_QUIET_MS
           }));
         }
         /** @internal Test seam: stand-in connected relays (each a client with
@@ -12590,9 +12590,9 @@ onmessage = (e) => {
             client: r.client,
             reconnectAttempt: 0
           })));
-          return (i, now) => {
+          return (i, now2) => {
             var _a2;
-            return __privateMethod(_a2 = _a, _onionAnswered, onionAnswered_fn).call(_a2, __privateGet(this, _relays)[i], now);
+            return __privateMethod(_a2 = _a, _onionAnswered, onionAnswered_fn).call(_a2, __privateGet(this, _relays)[i], now2);
           };
         }
         /**
@@ -12635,11 +12635,11 @@ onmessage = (e) => {
       _debug3 = new WeakMap();
       _onionRotation = new WeakMap();
       _onionAnswered = new WeakSet();
-      onionAnswered_fn = function(r, now = Date.now()) {
+      onionAnswered_fn = function(r, now2 = Date.now()) {
         r.onionSentSinceRecv = 0;
         r.firstUnansweredOnionMs = void 0;
         r.lastQuietProbeMs = void 0;
-        r.lastOnionRecvMs = now;
+        r.lastOnionRecvMs = now2;
       };
       _openOne = new WeakSet();
       openOne_fn = async function(idx) {
@@ -14170,10 +14170,10 @@ onmessage = (e) => {
     return a === 100 && b >= 64 && b <= 127;
   }
   function getWslWindowsHostAddresses(localSubnets) {
-    const now = Date.now();
-    if (now - _wslHostCacheMs < 6e4)
+    const now2 = Date.now();
+    if (now2 - _wslHostCacheMs < 6e4)
       return [..._wslHostAddrsCache];
-    _wslHostCacheMs = now;
+    _wslHostCacheMs = now2;
     const found = /* @__PURE__ */ new Set();
     const ipconfig = "/mnt/c/Windows/System32/ipconfig.exe";
     if (process.platform !== "linux" || !existsSync(ipconfig)) {
@@ -14201,10 +14201,10 @@ onmessage = (e) => {
     return [...found];
   }
   function refreshLanIfaceCache() {
-    const now = Date.now();
-    if (_lanIfaceCacheMs !== 0 && now - _lanIfaceCacheMs < 5e3)
+    const now2 = Date.now();
+    if (_lanIfaceCacheMs !== 0 && now2 - _lanIfaceCacheMs < 5e3)
       return;
-    _lanIfaceCacheMs = now;
+    _lanIfaceCacheMs = now2;
     const addrs = [];
     const subnets = [];
     const allOwn = /* @__PURE__ */ new Set();
@@ -15369,10 +15369,10 @@ onmessage = (e) => {
           __privateAdd(this, _udpErrorCount, 0);
           __privateAdd(this, _onUdpError, (error) => {
             __privateSet(this, _udpErrorCount, __privateGet(this, _udpErrorCount) + 1);
-            const now = Date.now();
-            if (now - __privateGet(this, _udpErrorLogMs) < 6e4)
+            const now2 = Date.now();
+            if (now2 - __privateGet(this, _udpErrorLogMs) < 6e4)
               return;
-            __privateSet(this, _udpErrorLogMs, now);
+            __privateSet(this, _udpErrorLogMs, now2);
             __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `udp socket error: ${error.message} (${__privateGet(this, _udpErrorCount)} so far)${__privateGet(this, _opts3).tcpOnlyBootstrap ? "" : " \u2014 no UDP egress? see tcpOnlyBootstrap"}`);
           });
           __privateAdd(this, _onDatagram, ({ data, remote, viaRelay }) => {
@@ -15577,12 +15577,12 @@ onmessage = (e) => {
               }
               const friendId = carrierIdFromPublicKey(hs.senderRealPublicKey);
               if (!__privateGet(this, _friends).has(friendId)) {
-                const now = Date.now();
+                const now2 = Date.now();
                 const last = __privateGet(this, _strangerHandshakeLogMs).get(friendId) ?? 0;
-                if (now - last > 6e4) {
+                if (now2 - last > 6e4) {
                   if (__privateGet(this, _strangerHandshakeLogMs).size >= 256)
                     __privateGet(this, _strangerHandshakeLogMs).clear();
-                  __privateGet(this, _strangerHandshakeLogMs).set(friendId, now);
+                  __privateGet(this, _strangerHandshakeLogMs).set(friendId, now2);
                   __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `crypto handshake from ${friendId} ignored: not a friend${__privateGet(this, _pendingFriendRequests).has(friendId) ? " (request pending)" : ""}`);
                 }
                 return;
@@ -15602,11 +15602,11 @@ onmessage = (e) => {
                 } else {
                   __privateMethod(this, _adoptRemote, adoptRemote_fn).call(this, state, remote.address, remote.port, true);
                 }
-                const now = Date.now();
-                const peerSendingUndecryptable = state.undecryptableRecvMs !== void 0 && now - state.undecryptableRecvMs < FRIEND_TIMEOUT_MS;
-                const resyncDue = now - (state.lastResyncHandshakeMs ?? 0) > 2e3;
+                const now2 = Date.now();
+                const peerSendingUndecryptable = state.undecryptableRecvMs !== void 0 && now2 - state.undecryptableRecvMs < FRIEND_TIMEOUT_MS;
+                const resyncDue = now2 - (state.lastResyncHandshakeMs ?? 0) > 2e3;
                 if (resyncDue) {
-                  state.lastResyncHandshakeMs = now;
+                  state.lastResyncHandshakeMs = now2;
                   const reply = createCryptoHandshake({
                     recipientCookie: hs.embeddedCookie,
                     baseNonce: state.ourBaseNonce,
@@ -15655,18 +15655,18 @@ onmessage = (e) => {
                 const currentSessionAlive = Date.now() - lastAlive < Math.min(FRIEND_TIMEOUT_MS, PARALLEL_REHS_AFTER_MS);
                 const answersOurChain = state.ourChainHandshakeMs !== void 0 && Date.now() - state.ourChainHandshakeMs < 15e3 && !__privateMethod(this, _handshakeStartedByPeer, handshakeStartedByPeer_fn).call(this, friendId, hs.recipientCookie);
                 const peerReKeyed = state.undecryptableRecvMs !== void 0 && state.undecryptableRecvMs > (state.lastPingRecvMs ?? 0);
-                const now = Date.now();
+                const now2 = Date.now();
                 const sameRehsKey = state.rehsSessionPublicKey !== void 0 && bytesEqual3(state.rehsSessionPublicKey, hs.sessionPublicKey);
-                const rehsWindowExpired = state.rehsLastMs === void 0 || now - state.rehsLastMs > REHS_WINDOW_MS;
+                const rehsWindowExpired = state.rehsLastMs === void 0 || now2 - state.rehsLastMs > REHS_WINDOW_MS;
                 if (!sameRehsKey || rehsWindowExpired) {
                   state.rehsSessionPublicKey = hs.sessionPublicKey.slice();
                   state.rehsCount = 1;
-                  state.rehsFirstMs = now;
+                  state.rehsFirstMs = now2;
                 } else {
                   state.rehsCount = (state.rehsCount ?? 0) + 1;
                 }
-                state.rehsLastMs = now;
-                const rehsElapsed = now - (state.rehsFirstMs ?? now);
+                state.rehsLastMs = now2;
+                const rehsElapsed = now2 - (state.rehsFirstMs ?? now2);
                 const persistentRehs = (state.rehsCount ?? 0) >= REHS_ACCEPT_COUNT && rehsElapsed >= REHS_ACCEPT_MS && rehsElapsed <= REHS_WINDOW_MS;
                 if (sinceEstablished > 1e3 && currentSessionAlive && !peerReKeyed && !persistentRehs && !answersOurChain) {
                   __privateMethod(this, _debugVerboseLog, debugVerboseLog_fn).call(this, `hs_recv ignored friend=${friendId} (new session pubkey on live established session, ${sinceEstablished}ms after establish, attempts=${state.rehsCount ?? 0})`);
@@ -17895,11 +17895,11 @@ onmessage = (e) => {
       };
       _noteExpressPosted = new WeakSet();
       noteExpressPosted_fn = function(pubkey, deliveryId) {
-        const now = Date.now();
+        const now2 = Date.now();
         __privateGet(this, _expressPostedIds).delete(__privateMethod(this, _expressPostKey, expressPostKey_fn).call(this, pubkey, deliveryId));
-        __privateGet(this, _expressPostedIds).set(__privateMethod(this, _expressPostKey, expressPostKey_fn).call(this, pubkey, deliveryId), now);
+        __privateGet(this, _expressPostedIds).set(__privateMethod(this, _expressPostKey, expressPostKey_fn).call(this, pubkey, deliveryId), now2);
         for (const [k, at] of __privateGet(this, _expressPostedIds)) {
-          if (__privateGet(this, _expressPostedIds).size <= EXPRESS_POSTED_IDS_MAX && now - at < EXPRESS_POSTED_IDS_TTL_MS)
+          if (__privateGet(this, _expressPostedIds).size <= EXPRESS_POSTED_IDS_MAX && now2 - at < EXPRESS_POSTED_IDS_TTL_MS)
             break;
           __privateGet(this, _expressPostedIds).delete(k);
         }
@@ -18040,14 +18040,14 @@ onmessage = (e) => {
       };
       _rememberPendingRequesterProfile = new WeakSet();
       rememberPendingRequesterProfile_fn = function(friendId, patch) {
-        const now = Date.now();
+        const now2 = Date.now();
         for (const [id, p] of __privateGet(this, _pendingRequesterProfiles)) {
-          if (now - p.updatedAt > PENDING_REQUESTER_PROFILE_TTL_MS)
+          if (now2 - p.updatedAt > PENDING_REQUESTER_PROFILE_TTL_MS)
             __privateGet(this, _pendingRequesterProfiles).delete(id);
         }
         const prev = __privateGet(this, _pendingRequesterProfiles).get(friendId);
         __privateGet(this, _pendingRequesterProfiles).delete(friendId);
-        __privateGet(this, _pendingRequesterProfiles).set(friendId, { ...prev, ...patch, updatedAt: now });
+        __privateGet(this, _pendingRequesterProfiles).set(friendId, { ...prev, ...patch, updatedAt: now2 });
         const request = __privateGet(this, _pendingFriendRequests).get(friendId);
         if (request) {
           const fill = __privateMethod(this, _requesterAvatar, requesterAvatar_fn).call(this, friendId, request.punkId, request.avatarUrl ?? "");
@@ -18074,15 +18074,15 @@ onmessage = (e) => {
       rememberDeliveredTextId_fn = function(deliveryId) {
         if (__privateGet(this, _deliveredTextIds).has(deliveryId))
           return;
-        const now = Date.now();
-        __privateGet(this, _deliveredTextIds).set(deliveryId, now);
-        __privateMethod(this, _pruneDeliveredTextIds, pruneDeliveredTextIds_fn).call(this, now);
+        const now2 = Date.now();
+        __privateGet(this, _deliveredTextIds).set(deliveryId, now2);
+        __privateMethod(this, _pruneDeliveredTextIds, pruneDeliveredTextIds_fn).call(this, now2);
         __privateMethod(this, _persistDeliveredTextIds, persistDeliveredTextIds_fn).call(this);
       };
       _pruneDeliveredTextIds = new WeakSet();
-      pruneDeliveredTextIds_fn = function(now) {
+      pruneDeliveredTextIds_fn = function(now2) {
         for (const [id, at] of __privateGet(this, _deliveredTextIds)) {
-          if (__privateGet(this, _deliveredTextIds).size <= DELIVERED_IDS_MAX && now - at < DELIVERED_IDS_TTL_MS)
+          if (__privateGet(this, _deliveredTextIds).size <= DELIVERED_IDS_MAX && now2 - at < DELIVERED_IDS_TTL_MS)
             break;
           __privateGet(this, _deliveredTextIds).delete(id);
         }
@@ -18132,14 +18132,14 @@ onmessage = (e) => {
         try {
           const raw = await readFile(file, "utf8");
           const parsed = JSON.parse(raw);
-          const now = Date.now();
-          const entries = Array.isArray(parsed) ? parsed.filter((id) => typeof id === "string").map((id) => [id, now]) : Array.isArray(parsed?.ids) ? parsed.ids.filter((e) => Array.isArray(e) && typeof e[0] === "string" && typeof e[1] === "number").map(([id, sec]) => [id, sec * 1e3]) : [];
+          const now2 = Date.now();
+          const entries = Array.isArray(parsed) ? parsed.filter((id) => typeof id === "string").map((id) => [id, now2]) : Array.isArray(parsed?.ids) ? parsed.ids.filter((e) => Array.isArray(e) && typeof e[0] === "string" && typeof e[1] === "number").map(([id, sec]) => [id, sec * 1e3]) : [];
           for (const [id, at] of entries) {
             if (__privateGet(this, _deliveredTextIds).has(id))
               continue;
             __privateGet(this, _deliveredTextIds).set(id, at);
           }
-          __privateMethod(this, _pruneDeliveredTextIds, pruneDeliveredTextIds_fn).call(this, now);
+          __privateMethod(this, _pruneDeliveredTextIds, pruneDeliveredTextIds_fn).call(this, now2);
           __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `loaded ${__privateGet(this, _deliveredTextIds).size} delivered text id(s)`);
         } catch {
         }
@@ -18773,11 +18773,11 @@ onmessage = (e) => {
         if (!__privateGet(this, _keyPair2) || !__privateGet(this, _announceDataKey)) {
           return [];
         }
-        const now = Date.now();
-        if (!force && now - __privateGet(this, _lastSelfAnnounceMs) < 12e3) {
+        const now2 = Date.now();
+        if (!force && now2 - __privateGet(this, _lastSelfAnnounceMs) < 12e3) {
           return [];
         }
-        __privateSet(this, _lastSelfAnnounceMs, now);
+        __privateSet(this, _lastSelfAnnounceMs, now2);
         const myEpoch = __privateGet(this, _selfAnnounceEpoch);
         __privateSet(this, _selfAnnounceRunCount, __privateGet(this, _selfAnnounceRunCount) + 1);
         if (FAULT_ANNOUNCE_HANG_RUN > 0 && __privateGet(this, _selfAnnounceRunCount) === FAULT_ANNOUNCE_HANG_RUN) {
@@ -18985,17 +18985,17 @@ onmessage = (e) => {
       };
       _markDoorbellCall = new WeakSet();
       markDoorbellCall_fn = function(callId, action) {
-        const now = Date.now();
+        const now2 = Date.now();
         if (__privateGet(this, _doorbellCallsSeen).size > 256) {
           for (const [id, v] of __privateGet(this, _doorbellCallsSeen))
-            if (now - v.at > DOORBELL_CALL_SEEN_MS)
+            if (now2 - v.at > DOORBELL_CALL_SEEN_MS)
               __privateGet(this, _doorbellCallsSeen).delete(id);
         }
         const seen = __privateGet(this, _doorbellCallsSeen).get(callId);
-        const fresh = seen && now - seen.at <= DOORBELL_CALL_SEEN_MS ? seen : { call: false, decline: false, at: now };
+        const fresh = seen && now2 - seen.at <= DOORBELL_CALL_SEEN_MS ? seen : { call: false, decline: false, at: now2 };
         const isNew = action === "call" ? !fresh.call && !fresh.decline : !fresh.decline;
         fresh[action] = true;
-        fresh.at = now;
+        fresh.at = now2;
         __privateGet(this, _doorbellCallsSeen).set(callId, fresh);
         return isNew;
       };
@@ -19066,14 +19066,14 @@ onmessage = (e) => {
       };
       _doFriendConnections = new WeakSet();
       doFriendConnections_fn = async function() {
-        const now = Date.now();
+        const now2 = Date.now();
         for (const [friendId, friend] of __privateGet(this, _friends).entries()) {
           const session = __privateGet(this, _friendSessions).get(friendId);
           if (session?.established) {
-            const lastAlive = session.lastPingRecvMs ?? session.sessionEstablishedAtMs ?? now;
-            const silentFor = now - lastAlive;
+            const lastAlive = session.lastPingRecvMs ?? session.sessionEstablishedAtMs ?? now2;
+            const silentFor = now2 - lastAlive;
             const proven = session.lastPingRecvMs !== void 0;
-            const recentUndecryptable = session.undecryptableRecvMs !== void 0 && session.undecryptableRecvMs > lastAlive && now - session.undecryptableRecvMs <= REINIT_STUCK_MS;
+            const recentUndecryptable = session.undecryptableRecvMs !== void 0 && session.undecryptableRecvMs > lastAlive && now2 - session.undecryptableRecvMs <= REINIT_STUCK_MS;
             const rekeyStuck = recentUndecryptable && silentFor > REINIT_ON_DESYNC_MS;
             if (session.remote && !session.remote.host.startsWith("tcp:") && session.lastUdpRecvMs === void 0 && isPrivateAddress(session.remote.host) && !isCgnatAddress(session.remote.host) && !getPhysicalLanSubnets().some((sub) => isInIpv4Subnet(session.remote.host, sub))) {
               const dead = session.remote;
@@ -19118,8 +19118,8 @@ onmessage = (e) => {
               }
               continue;
             }
-            if (proven && silentFor >= PARALLEL_REHS_AFTER_MS && now - (session.parallelRehsMs ?? 0) >= PARALLEL_REHS_RETRY_MS) {
-              session.parallelRehsMs = now;
+            if (proven && silentFor >= PARALLEL_REHS_AFTER_MS && now2 - (session.parallelRehsMs ?? 0) >= PARALLEL_REHS_RETRY_MS) {
+              session.parallelRehsMs = now2;
               __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `parallel re-handshake for ${friendId} (silent ${silentFor}ms; current session kept)`);
               try {
                 const pk = base58ToBytes(friend.pubkey);
@@ -19129,7 +19129,7 @@ onmessage = (e) => {
               }
               void __privateMethod(this, _initiateSession, initiateSession_fn).call(this, friendId, { parallel: true }).catch(() => void 0);
             }
-            if (!session.lastPingSentMs || now - session.lastPingSentMs > FRIEND_PING_INTERVAL_MS) {
+            if (!session.lastPingSentMs || now2 - session.lastPingSentMs > FRIEND_PING_INTERVAL_MS) {
               await __privateMethod(this, _sendMessengerPacket, sendMessengerPacket_fn).call(this, friendId, PACKET_ID_ALIVE, new Uint8Array()).catch(() => {
               });
             }
@@ -19138,8 +19138,8 @@ onmessage = (e) => {
             }
             if (session.established && session.hasTcpRoute) {
               const RELAY_KEEPALIVE_MS = 12e4;
-              if (now - (session.lastRelayKeepaliveMs ?? 0) > RELAY_KEEPALIVE_MS) {
-                session.lastRelayKeepaliveMs = now;
+              if (now2 - (session.lastRelayKeepaliveMs ?? 0) > RELAY_KEEPALIVE_MS) {
+                session.lastRelayKeepaliveMs = now2;
                 void __privateMethod(this, _sendUdpEndpointOffer, sendUdpEndpointOffer_fn).call(this, friendId).catch(() => void 0);
                 if (session.relayRemote && __privateGet(this, _turnClient)) {
                   const rr = session.relayRemote;
@@ -19149,12 +19149,12 @@ onmessage = (e) => {
                 }
               }
             }
-            const udpConfirmed = session.lastUdpRecvMs !== void 0 && now - session.lastUdpRecvMs < 4e3;
+            const udpConfirmed = session.lastUdpRecvMs !== void 0 && now2 - session.lastUdpRecvMs < 4e3;
             if (!udpConfirmed && session.hasTcpRoute) {
               const UDP_RETRY_INTERVAL_MS = 3e3;
               const lastTry = session.lastUdpRetryMs ?? 0;
-              if (now - lastTry > UDP_RETRY_INTERVAL_MS) {
-                session.lastUdpRetryMs = now;
+              if (now2 - lastTry > UDP_RETRY_INTERVAL_MS) {
+                session.lastUdpRetryMs = now2;
                 void __privateMethod(this, _sendUdpEndpointOffer, sendUdpEndpointOffer_fn).call(this, friendId).catch(() => void 0);
                 let friendRealPk = session.friendRealPublicKey;
                 if (!friendRealPk && friend.address) {
@@ -19171,8 +19171,8 @@ onmessage = (e) => {
                 }
                 if (friendRealPk && friendRealPk.length === 32) {
                   const lastAnnounce = __privateGet(this, _dhtPkSendCooldown).get(friendId) ?? 0;
-                  if (now - lastAnnounce > DHT_PK_ANNOUNCE_COOLDOWN_MS) {
-                    __privateGet(this, _dhtPkSendCooldown).set(friendId, now);
+                  if (now2 - lastAnnounce > DHT_PK_ANNOUNCE_COOLDOWN_MS) {
+                    __privateGet(this, _dhtPkSendCooldown).set(friendId, now2);
                     void __privateMethod(this, _sendOnionDhtPk, sendOnionDhtPk_fn).call(this, friendRealPk).catch((error) => {
                       __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `UDP retry: dhtpk_send for ${friendId} failed: ${error.message}`);
                     });
@@ -19196,7 +19196,7 @@ onmessage = (e) => {
             continue;
           }
           const lastDhtPkSent = __privateGet(this, _dhtPkSendCooldown).get(friendId) ?? 0;
-          if (now - lastDhtPkSent > DHT_PK_ANNOUNCE_COOLDOWN_MS) {
+          if (now2 - lastDhtPkSent > DHT_PK_ANNOUNCE_COOLDOWN_MS) {
             let friendRealPk = session?.friendRealPublicKey;
             if (!friendRealPk && friend.address) {
               try {
@@ -19211,7 +19211,7 @@ onmessage = (e) => {
               }
             }
             if (friendRealPk && friendRealPk.length === 32) {
-              __privateGet(this, _dhtPkSendCooldown).set(friendId, now);
+              __privateGet(this, _dhtPkSendCooldown).set(friendId, now2);
               void __privateMethod(this, _sendOnionDhtPk, sendOnionDhtPk_fn).call(this, friendRealPk).catch((error) => {
                 __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `dhtpk_send for ${friendId} failed: ${error.message}`);
               });
@@ -19220,7 +19220,7 @@ onmessage = (e) => {
           const haveEndpoint = friend.remoteHost && friend.remotePort || session?.remote || session?.hasTcpRoute;
           {
             const lastRouteReq = __privateGet(this, _routeRequestCooldown).get(friendId) ?? 0;
-            if (__privateGet(this, _tcpRelays) && now - lastRouteReq > 15e3) {
+            if (__privateGet(this, _tcpRelays) && now2 - lastRouteReq > 15e3) {
               try {
                 const pk = base58ToBytes(friend.pubkey);
                 const dhtPk = __privateGet(this, _friendSessions).get(friendId)?.friendDhtPublicKey ?? __privateGet(this, _friendDhtKeys).get(friendId);
@@ -19229,7 +19229,7 @@ onmessage = (e) => {
                 }
                 if (pk.length === 32) {
                   __privateGet(this, _tcpRelays).requestRoute(pk);
-                  __privateGet(this, _routeRequestCooldown).set(friendId, now);
+                  __privateGet(this, _routeRequestCooldown).set(friendId, now2);
                   __privateMethod(this, _debugVerboseLog, debugVerboseLog_fn).call(this, `re-requesting relay route for unconnected friend ${friendId}${dhtPk ? " (+dht key)" : ""}`);
                 }
               } catch {
@@ -19239,8 +19239,8 @@ onmessage = (e) => {
           if (!haveEndpoint) {
             if (!friend.acceptedAt && !friend.sessionAt && friend.address) {
               const lastFr = __privateGet(this, _friendRequestResendCooldown).get(friendId) ?? 0;
-              if (now - lastFr > 6e4) {
-                __privateGet(this, _friendRequestResendCooldown).set(friendId, now);
+              if (now2 - lastFr > 6e4) {
+                __privateGet(this, _friendRequestResendCooldown).set(friendId, now2);
                 void this.sendFriendRequest(friend.address, friend.hello).catch((error) => {
                   __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `re-send friend-request to ${friendId} failed: ${error.message}`);
                 });
@@ -19262,14 +19262,14 @@ onmessage = (e) => {
           const baseCooldownMs = 8e3;
           const maxCooldownMs = 12e4;
           const cooldownMs = Math.min(maxCooldownMs, baseCooldownMs * Math.pow(1.5, failures));
-          if (now - lastAttempt < cooldownMs) {
+          if (now2 - lastAttempt < cooldownMs) {
             continue;
           }
           const sweepBaseMs = 3e4;
           const sweepMaxMs = 3e5;
           const sweepCooldownMs = Math.min(sweepMaxMs, sweepBaseMs * Math.pow(1.5, Math.max(0, failures - 1)));
-          if (LAN_SWEEP_AFTER_MS > 0 && failures < 8 && session?.pendingEcho !== void 0 && session.cookieRequestSentMs && now - session.cookieRequestSentMs > LAN_SWEEP_AFTER_MS && (session.lastLanSweepMs === void 0 || now - session.lastLanSweepMs > sweepCooldownMs)) {
-            session.lastLanSweepMs = now;
+          if (LAN_SWEEP_AFTER_MS > 0 && failures < 8 && session?.pendingEcho !== void 0 && session.cookieRequestSentMs && now2 - session.cookieRequestSentMs > LAN_SWEEP_AFTER_MS && (session.lastLanSweepMs === void 0 || now2 - session.lastLanSweepMs > sweepCooldownMs)) {
+            session.lastLanSweepMs = now2;
             void __privateMethod(this, _sweepLanForCookieResponse, sweepLanForCookieResponse_fn).call(this, friendId).catch((error) => {
               __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `lan sweep failed for ${friendId}: ${error.message}`);
             });
@@ -19691,8 +19691,8 @@ onmessage = (e) => {
         const ahead = state.recvAhead;
         if (!ahead || ahead.size === 0)
           return;
-        const now = Date.now();
-        if (state.lastRecvRequestMs && now - state.lastRecvRequestMs < RECV_REQUEST_MIN_INTERVAL_MS)
+        const now2 = Date.now();
+        if (state.lastRecvRequestMs && now2 - state.lastRecvRequestMs < RECV_REQUEST_MIN_INTERVAL_MS)
           return;
         const low = state.receiveBufferStart ?? 0;
         let high = low;
@@ -19707,7 +19707,7 @@ onmessage = (e) => {
         const bytes = encodeRetransmitRequest(low, high, (n) => ahead.has(n));
         if (bytes.length === 0)
           return;
-        state.lastRecvRequestMs = now;
+        state.lastRecvRequestMs = now2;
         (_a2 = __privateGet(this, _testRequestSink)) == null ? void 0 : _a2.call(this, friendId, low, bytes);
         void __privateMethod(this, _sendRequestPacket, sendRequestPacket_fn).call(this, friendId, state, bytes).catch(() => {
         });
@@ -19730,10 +19730,10 @@ onmessage = (e) => {
         await __privateMethod(this, _sendToFriend, sendToFriend_fn).call(this, friendId, encrypted, state, false, false);
       };
       _sweepAssemblies = new WeakSet();
-      sweepAssemblies_fn = function(now) {
+      sweepAssemblies_fn = function(now2) {
         const sweep = (kind, map) => {
           for (const [key2, entry] of map) {
-            if (entry.expireAtMs >= now)
+            if (entry.expireAtMs >= now2)
               continue;
             map.delete(key2);
             const colon = key2.lastIndexOf(":");
@@ -19764,11 +19764,11 @@ onmessage = (e) => {
       };
       _assembleBulkMsg = new WeakSet();
       assembleBulkMsg_fn = function(friendId, frag, packetNumber) {
-        const now = Date.now();
-        __privateMethod(this, _sweepAssemblies, sweepAssemblies_fn).call(this, now);
+        const now2 = Date.now();
+        __privateMethod(this, _sweepAssemblies, sweepAssemblies_fn).call(this, now2);
         const key2 = `${friendId}:${frag.tid.toString()}`;
         for (const [k, at] of __privateGet(this, _bulkCompleted)) {
-          if (at < now - 6e4)
+          if (at < now2 - 6e4)
             __privateGet(this, _bulkCompleted).delete(k);
         }
         if (__privateGet(this, _bulkCompleted).has(key2)) {
@@ -19777,7 +19777,7 @@ onmessage = (e) => {
         }
         let entry = __privateGet(this, _bulkAssembly).get(key2);
         if (!entry) {
-          entry = { total: 0, frags: /* @__PURE__ */ new Map(), got: 0, expireAtMs: now + BULK_ASSEMBLY_IDLE_MS };
+          entry = { total: 0, frags: /* @__PURE__ */ new Map(), got: 0, expireAtMs: now2 + BULK_ASSEMBLY_IDLE_MS };
           __privateGet(this, _bulkAssembly).set(key2, entry);
           __privateMethod(this, _armAssemblySweep, armAssemblySweep_fn).call(this);
         }
@@ -19790,14 +19790,14 @@ onmessage = (e) => {
           entry.total = frag.totalsz;
         }
         if (frag.data.length > 0 && !entry.frags.has(packetNumber)) {
-          entry.expireAtMs = now + BULK_ASSEMBLY_IDLE_MS;
+          entry.expireAtMs = now2 + BULK_ASSEMBLY_IDLE_MS;
           entry.frags.set(packetNumber, frag.data);
           entry.got += frag.data.length;
         }
         if (entry.total === 0 || entry.got < entry.total)
           return void 0;
         __privateGet(this, _bulkAssembly).delete(key2);
-        __privateGet(this, _bulkCompleted).set(key2, now);
+        __privateGet(this, _bulkCompleted).set(key2, now2);
         if (entry.got > entry.total) {
           __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `bulkmsg from ${friendId} got ${entry.got} > total ${entry.total} \u2014 dropped`);
           return void 0;
@@ -19807,12 +19807,12 @@ onmessage = (e) => {
       };
       _assembleInvite = new WeakSet();
       assembleInvite_fn = function(friendId, frag, packetNumber) {
-        const now = Date.now();
-        __privateMethod(this, _sweepAssemblies, sweepAssemblies_fn).call(this, now);
+        const now2 = Date.now();
+        __privateMethod(this, _sweepAssemblies, sweepAssemblies_fn).call(this, now2);
         const key2 = `${friendId}:${frag.tid.toString()}`;
         let entry = __privateGet(this, _inviteAssembly).get(key2);
         if (!entry) {
-          entry = { total: 0, frags: /* @__PURE__ */ new Map(), got: 0, expireAtMs: now + 6e4 };
+          entry = { total: 0, frags: /* @__PURE__ */ new Map(), got: 0, expireAtMs: now2 + 6e4 };
           __privateGet(this, _inviteAssembly).set(key2, entry);
           __privateMethod(this, _armAssemblySweep, armAssemblySweep_fn).call(this);
         }
@@ -20350,9 +20350,9 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
         const friend = __privateGet(this, _friends).get(friendId);
         if (!friend || friend.acceptedAt)
           return;
-        const now = Date.now();
-        const kept = (__privateGet(this, _peerInitiatedCookies).get(friendId) ?? []).filter((c) => now - c.at < PEER_COOKIE_TTL_MS);
-        kept.push({ hex: bytesToHex2(cookie), at: now });
+        const now2 = Date.now();
+        const kept = (__privateGet(this, _peerInitiatedCookies).get(friendId) ?? []).filter((c) => now2 - c.at < PEER_COOKIE_TTL_MS);
+        kept.push({ hex: bytesToHex2(cookie), at: now2 });
         __privateGet(this, _peerInitiatedCookies).set(friendId, kept.slice(-4));
       };
       _handshakeStartedByPeer = new WeakSet();
@@ -20361,8 +20361,8 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
         if (!kept)
           return false;
         const hex2 = bytesToHex2(recipientCookie);
-        const now = Date.now();
-        return kept.some((c) => c.hex === hex2 && now - c.at < PEER_COOKIE_TTL_MS);
+        const now2 = Date.now();
+        return kept.some((c) => c.hex === hex2 && now2 - c.at < PEER_COOKIE_TTL_MS);
       };
       _cacheFriendRemote = new WeakSet();
       cacheFriendRemote_fn = function(friendId, host, port, realPublicKey, dhtPublicKey) {
@@ -20412,7 +20412,7 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
       _noteDecryptedUdp = new WeakSet();
       noteDecryptedUdp_fn = function(friendId, state, remote) {
         __privateMethod(this, _adoptRemote, adoptRemote_fn).call(this, state, remote.address, remote.port, true);
-        const now = Date.now();
+        const now2 = Date.now();
         const isPrivate = isPrivateAddress(remote.address);
         if (!state.lanRemoteHost && isPrivate && !isCgnatAddress(remote.address) && !__privateMethod(this, _isUnroutableSelfSource, isUnroutableSelfSource_fn).call(this, remote.address, remote.port, true)) {
           __privateMethod(this, _lockLan, lockLan_fn).call(this, state, remote.address);
@@ -20420,7 +20420,7 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
           __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `lan_lock_confirmed friend=${friendId} host=${remote.address}:${remote.port} (decrypted UDP source)`);
         }
         if (state.lanRemoteHost === remote.address)
-          state.lanLastRecvMs = now;
+          state.lanLastRecvMs = now2;
         if (state.lanProbe && state.lanProbe.host === remote.address)
           state.lanProbe = void 0;
         if (!isPrivate && !isCgnatAddress(remote.address)) {
@@ -20430,7 +20430,7 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
         if (!state.lastUdpRecvMs) {
           __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `udp_confirmed friend=${friendId} via=${remote.address}:${remote.port} (direct UDP path live)`);
         }
-        state.lastUdpRecvMs = now;
+        state.lastUdpRecvMs = now2;
         state.lastUdpRecvFrom = { host: remote.address, port: remote.port };
       };
       _isSameSubnetPrivate = new WeakSet();
@@ -20525,9 +20525,9 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
       };
       _rememberEndpointCandidate = new WeakSet();
       rememberEndpointCandidate_fn = function(session, host, port) {
-        const now = Date.now();
+        const now2 = Date.now();
         const next = (session.endpointCandidates ?? []).filter((candidate) => !(candidate.host === host && candidate.port === port));
-        next.unshift({ host, port, updatedMs: now });
+        next.unshift({ host, port, updatedMs: now2 });
         session.endpointCandidates = next.sort((a, b) => b.updatedMs - a.updatedMs).slice(0, 12);
         if (__privateMethod(this, _isSameSubnetPrivate, isSameSubnetPrivate_fn).call(this, host) && session.lanRemoteHost !== host && __privateMethod(this, _sharesOurPublicNat, sharesOurPublicNat_fn).call(this, session)) {
           __privateMethod(this, _lockLan, lockLan_fn).call(this, session, host);
@@ -20536,8 +20536,8 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
       _gatherOwnSrflx = new WeakSet();
       gatherOwnSrflx_fn = async function() {
         const CACHE_MS = 5e3;
-        const now = Date.now();
-        if (__privateGet(this, _srflxCache) && now - __privateGet(this, _srflxCache).atMs < CACHE_MS) {
+        const now2 = Date.now();
+        if (__privateGet(this, _srflxCache) && now2 - __privateGet(this, _srflxCache).atMs < CACHE_MS) {
           return __privateGet(this, _srflxCache).addr;
         }
         const bootnodes = __privateGet(this, _opts3).bootstrapNodes;
@@ -20574,7 +20574,7 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
             });
           });
           if (addr) {
-            __privateSet(this, _srflxCache, { addr, atMs: now });
+            __privateSet(this, _srflxCache, { addr, atMs: now2 });
             return addr;
           }
         }
@@ -20854,25 +20854,25 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
       noteNativeResponderLoop_fn = function(friendId, why) {
         if (__privateGet(this, _opts3).tcpOnlyBootstrap !== true)
           return false;
-        const now = Date.now();
+        const now2 = Date.now();
         let s = __privateGet(this, _ownSessionLoop).get(friendId);
         if (!s) {
           s = { events: [], level: 0, nextAllowedMs: 0, lastTriggerMs: 0 };
           __privateGet(this, _ownSessionLoop).set(friendId, s);
         }
-        if (s.level > 0 && now - s.lastTriggerMs > OWN_SESSION_BACKOFF_MAX_MS)
+        if (s.level > 0 && now2 - s.lastTriggerMs > OWN_SESSION_BACKOFF_MAX_MS)
           s.level = 0;
-        s.events = s.events.filter((t) => now - t <= OWN_SESSION_LOOP_WINDOW_MS);
-        s.events.push(now);
-        if (s.events.length < OWN_SESSION_LOOP_COUNT || now < s.nextAllowedMs)
+        s.events = s.events.filter((t) => now2 - t <= OWN_SESSION_LOOP_WINDOW_MS);
+        s.events.push(now2);
+        if (s.events.length < OWN_SESSION_LOOP_COUNT || now2 < s.nextAllowedMs)
           return false;
         const backoff = Math.min(OWN_SESSION_BACKOFF_MS * 2 ** s.level, OWN_SESSION_BACKOFF_MAX_MS);
-        __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `own session: native friend ${friendId} re-keyed/killed ${s.events.length} sessions we answered in ${Math.round((now - s.events[0]) / 1e3)}s (last: ${why}, tcp-only) \u2014 opening our own; next no sooner than ${Math.round(backoff / 1e3)}s`);
+        __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `own session: native friend ${friendId} re-keyed/killed ${s.events.length} sessions we answered in ${Math.round((now2 - s.events[0]) / 1e3)}s (last: ${why}, tcp-only) \u2014 opening our own; next no sooner than ${Math.round(backoff / 1e3)}s`);
         s.level += 1;
-        s.lastTriggerMs = now;
-        s.nextAllowedMs = now + backoff;
+        s.lastTriggerMs = now2;
+        s.nextAllowedMs = now2 + backoff;
         s.events = [];
-        __privateGet(this, _ownSessionUntil).set(friendId, now + OWN_SESSION_HOLD_MS);
+        __privateGet(this, _ownSessionUntil).set(friendId, now2 + OWN_SESSION_HOLD_MS);
         const old = __privateGet(this, _friendSessions).get(friendId);
         if (__privateGet(this, _friendSessions).delete(friendId))
           __privateMethod(this, _setFriendOffline, setFriendOffline_fn).call(this, friendId);
@@ -20954,18 +20954,18 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
         }
         if (pkCmp < 0 && !parallel && !__privateMethod(this, _ownSessionHeld, ownSessionHeld_fn).call(this, friendId)) {
           const firstDefer = __privateGet(this, _initiateDeferSinceMs).get(friendId);
-          const now = Date.now();
+          const now2 = Date.now();
           if (firstDefer === void 0) {
-            __privateGet(this, _initiateDeferSinceMs).set(friendId, now);
+            __privateGet(this, _initiateDeferSinceMs).set(friendId, now2);
           }
-          if (firstDefer === void 0 || now - firstDefer < 3e4) {
+          if (firstDefer === void 0 || now2 - firstDefer < 3e4) {
             if (!__privateGet(this, _initiateSkipLogged).has(friendId)) {
               __privateGet(this, _initiateSkipLogged).add(friendId);
               __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `initiate session: deferring to higher-pubkey peer ${friendId}`);
             }
             return false;
           }
-          __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `initiate session: higher-pubkey peer ${friendId} hasn't established in ${Math.round((now - firstDefer) / 1e3)}s \u2014 breaking defer, initiating`);
+          __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `initiate session: higher-pubkey peer ${friendId} hasn't established in ${Math.round((now2 - firstDefer) / 1e3)}s \u2014 breaking defer, initiating`);
         }
         const friendDhtPk = session?.friendDhtPublicKey ?? friendRealPk;
         const connectCandidates = __privateMethod(this, _collectSessionEndpointCandidates, collectSessionEndpointCandidates_fn).call(this, friendId, friend, session);
@@ -21320,12 +21320,12 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
       startDhtKeyTrial_fn = function(friendId, session, dhtPk, host, port) {
         if (!__privateGet(this, _keyPair2))
           return;
-        const now = Date.now();
+        const now2 = Date.now();
         const prev = session.dhtKeyTrial;
-        if (prev && now - prev.sentMs < DHT_KEY_TRIAL_TTL_MS)
+        if (prev && now2 - prev.sentMs < DHT_KEY_TRIAL_TTL_MS)
           return;
         const echo = randomBigUint64();
-        session.dhtKeyTrial = { dhtPk: new Uint8Array(dhtPk), host, port, echo, sentMs: now };
+        session.dhtKeyTrial = { dhtPk: new Uint8Array(dhtPk), host, port, echo, sentMs: now2 };
         const packet = createCookieRequest({
           senderRealPublicKey: __privateGet(this, _keyPair2).publicKey,
           senderDhtPublicKey: __privateGet(this, _keyPair2).publicKey,
@@ -21342,7 +21342,7 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
       handleDhtKeyTrialCookieResponse_fn = function(packet, remote) {
         if (!__privateGet(this, _keyPair2) || !__privateGet(this, _cookieSymmetricKey) || __privateMethod(this, _remoteIsTcp, remoteIsTcp_fn).call(this, remote))
           return false;
-        const now = Date.now();
+        const now2 = Date.now();
         for (const [friendId, session] of __privateGet(this, _friendSessions)) {
           const trial = session.dhtKeyTrial;
           if (!trial)
@@ -21357,7 +21357,7 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
             if (realPk.length !== 32)
               continue;
           }
-          if (now - trial.sentMs > DHT_KEY_TRIAL_TTL_MS) {
+          if (now2 - trial.sentMs > DHT_KEY_TRIAL_TTL_MS) {
             session.dhtKeyTrial = void 0;
             continue;
           }
@@ -21379,9 +21379,9 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
             receiverDhtPublicKey: trial.dhtPk,
             localCookieSymmetricKey: __privateGet(this, _cookieSymmetricKey)
           });
-          session.handshakeSentMs = now;
+          session.handshakeSentMs = now2;
           if (session.established)
-            session.ourChainHandshakeMs = now;
+            session.ourChainHandshakeMs = now2;
           __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `dht_key_trial cookie_recv friend=${friendId} from=${remote.address}:${remote.port} \u2014 handshake sent (sealed to the real key)`);
           void __privateMethod(this, _sendPacket, sendPacket_fn).call(this, handshake, { host: remote.address, port: remote.port }).catch((error) => {
             __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `dht_key_trial handshake send failed for ${friendId}: ${error.message}`);
@@ -21485,11 +21485,11 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
       };
       _lanUpgradeStep = new WeakSet();
       lanUpgradeStep_fn = function(friendId, session) {
-        const now = Date.now();
+        const now2 = Date.now();
         __privateMethod(this, _expireLanProbe, expireLanProbe_fn).call(this, friendId, session);
         if (session.lanRemoteHost && session.remote?.host === session.lanRemoteHost) {
           const heardAt = session.lanLastRecvMs ?? session.lanLockedAtMs;
-          if (heardAt !== void 0 && now - heardAt > LAN_LOCK_STALE_MS) {
+          if (heardAt !== void 0 && now2 - heardAt > LAN_LOCK_STALE_MS) {
             const dead = session.remote;
             __privateMethod(this, _debugLog2, debugLog_fn2).call(this, `lan_lock_released friend=${friendId} host=${session.lanRemoteHost} (no direct UDP from it for >${LAN_LOCK_STALE_MS}ms)`);
             session.lanRemoteHost = void 0;
@@ -21502,7 +21502,7 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
         const r = session.remote;
         const remoteIsSameLan = !!r && __privateMethod(this, _isSameSubnetPrivate, isSameSubnetPrivate_fn).call(this, r.host);
         if (remoteIsSameLan && session.lanRemoteHost !== r.host) {
-          const provenByUdp = session.lastUdpRecvFrom?.host === r.host && session.lastUdpRecvMs !== void 0 && now - session.lastUdpRecvMs < LAN_LOCK_STALE_MS;
+          const provenByUdp = session.lastUdpRecvFrom?.host === r.host && session.lastUdpRecvMs !== void 0 && now2 - session.lastUdpRecvMs < LAN_LOCK_STALE_MS;
           if (__privateMethod(this, _sharesOurPublicNat, sharesOurPublicNat_fn).call(this, session) || provenByUdp) {
             __privateMethod(this, _lockLan, lockLan_fn).call(this, session, r.host);
           } else if (__privateMethod(this, _lanProbeFailed, lanProbeFailed_fn).call(this, r.host, r.port)) {
@@ -21835,9 +21835,9 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
       _onionHopKeys = new WeakSet();
       onionHopKeys_fn = function(nodePublicKey) {
         const id = bytesToHex2(nodePublicKey);
-        const now = Date.now();
+        const now2 = Date.now();
         const hit = __privateGet(this, _onionHopKeyCache).get(id);
-        if (hit && now - hit.madeMs < ONION_HOP_KEY_TTL_MS)
+        if (hit && now2 - hit.madeMs < ONION_HOP_KEY_TTL_MS)
           return hit.keys;
         const keys = deriveOnionHopKeys(nodePublicKey);
         if (__privateGet(this, _onionHopKeyCache).size >= ONION_HOP_KEY_CACHE_MAX) {
@@ -21846,7 +21846,7 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
             __privateGet(this, _onionHopKeyCache).delete(oldest);
         }
         __privateGet(this, _onionHopKeyCache).delete(id);
-        __privateGet(this, _onionHopKeyCache).set(id, { keys, madeMs: now });
+        __privateGet(this, _onionHopKeyCache).set(id, { keys, madeMs: now2 });
         return keys;
       };
       _udpSendPort = new WeakSet();
@@ -21967,13 +21967,13 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
       };
       _onionBasePool = new WeakSet();
       onionBasePool_fn = function() {
-        const now = Date.now();
+        const now2 = Date.now();
         const c = __privateGet(this, _onionPoolCache);
-        if (c && c.nodes === __privateGet(this, _knownNodes) && c.gen === __privateGet(this, _onionPoolGen) && now - c.builtMs < ONION_POOL_TTL_MS) {
+        if (c && c.nodes === __privateGet(this, _knownNodes) && c.gen === __privateGet(this, _onionPoolGen) && now2 - c.builtMs < ONION_POOL_TTL_MS) {
           return c.pool;
         }
         const pool = __privateMethod(this, _buildOnionBasePool, buildOnionBasePool_fn).call(this);
-        __privateSet(this, _onionPoolCache, { nodes: __privateGet(this, _knownNodes), gen: __privateGet(this, _onionPoolGen), builtMs: now, pool });
+        __privateSet(this, _onionPoolCache, { nodes: __privateGet(this, _knownNodes), gen: __privateGet(this, _onionPoolGen), builtMs: now2, pool });
         __privateSet(this, _diagOnionPoolBuilds, __privateGet(this, _diagOnionPoolBuilds) + 1);
         return pool;
       };
@@ -22035,15 +22035,15 @@ ${sha256Hex(new TextEncoder().encode(content))}`;
         return v;
       };
       _pickRelayedHops = new WeakSet();
-      pickRelayedHops_fn = function(nodeD, now = Date.now()) {
+      pickRelayedHops_fn = function(nodeD, now2 = Date.now()) {
         const pool = __privateMethod(this, _onionCandidatePool, onionCandidatePool_fn).call(this, nodeD);
         if (pool.length < 2)
           return void 0;
         const suspect = (x) => {
           const h = __privateGet(this, _relayedHopFails).get(`${x.node.host}:${x.node.port}`);
-          return !!h && h.fails >= RELAYED_HOP_SUSPECT_FAILS && now - h.lastFailMs < RELAYED_HOP_SUSPECT_MS;
+          return !!h && h.fails >= RELAYED_HOP_SUSPECT_FAILS && now2 - h.lastFailMs < RELAYED_HOP_SUSPECT_MS;
         };
-        const proven = (x) => now - (__privateGet(this, _relayedHopOkMs).get(`${x.node.host}:${x.node.port}`) ?? -Infinity) < RELAYED_HOP_SUSPECT_MS;
+        const proven = (x) => now2 - (__privateGet(this, _relayedHopOkMs).get(`${x.node.host}:${x.node.port}`) ?? -Infinity) < RELAYED_HOP_SUSPECT_MS;
         const usable = pool.filter((x) => !suspect(x));
         const base2 = usable.length >= 2 ? usable : pool;
         const good = base2.filter(proven);
@@ -23466,18 +23466,18 @@ ${ts}`);
     const { stun, turn } = splitIceServers(config.iceServers);
     if (!turn.length)
       return config;
-    let now = [];
+    let now2 = [];
     try {
-      now = source.currentIceServers() || [];
+      now2 = source.currentIceServers() || [];
     } catch {
-      now = [];
+      now2 = [];
     }
     try {
       Promise.resolve(source.iceServers()).catch(() => {
       });
     } catch {
     }
-    return { ...config, iceServers: [...stun, ...now.length ? now : turn] };
+    return { ...config, iceServers: [...stun, ...now2.length ? now2 : turn] };
   }
   var live = /* @__PURE__ */ new Set();
   function hasLivePeerConnection() {
@@ -23515,9 +23515,9 @@ ${ts}`);
 
   // src/build-watch.js
   var BUILD_CHECK_MS = 5 * 6e4;
-  async function servedBuild(fetchImpl = globalThis.fetch) {
+  async function servedBuild(fetchImpl2 = globalThis.fetch) {
     try {
-      const r = await fetchImpl(`/version.json?t=${Date.now()}`, { cache: "no-store" });
+      const r = await fetchImpl2(`/version.json?t=${Date.now()}`, { cache: "no-store" });
       if (r.status === 404)
         return { missing: true };
       if (!r.ok)
@@ -24033,7 +24033,7 @@ ${ts}`);
   var OFFLINE_SEEN_KEY = "offline-seen";
   var MAX_AGE_MS = 30 * 24 * 3600 * 1e3;
   var MAX_IDS = 5e3;
-  function createOfflineSeen({ kvGet: kvGet3, kvPut: kvPut3, key: key2 = OFFLINE_SEEN_KEY, now = () => Date.now() }) {
+  function createOfflineSeen({ kvGet: kvGet3, kvPut: kvPut3, key: key2 = OFFLINE_SEEN_KEY, now: now2 = () => Date.now() }) {
     let seen = null;
     const load = async () => {
       if (seen)
@@ -24054,7 +24054,7 @@ ${ts}`);
         if (!id)
           return;
         const m = await load();
-        const t = now();
+        const t = now2();
         m.set(k(peer, id), t);
         for (const [x, at] of m)
           if (t - at > MAX_AGE_MS)
@@ -24096,9 +24096,9 @@ ${ts}`);
     }
     return { ...init, headers };
   }
-  function createDoorbellReporter({ health, probe, log, now = () => Date.now(), graceMs = 2e4, pollMs = 4e3 }) {
+  function createDoorbellReporter({ health, probe, log, now: now2 = () => Date.now(), graceMs = 2e4, pollMs = 4e3 }) {
     const nodes = /* @__PURE__ */ new Map();
-    const started = now();
+    const started = now2();
     function say(level, msg) {
       try {
         log(level, "[beagle] offline mail: " + msg);
@@ -24135,10 +24135,10 @@ ${ts}`);
         }
         if (n.state === "ready") {
           n.state = "down";
-          n.since = now();
+          n.since = now2();
           n.reported = false;
         }
-        if (!n.reported && now() - n.since >= graceMs) {
+        if (!n.reported && now2() - n.since >= graceMs) {
           n.reported = true;
           const node = h.node;
           const lead = `doorbell ${node} is not reachable`;
@@ -25361,17 +25361,17 @@ ${ts}`);
           const encoderStream = createPacketEncoderStream();
           encoderStream.readable.pipeTo(stream.writable);
           this._writer = encoderStream.writable.getWriter();
-          const read = () => {
+          const read2 = () => {
             reader.read().then(({ done, value: value2 }) => {
               if (done) {
                 return;
               }
               this.onPacket(value2);
-              read();
+              read2();
             }).catch((err) => {
             });
           };
-          read();
+          read2();
           const packet = { type: "open" };
           if (this.query.sid) {
             packet.data = `{"sid":"${this.query.sid}"}`;
@@ -29171,7 +29171,7 @@ ${ts}`);
   var KEEP_MS = 10 * 6e4;
   var MAX = 500;
   var stored = [];
-  function noteExpressStored(url2, bodyBytes, now = Date.now()) {
+  function noteExpressStored(url2, bodyBytes, now2 = Date.now()) {
     let to, from2;
     try {
       const parts2 = new URL(url2).pathname.split("/").filter(Boolean).map(decodeURIComponent);
@@ -29181,8 +29181,8 @@ ${ts}`);
     }
     if (!to || !from2)
       return;
-    stored.push({ to, from: from2, at: now, bytes: bodyBytes });
-    while (stored.length > MAX || stored.length && now - stored[0].at > KEEP_MS)
+    stored.push({ to, from: from2, at: now2, bytes: bodyBytes });
+    while (stored.length > MAX || stored.length && now2 - stored[0].at > KEEP_MS)
       stored.shift();
   }
   function expressStoredSince(to, from2, sinceMs, sizes) {
@@ -29205,16 +29205,96 @@ ${ts}`);
   init_buffer_global();
   init_process_global();
   init_worker_timers();
-  var REQUEST_AVATAR_HOST = "ens-gateway.beaglechat.workers.dev";
-  function requestAvatarUrl(url2) {
+
+  // src/name-service.js
+  init_buffer_global();
+  init_process_global();
+  init_worker_timers();
+  var NAME_HOST = "https://ens.beagle.chat";
+  var NAME_HOST_OLD = "https://ens-gateway.beaglechat.workers.dev";
+  var NAME_PICTURE_HOSTS = Object.freeze(["ens.beagle.chat", "ens-gateway.beaglechat.workers.dev"]);
+  var NAME_READ_MS = 1e4;
+  var NAME_READ_OLD_MS = 15e3;
+  var OLD_FIRST_MS = 10 * 6e4;
+  var NameServiceUnreachable = class extends Error {
+    constructor(detail) {
+      super(`the beagles.eth name service is unreachable (${detail})`);
+      this.name = "NameServiceUnreachable";
+    }
+  };
+  var oldFirstUntil = 0;
+  var fetchImpl = (...a) => fetch(...a);
+  var now = () => Date.now();
+  function nameHosts() {
+    return now() < oldFirstUntil ? [NAME_HOST_OLD, NAME_HOST] : [NAME_HOST, NAME_HOST_OLD];
+  }
+  var retryable = (status) => status >= 500 || status === 429;
+  async function ask(host, path, init, ms2, readJson2) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), ms2);
+    try {
+      const res = await fetchImpl(host + path, { cache: "no-store", ...init, signal: ctl.signal });
+      let data;
+      if (readJson2) {
+        try {
+          data = await res.json();
+        } catch (err) {
+          if (res.ok)
+            throw err?.name === "AbortError" ? err : new Error(`HTTP ${res.status} with no readable JSON`);
+          data = null;
+        }
+      }
+      return { res, data };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  async function read(path, readJson2) {
+    const hosts = nameHosts();
+    let last = "";
+    for (const host of hosts) {
+      const ms2 = host === NAME_HOST ? NAME_READ_MS : NAME_READ_OLD_MS;
+      let got;
+      try {
+        got = await ask(host, path, { method: "GET" }, ms2, readJson2);
+      } catch (err) {
+        last = `${new URL(host).hostname}: ${err?.name === "AbortError" ? `no answer in ${ms2 / 1e3} s` : err?.message || err}`;
+        continue;
+      }
+      if (retryable(got.res.status)) {
+        last = `${new URL(host).hostname}: HTTP ${got.res.status}`;
+        continue;
+      }
+      if (host === NAME_HOST_OLD && hosts[0] === NAME_HOST)
+        oldFirstUntil = now() + OLD_FIRST_MS;
+      if (host === NAME_HOST && hosts[0] === NAME_HOST_OLD)
+        oldFirstUntil = 0;
+      return got;
+    }
+    throw new NameServiceUnreachable(last);
+  }
+  async function nameJson(path) {
+    const { res, data } = await read(path, true);
+    return { status: res.status, data };
+  }
+  async function nameWrite(path, init) {
+    const [host] = nameHosts();
+    return (await ask(host, path, init, NAME_READ_OLD_MS, false)).res;
+  }
+  function isNamePictureUrl(url2) {
     if (typeof url2 !== "string")
-      return null;
+      return false;
     try {
       const u = new URL(url2);
-      return u.protocol === "https:" && u.hostname === REQUEST_AVATAR_HOST && !u.username && !u.password && !u.port ? url2 : null;
+      return u.protocol === "https:" && NAME_PICTURE_HOSTS.includes(u.hostname) && !u.username && !u.password && !u.port;
     } catch {
-      return null;
+      return false;
     }
+  }
+
+  // src/request-picture.js
+  function requestAvatarUrl(url2) {
+    return isNamePictureUrl(url2) ? url2 : null;
   }
   var requestPicture = (r) => ({
     punkId: Number.isInteger(r?.punkId) && r.punkId >= 0 && r.punkId <= 9999 ? r.punkId : null,
@@ -29759,15 +29839,15 @@ ${ts}`);
         }
         if (!c || c._bc !== 1 || typeof c.id !== "string" || typeof c.d !== "string")
           return;
-        const now = Date.now();
+        const now2 = Date.now();
         for (const [k, v] of chunkBuf)
-          if (now - v.at > CHUNK_TTL_MS)
+          if (now2 - v.at > CHUNK_TTL_MS)
             chunkBuf.delete(k);
         if (chunkBuf.size > 32)
           return;
         let e = chunkBuf.get(c.id);
         if (!e) {
-          e = { n: c.n, parts: new Array(c.n), at: now };
+          e = { n: c.n, parts: new Array(c.n), at: now2 };
           chunkBuf.set(c.id, e);
         }
         if (c.i < 0 || c.i >= e.n)
@@ -30209,10 +30289,10 @@ ${ts}`);
       call,
       /** Sends a reload would cut off (see "what a reload would cut off"). */
       sendsInFlight() {
-        const now = Date.now();
+        const now2 = Date.now();
         let files = 0;
         for (const [id, at] of fileMovedAt) {
-          if (now - at < 6e4)
+          if (now2 - at < 6e4)
             files++;
           else
             fileMovedAt.delete(id);
@@ -30275,13 +30355,13 @@ ${ts}`);
   var tooShort = (s) => (String(s || "").match(/\p{L}/gu) || []).length < 2 || /^(\p{L})\1{2,}\p{L}{0,2}$/iu.test(String(s || "").trim());
   var hidden = (...names) => names.some((n) => isTestName(n) || isDeviceName(n));
   var HERE_DAYS = 14;
-  function hereList(list, { now = Date.now(), days = HERE_DAYS } = {}) {
+  function hereList(list, { now: now2 = Date.now(), days = HERE_DAYS } = {}) {
     const seen = /* @__PURE__ */ new Set();
     return (list || []).filter((p) => {
       const name = String(p?.name || "").trim();
       if (!name || tooShort(name) || hidden(name))
         return false;
-      return !!p.online || now - (Number(p.lastSeen) || 0) <= days * 864e5;
+      return !!p.online || now2 - (Number(p.lastSeen) || 0) <= days * 864e5;
     }).sort((a, b) => Number(!!b.online) - Number(!!a.online) || (Number(b.lastSeen) || 0) - (Number(a.lastSeen) || 0)).filter((p) => {
       const key2 = String(p.name).trim().toLowerCase();
       if (seen.has(key2))
@@ -30489,7 +30569,7 @@ ${ts}`);
     }
     return byPeer;
   }
-  function addGreeting(byPeer, peer, hello, arrivedAt, now = Date.now()) {
+  function addGreeting(byPeer, peer, hello, arrivedAt, now2 = Date.now()) {
     if (!peer || typeof hello !== "string")
       return false;
     const text = hello.trim();
@@ -30498,7 +30578,7 @@ ${ts}`);
     const list = byPeer[peer] ?? [];
     if (list.some((g) => g.text.trim() === text))
       return false;
-    list.push({ text, ts: arrivalMs(arrivedAt) ?? now });
+    list.push({ text, ts: arrivalMs(arrivedAt) ?? now2 });
     list.sort((a, b) => a.ts - b.ts);
     byPeer[peer] = list;
     return true;
@@ -30526,7 +30606,7 @@ ${ts}`);
   }
   function createGreetingStore(kv) {
     let chain = Promise.resolve();
-    const read = async () => {
+    const read2 = async () => {
       try {
         return normalizeGreetings(await kv.kvGet(GREETINGS_KEY));
       } catch {
@@ -30535,7 +30615,7 @@ ${ts}`);
     };
     const update = (fn) => {
       const job = chain.then(async () => {
-        const byPeer = await read();
+        const byPeer = await read2();
         if (!fn(byPeer))
           return false;
         await kv.kvPut(GREETINGS_KEY, { version: 1, byPeer });
@@ -30557,7 +30637,7 @@ ${ts}`);
       // must see that accept's greeting.
       items: async (peer) => {
         await chain;
-        return greetingItems(await read(), peer);
+        return greetingItems(await read2(), peer);
       }
     };
   }
@@ -30571,13 +30651,13 @@ ${ts}`);
     slackMs = 3e4,
     maxAgeMs = 24 * 36e5,
     max = 1e3,
-    now = () => Date.now()
+    now: now2 = () => Date.now()
   } = {}) {
     const lastAsked = /* @__PURE__ */ new Map();
-    return async function threadPage2({ peer, limit, before, read }) {
+    return async function threadPage2({ peer, limit, before, read: read2 }) {
       if (before !== void 0 && before !== null)
-        return read(limit);
-      const t = now();
+        return read2(limit);
+      const t = now2();
       const key2 = `${peer}|${limit}`;
       const prev = lastAsked.get(key2);
       lastAsked.set(key2, t);
@@ -30586,10 +30666,10 @@ ${ts}`);
       let from2 = t - windowMs;
       if (prev !== void 0 && t - prev < maxAgeMs)
         from2 = Math.min(from2, prev - slackMs);
-      const rows = await read(limit) || [];
+      const rows = await read2(limit) || [];
       if (rows.length < limit || !(rows[0]?.ts > from2))
         return rows;
-      const wide = await read(Math.max(limit, max)) || [];
+      const wide = await read2(Math.max(limit, max)) || [];
       let i = wide.findIndex((m) => (m?.ts ?? 0) >= from2);
       if (i < 0)
         i = wide.length;
@@ -34305,7 +34385,7 @@ ${body.length}`);
       return false;
     return ed25519.verify(sig, enc3.encode(message), pub);
   }
-  function verifyWalletProof({ chain, address, userid, proof, maxAgeMs, now = Date.now() }) {
+  function verifyWalletProof({ chain, address, userid, proof, maxAgeMs, now: now2 = Date.now() }) {
     try {
       if (!WALLET_CHAINS.includes(chain))
         return { ok: false, error: "unknown chain" };
@@ -34323,9 +34403,9 @@ ${body.length}`);
       if (!same)
         return { ok: false, error: "proof names another address" };
       const t = Date.parse(f.issued);
-      if (t > now + 5 * 6e4)
+      if (t > now2 + 5 * 6e4)
         return { ok: false, error: "proof is dated in the future" };
-      if (maxAgeMs != null && now - t > maxAgeMs)
+      if (maxAgeMs != null && now2 - t > maxAgeMs)
         return { ok: false, error: "proof is too old" };
       if (!checkSignature(chain, address, p.message, p.signature))
         return { ok: false, error: "wallet signature does not match the address" };
@@ -34335,7 +34415,7 @@ ${body.length}`);
     }
   }
   var BIND_MAX_AGE_MS = 10 * 6e4;
-  function applyWalletBind(record, { chain, address, proof, userid, now = Date.now() }) {
+  function applyWalletBind(record, { chain, address, proof, userid, now: now2 = Date.now() }) {
     if (!WALLET_CHAINS.includes(chain))
       return { ok: false, status: 400, error: "invalid chain or address" };
     const addr = typeof address === "string" ? address.trim() : "";
@@ -34352,19 +34432,47 @@ ${body.length}`);
     addresses[coin] = addr;
     if (proof) {
       const p = typeof proof === "string" ? decodeWalletProof(proof) : proof;
-      const v = verifyWalletProof({ chain, address: addr, userid, proof: p, maxAgeMs: BIND_MAX_AGE_MS, now });
+      const v = verifyWalletProof({ chain, address: addr, userid, proof: p, maxAgeMs: BIND_MAX_AGE_MS, now: now2 });
       if (!v.ok)
         return { ok: false, status: 400, error: v.error };
       texts[key2] = encodeWalletProof({ message: p.message, signature: p.signature });
-    } else if (!verifyWalletProof({ chain, address: addr, userid, proof: texts[key2], now }).ok) {
+    } else if (!verifyWalletProof({ chain, address: addr, userid, proof: texts[key2], now: now2 }).ok) {
       delete texts[key2];
     }
     return { ok: true, addresses, texts };
   }
 
   // src/api-router.js
-  var ENS_GATEWAY = "https://ens-gateway.beaglechat.workers.dev";
-  var ENS_NAMES = `${ENS_GATEWAY}/names`;
+  async function fetchEnsDirectory() {
+    const { status, data } = await nameJson("/names");
+    if (status !== 200 || !data || typeof data !== "object")
+      throw new Error(`name service HTTP ${status}`);
+    return data;
+  }
+  var ENS_DEAD_MS = 3e4;
+  var _ensDirInflight = null;
+  var _ensDeadUntil = 0;
+  function ensDirectory({ force = false } = {}) {
+    if (_ensDirInflight)
+      return _ensDirInflight;
+    if (!force && Date.now() < _ensDeadUntil) {
+      return Promise.reject(new Error("the beagles.eth name service did not answer just now; asked again shortly"));
+    }
+    _ensDirInflight = fetchEnsDirectory().then(
+      (data) => {
+        _ensDeadUntil = 0;
+        return data;
+      },
+      (err) => {
+        if (err instanceof NameServiceUnreachable)
+          _ensDeadUntil = Date.now() + ENS_DEAD_MS;
+        throw err;
+      }
+    ).finally(() => {
+      _ensDirInflight = null;
+    });
+    return _ensDirInflight;
+  }
   function looksLikeName(raw) {
     const s = String(raw ?? "").trim();
     return !!s && (s.includes(".") || s.includes(" ") || s.length < 40);
@@ -34374,7 +34482,7 @@ ${body.length}`);
     const norm = (s) => s.toLowerCase().replace(/\s+/g, "");
     let names;
     try {
-      names = await fetchJsonWithTimeout(ENS_NAMES, void 0, { keep: false });
+      names = await ensDirectory({ force: true });
     } catch (err) {
       throw new Error(`name directory unreachable: ${err.message}`);
     }
@@ -34392,12 +34500,15 @@ ${body.length}`);
   });
   var _ensCache = null;
   var _ensAt = 0;
+  var _ensRefresh = null;
   var ENS_TTL_MS = 5 * 6e4;
-  async function ensNames() {
-    if (_ensCache && Date.now() - _ensAt < ENS_TTL_MS)
-      return _ensCache;
-    try {
-      const raw = await fetchJsonWithTimeout(ENS_NAMES, void 0, { keep: false });
+  var ENS_LIST_WAIT_MS = 6e3;
+  var ensListWaitMs = ENS_LIST_WAIT_MS;
+  function ensRefresh() {
+    if (_ensRefresh)
+      return _ensRefresh;
+    _ensRefresh = (async () => {
+      const raw = await ensDirectory();
       const byUserid = /* @__PURE__ */ new Map();
       const recByUserid = /* @__PURE__ */ new Map();
       const list = [];
@@ -34420,10 +34531,28 @@ ${body.length}`);
       }
       _ensCache = { byUserid, recByUserid, list };
       _ensAt = Date.now();
+    })().finally(() => {
+      _ensRefresh = null;
+    });
+    return _ensRefresh;
+  }
+  async function ensNames() {
+    if (_ensCache && Date.now() - _ensAt < ENS_TTL_MS)
+      return _ensCache;
+    let timer;
+    try {
+      await Promise.race([
+        ensRefresh(),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("slow")), ensListWaitMs);
+        })
+      ]);
     } catch {
-      if (!_ensCache)
-        _ensCache = { byUserid: /* @__PURE__ */ new Map(), recByUserid: /* @__PURE__ */ new Map(), list: [] };
+    } finally {
+      clearTimeout(timer);
     }
+    if (!_ensCache)
+      _ensCache = { byUserid: /* @__PURE__ */ new Map(), recByUserid: /* @__PURE__ */ new Map(), list: [] };
     return _ensCache;
   }
   var PEERS_KEY = "desktop-peers";
@@ -34477,10 +34606,9 @@ ${body.length}`);
   ]);
   async function ensOwnRecord(userid) {
     try {
-      const r = await fetch(`${ENS_GATEWAY}/getAddress/${encodeURIComponent(userid)}`, { cache: "no-store" });
-      if (!r.ok)
-        return r.status === 404 ? null : void 0;
-      const d = await r.json();
+      const { status, data: d } = await nameJson(`/getAddress/${encodeURIComponent(userid)}`);
+      if (status < 200 || status > 299)
+        return status === 404 ? null : void 0;
       return d && typeof d === "object" && d.name ? d : null;
     } catch {
       return void 0;
@@ -34496,7 +34624,7 @@ ${body.length}`);
       return WRITE_BLOCKED;
     _writeProbeAt = Date.now();
     try {
-      await fetch(`${ENS_GATEWAY}/set`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+      await nameWrite("/set", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
       _writeOpen = true;
       return "";
     } catch {
@@ -34505,10 +34633,9 @@ ${body.length}`);
   }
   async function ensRecordByName(fullName) {
     try {
-      const r = await fetch(`${ENS_GATEWAY}/get/${encodeURIComponent(fullName)}`, { cache: "no-store" });
-      if (!r.ok)
-        return r.status === 404 ? null : void 0;
-      const d = await r.json();
+      const { status, data: d } = await nameJson(`/get/${encodeURIComponent(fullName)}`);
+      if (status < 200 || status > 299)
+        return status === 404 ? null : void 0;
       return d && typeof d === "object" && d.name ? d : null;
     } catch {
       return void 0;
@@ -34557,7 +34684,7 @@ ${body.length}`);
       signature: { hash: base64ToHex(signed.data.sig), signerAddress: record.owner, message }
     };
     try {
-      const r = await fetch(`${ENS_GATEWAY}/set`, {
+      const r = await nameWrite("/set", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(payload)
@@ -35169,8 +35296,8 @@ ${body.length}`);
           const { limit, before } = historyPage(url2, 200);
           if (!peer)
             return json({ chats: {} });
-          const read = async (n) => (await call("chat-history", { userid: peer, limit: n, before })).data?.messages ?? [];
-          const messages = await threadPage({ peer, limit, before, read });
+          const read2 = async (n) => (await call("chat-history", { userid: peer, limit: n, before })).data?.messages ?? [];
+          const messages = await threadPage({ peer, limit, before, read: read2 });
           return json({ chats: { [peer]: await withGreetings(peer, messages, { limit, before }) } });
         }
         case "POST /api/chat-send":
@@ -35581,13 +35708,13 @@ ${body.length}`);
       if (!e.isTrusted)
         return;
       const was = shown;
-      const now = e.state;
-      shown = now;
+      const now2 = e.state;
+      shown = now2;
       const wasSeq = was && was.__bwSeq || 0;
-      const nowSeq = now && now.__bwSeq || 0;
+      const nowSeq = now2 && now2.__bwSeq || 0;
       if (nowSeq < wasSeq && was && was.__bwDead)
         origBack();
-      else if (nowSeq > wasSeq && now && now.__bwDead)
+      else if (nowSeq > wasSeq && now2 && now2.__bwDead)
         origForward();
     }, true);
     const addr = deepLinkAddress(win.location);

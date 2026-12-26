@@ -2492,7 +2492,97 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     }, [append, lang, onReloadFriends]);
     return { thread, handle, removeFriends, adoptServicePeers };
   }
-  var REQUEST_AVATAR_HOST = "ens-gateway.beaglechat.workers.dev";
+  var NAME_HOST = "https://ens.beagle.chat";
+  var NAME_HOST_OLD = "https://ens-gateway.beaglechat.workers.dev";
+  var NAME_PICTURE_HOSTS = Object.freeze(["ens.beagle.chat", "ens-gateway.beaglechat.workers.dev"]);
+  var NAME_READ_MS = 1e4;
+  var NAME_READ_OLD_MS = 15e3;
+  var OLD_FIRST_MS = 10 * 6e4;
+  var NameServiceUnreachable = class extends Error {
+    constructor(detail) {
+      super(`the beagles.eth name service is unreachable (${detail})`);
+      this.name = "NameServiceUnreachable";
+    }
+  };
+  var retryable = (status) => status >= 500 || status === 429;
+  function createNameService({
+    fetchImpl = typeof fetch === "function" ? fetch.bind(globalThis) : null,
+    hosts = null,
+    now = () => Date.now()
+  } = {}) {
+    let oldFirstUntil = 0;
+    const fixed = Array.isArray(hosts) && hosts.length ? hosts.map((h) => String(h).replace(/\/+$/, "")) : null;
+    const order = () => fixed || (now() < oldFirstUntil ? [NAME_HOST_OLD, NAME_HOST] : [NAME_HOST, NAME_HOST_OLD]);
+    const timeoutFor = (host2) => host2 === NAME_HOST ? NAME_READ_MS : NAME_READ_OLD_MS;
+    const ask = async (host2, path, init, json = false) => {
+      if (!fetchImpl)
+        throw new Error("no fetch");
+      const ctl = typeof AbortController === "function" ? new AbortController() : null;
+      const timer = ctl ? setTimeout(() => ctl.abort(), timeoutFor(host2)) : null;
+      try {
+        const res = await fetchImpl(host2 + path, ctl ? { ...init, signal: ctl.signal } : init);
+        if (!json || retryable(res.status))
+          return { res, data: void 0 };
+        let data;
+        try {
+          data = await res.json();
+        } catch (e) {
+          if (res.ok)
+            throw e && e.name === "AbortError" ? e : new Error(`HTTP ${res.status} with no readable JSON`);
+          data = null;
+        }
+        return { res, data };
+      } finally {
+        if (timer)
+          clearTimeout(timer);
+      }
+    };
+    const fetchFirst = async (path, json) => {
+      const list = order();
+      let last = "";
+      for (const host2 of list) {
+        let got;
+        try {
+          got = await ask(host2, path, { method: "GET" }, json);
+        } catch (e) {
+          last = `${host2}: ${e && e.name === "AbortError" ? "no answer" : e && e.message || e}`;
+          continue;
+        }
+        if (retryable(got.res.status)) {
+          last = `${host2}: HTTP ${got.res.status}`;
+          continue;
+        }
+        if (!fixed) {
+          if (host2 === NAME_HOST_OLD && list[0] === NAME_HOST)
+            oldFirstUntil = now() + OLD_FIRST_MS;
+          if (host2 === NAME_HOST && list[0] === NAME_HOST_OLD)
+            oldFirstUntil = 0;
+        }
+        return got;
+      }
+      throw new NameServiceUnreachable(last);
+    };
+    const read = async (path) => (await fetchFirst(path, false)).res;
+    const readJson = async (path) => {
+      const { res, data } = await fetchFirst(path, true);
+      return { status: res.status, data };
+    };
+    const write = async (path, init) => (await ask(order()[0], path, init)).res;
+    return { read, readJson, write, order };
+  }
+  function namePictureSources(url) {
+    if (typeof url !== "string" || !url)
+      return [];
+    try {
+      const u = new URL(url);
+      if (u.protocol === "https:" && u.hostname === new URL(NAME_HOST_OLD).hostname && !u.port && !u.username && !u.password) {
+        return [NAME_HOST + u.pathname + u.search + u.hash, url];
+      }
+    } catch {
+    }
+    return [url];
+  }
+  var REQUEST_AVATAR_HOSTS = NAME_PICTURE_HOSTS;
   var MAX_URL = 2048;
   function requestAvatarUrl(r) {
     const u = r && r.avatarUrl;
@@ -2504,7 +2594,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     } catch {
       return null;
     }
-    if (parsed.protocol !== "https:" || parsed.host !== REQUEST_AVATAR_HOST)
+    if (parsed.protocol !== "https:" || !REQUEST_AVATAR_HOSTS.includes(parsed.host))
       return null;
     if (parsed.username || parsed.password)
       return null;
@@ -3095,7 +3185,6 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     const action = friend ? "chat" : address ? isGroup ? "join" : "add" : null;
     return { userid, address, isGroup, friend, action };
   }
-  var ENS_GATEWAY = "https://ens-gateway.beaglechat.workers.dev";
   function cleanName(name) {
     return String(name == null ? "" : name).replace(/[\u0000-\u001f\u007f]+/g, "").trim();
   }
@@ -3121,12 +3210,14 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
   }
   function createEnsVerifier({
     fetchImpl = typeof fetch === "function" ? fetch.bind(globalThis) : null,
-    gateway = ENS_GATEWAY,
+    gateway = null,
+    // a host the caller names wins; otherwise both addresses, ens.beagle.chat first
     ttlMs = 30 * 6e4,
     failTtlMs = 2 * 6e4,
     concurrency = 4,
     now = () => Date.now()
   } = {}) {
+    const names = createNameService({ fetchImpl, now, hosts: gateway ? [gateway] : null });
     const cache = /* @__PURE__ */ new Map();
     const inflight = /* @__PURE__ */ new Map();
     const queue = [];
@@ -3145,12 +3236,11 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       if (!fetchImpl)
         return void 0;
       try {
-        const r = await fetchImpl(`${gateway}/getAddress/${encodeURIComponent(userid)}`);
-        if (r.status === 404)
+        const { status, data: j } = await names.readJson(`/getAddress/${encodeURIComponent(userid)}`);
+        if (status === 404)
           return null;
-        if (!r.ok)
+        if (status < 200 || status > 299)
           return void 0;
-        const j = await r.json();
         if (!j || typeof j.name !== "string" || !j.name)
           return null;
         const owner = j.texts && j.texts.carrierUserId;
@@ -4458,23 +4548,19 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     } }, m.text)));
   }
   function DkRequestAvatar({ r, size, radius }) {
-    const [urlBroken, setUrlBroken] = React.useState(false);
-    const url = requestAvatarUrl(r);
-    React.useEffect(() => {
-      setUrlBroken(false);
-    }, [url]);
-    const src = requestAvatarSource(r, urlBroken);
+    const pic = useNamePicture(requestAvatarUrl(r));
+    const src = requestAvatarSource(r, pic.failed);
     const seed = r.carrier || r.userid || r.id;
     if (src.kind === "url") {
       return /* @__PURE__ */ React.createElement(
         "img",
         {
-          src: src.url,
+          src: pic.src,
           alt: "",
           width: size,
           height: size,
           referrerPolicy: "no-referrer",
-          onError: () => setUrlBroken(true),
+          onError: pic.onError,
           style: { width: size, height: size, borderRadius: radius, objectFit: "cover", flexShrink: 0, background: "var(--panel-2)" }
         }
       );
@@ -7735,6 +7821,7 @@ ${peer.address}`
     const boundSol = rec && rec.addresses && rec.addresses["501"];
     const punkId = rec && rec.nft === "CryptoPunks" && rec.nftid > 0 ? rec.nftid : null;
     const upAvatar = rec && rec.texts && rec.texts.avatar || null;
+    const upPic = useNamePicture(upAvatar);
     const pickPunk = (id) => {
       setPicking(false);
       post("/api/ens-avatar", { nftid: id });
@@ -7775,7 +7862,7 @@ ${peer.address}`
         },
         style: { ...field, minWidth: 110 }
       }
-    ), /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 13, color: "var(--dim)", flexShrink: 0 } }, ".beagles.eth"), /* @__PURE__ */ React.createElement(Btn, { tone: "accent", size: "sm", disabled: busy || !label.trim(), onClick: register }, busy ? "\u2026" : st.registered && st.mineOwned ? T.ensUpdate || "update" : T.ensRegister || "register")), st.registered && !st.mineOwned && /* @__PURE__ */ React.createElement("div", { style: { padding: "10px 16px", borderBottom: "1px solid var(--line)", fontFamily: "var(--ui)", fontSize: 13, color: "var(--dim)" } }, (T.ensWalletOwned || "registered via your mobile wallet as") + " ", /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)" } }, rec && rec.name)), st.registered && /* @__PURE__ */ React.createElement("div", { className: "dk-row dk-wrap", style: row }, /* @__PURE__ */ React.createElement("span", { className: "dk-lbl", style: DK_LBL }, T.ensAvatar || "avatar"), upAvatar ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("img", { src: upAvatar, alt: "", width: 34, height: 34, style: { width: 34, height: 34, borderRadius: 9, objectFit: "cover", flexShrink: 0, background: "var(--panel-2)" } }), /* @__PURE__ */ React.createElement("span", { style: { flex: 1, minWidth: 0, fontFamily: "var(--ui)", fontSize: 13, color: "var(--text)" } }, T.ensCustom || "custom image"), /* @__PURE__ */ React.createElement(Btn, { size: "sm", tone: "danger", disabled: busy || !canWrite, onClick: () => post("/api/ens-avatar", { nftid: null }) }, T.ensClear || "clear")) : punkId != null ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(DkPunkAvatar, { id: punkId, size: 34, radius: 9, fallbackSeed: me.userId }), /* @__PURE__ */ React.createElement("span", { style: { flex: 1, minWidth: 0, fontFamily: "var(--mono)", fontSize: 13, color: "var(--text)" } }, `CryptoPunk #${punkId}`), /* @__PURE__ */ React.createElement(Btn, { size: "sm", tone: "danger", disabled: busy || !canWrite, onClick: () => post("/api/ens-avatar", { nftid: null }) }, T.ensClear || "clear")) : /* @__PURE__ */ React.createElement("span", { style: { flex: 1, fontFamily: "var(--ui)", fontSize: 13, color: "var(--dim)" } }, T.ensNotSet || "not set"), /* @__PURE__ */ React.createElement(Btn, { size: "sm", disabled: busy || !canWrite, onClick: () => fileRef.current && fileRef.current.click() }, T.ensUpload || "upload"), /* @__PURE__ */ React.createElement(Btn, { size: "sm", disabled: busy || !canWrite, onClick: () => setPicking(true) }, T.ensChoose || "choose"), /* @__PURE__ */ React.createElement("input", { ref: fileRef, type: "file", accept: "image/*", onChange: onUploadFile, style: { display: "none" } })), walletRow(T.ensEth || "ethereum", "eth", boundEth, bindEth, false), walletRow(T.ensSol || "solana", "sol", boundSol, bindSol, !msg && !st.writeBlocked), st.writeBlocked && hostWalletBind && /* @__PURE__ */ React.createElement("div", { style: { padding: "10px 16px", borderBottom: msg ? "1px solid var(--line)" : "none", fontFamily: "var(--ui)", fontSize: 13, lineHeight: 1.5, color: "var(--dim)" } }, st.writeBlocked), msg && /* @__PURE__ */ React.createElement("div", { style: { padding: "10px 16px", fontFamily: "var(--ui)", fontSize: 13, color: msg.tone === "ok" ? "var(--online)" : "var(--danger)" } }, msg.text)), picking && /* @__PURE__ */ React.createElement(DkPunkPicker, { T, onPick: pickPunk, onClose: () => setPicking(false) })), !st.loading && st.registered && /* @__PURE__ */ React.createElement(Card, { label: T.linksCard || "Links" }, SOCIALS.map((s, i) => socialRow(s, i === SOCIALS.length - 1))));
+    ), /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 13, color: "var(--dim)", flexShrink: 0 } }, ".beagles.eth"), /* @__PURE__ */ React.createElement(Btn, { tone: "accent", size: "sm", disabled: busy || !label.trim(), onClick: register }, busy ? "\u2026" : st.registered && st.mineOwned ? T.ensUpdate || "update" : T.ensRegister || "register")), st.registered && !st.mineOwned && /* @__PURE__ */ React.createElement("div", { style: { padding: "10px 16px", borderBottom: "1px solid var(--line)", fontFamily: "var(--ui)", fontSize: 13, color: "var(--dim)" } }, (T.ensWalletOwned || "registered via your mobile wallet as") + " ", /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)" } }, rec && rec.name)), st.registered && /* @__PURE__ */ React.createElement("div", { className: "dk-row dk-wrap", style: row }, /* @__PURE__ */ React.createElement("span", { className: "dk-lbl", style: DK_LBL }, T.ensAvatar || "avatar"), upAvatar ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("img", { src: upPic.src, onError: upPic.onError, alt: "", width: 34, height: 34, style: { width: 34, height: 34, borderRadius: 9, objectFit: "cover", flexShrink: 0, background: "var(--panel-2)" } }), /* @__PURE__ */ React.createElement("span", { style: { flex: 1, minWidth: 0, fontFamily: "var(--ui)", fontSize: 13, color: "var(--text)" } }, T.ensCustom || "custom image"), /* @__PURE__ */ React.createElement(Btn, { size: "sm", tone: "danger", disabled: busy || !canWrite, onClick: () => post("/api/ens-avatar", { nftid: null }) }, T.ensClear || "clear")) : punkId != null ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(DkPunkAvatar, { id: punkId, size: 34, radius: 9, fallbackSeed: me.userId }), /* @__PURE__ */ React.createElement("span", { style: { flex: 1, minWidth: 0, fontFamily: "var(--mono)", fontSize: 13, color: "var(--text)" } }, `CryptoPunk #${punkId}`), /* @__PURE__ */ React.createElement(Btn, { size: "sm", tone: "danger", disabled: busy || !canWrite, onClick: () => post("/api/ens-avatar", { nftid: null }) }, T.ensClear || "clear")) : /* @__PURE__ */ React.createElement("span", { style: { flex: 1, fontFamily: "var(--ui)", fontSize: 13, color: "var(--dim)" } }, T.ensNotSet || "not set"), /* @__PURE__ */ React.createElement(Btn, { size: "sm", disabled: busy || !canWrite, onClick: () => fileRef.current && fileRef.current.click() }, T.ensUpload || "upload"), /* @__PURE__ */ React.createElement(Btn, { size: "sm", disabled: busy || !canWrite, onClick: () => setPicking(true) }, T.ensChoose || "choose"), /* @__PURE__ */ React.createElement("input", { ref: fileRef, type: "file", accept: "image/*", onChange: onUploadFile, style: { display: "none" } })), walletRow(T.ensEth || "ethereum", "eth", boundEth, bindEth, false), walletRow(T.ensSol || "solana", "sol", boundSol, bindSol, !msg && !st.writeBlocked), st.writeBlocked && hostWalletBind && /* @__PURE__ */ React.createElement("div", { style: { padding: "10px 16px", borderBottom: msg ? "1px solid var(--line)" : "none", fontFamily: "var(--ui)", fontSize: 13, lineHeight: 1.5, color: "var(--dim)" } }, st.writeBlocked), msg && /* @__PURE__ */ React.createElement("div", { style: { padding: "10px 16px", fontFamily: "var(--ui)", fontSize: 13, color: msg.tone === "ok" ? "var(--online)" : "var(--danger)" } }, msg.text)), picking && /* @__PURE__ */ React.createElement(DkPunkPicker, { T, onPick: pickPunk, onClose: () => setPicking(false) })), !st.loading && st.registered && /* @__PURE__ */ React.createElement(Card, { label: T.linksCard || "Links" }, SOCIALS.map((s, i) => socialRow(s, i === SOCIALS.length - 1))));
   }
   function DkUpdateCheck({ T }) {
     const [st, setSt] = React.useState("idle");
@@ -8022,6 +8109,7 @@ ${peer.address}`
     const pubAvatar = ensRec && ensRec.texts && ensRec.texts.avatar || null;
     const punkId = (_a = me.punkId) != null ? _a : pubPunk;
     const upAvatar = me.avatarUrl || pubAvatar;
+    const upPic = useNamePicture(upAvatar);
     const canSetAvatar = !!onSetAvatar && !ensRec;
     const zh = !!(t && t.lang === "zh");
     const plus = usePlusStatus(me.userId);
@@ -8076,7 +8164,7 @@ ${peer.address}`
         onClick: canSetAvatar ? () => setAvatarSheet(true) : void 0,
         title: canSetAvatar ? zh ? "\u66F4\u6362\u5934\u50CF" : "Change avatar" : void 0
       },
-      upAvatar ? /* @__PURE__ */ React.createElement("img", { src: upAvatar, alt: "", width: 68, height: 68, style: { width: 68, height: 68, borderRadius: 16, objectFit: "cover", background: "var(--panel-2)" } }) : punkId != null ? /* @__PURE__ */ React.createElement(DkPunkAvatar, { id: punkId, size: 68, radius: 16, fallbackSeed: me.userId }) : /* @__PURE__ */ React.createElement(DkIdenticon, { seed: me.userId, size: 68, radius: 16 }),
+      upAvatar ? /* @__PURE__ */ React.createElement("img", { src: upPic.src, onError: upPic.onError, alt: "", width: 68, height: 68, style: { width: 68, height: 68, borderRadius: 16, objectFit: "cover", background: "var(--panel-2)" } }) : punkId != null ? /* @__PURE__ */ React.createElement(DkPunkAvatar, { id: punkId, size: 68, radius: 16, fallbackSeed: me.userId }) : /* @__PURE__ */ React.createElement(DkIdenticon, { seed: me.userId, size: 68, radius: 16 }),
       canSetAvatar && /* @__PURE__ */ React.createElement("span", { style: { position: "absolute", right: -5, bottom: -5, width: 24, height: 24, borderRadius: 999, background: "var(--accent)", border: "3px solid var(--panel)", display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box" } }, /* @__PURE__ */ React.createElement(Icon, { name: "camera", size: 12, stroke: 2.2, color: "#fff" }))
     ), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { className: "dk-wrap", style: { display: "flex", alignItems: "center", gap: 10, rowGap: 4 } }, /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--ui)", fontSize: 22, fontWeight: 700, color: "var(--text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0, maxWidth: "100%" } }, me.name), /* @__PURE__ */ React.createElement(DkPlusMark, { status: plus }), me.isExit && /* @__PURE__ */ React.createElement(Tag, { tone: "warn" }, "exit", me.exitRegion ? ` \xB7 ${me.exitRegion.toUpperCase()}` : "")), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 14, color: "var(--dim)", marginTop: 4, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, me.handle), me.description ? /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 14, color: "var(--dim)", marginTop: 3 } }, me.description) : null), /* @__PURE__ */ React.createElement(Btn, { icon: "edit", onClick: () => setEditing(true) }, zh ? "\u7F16\u8F91\u8D44\u6599" : "Edit profile")), /* @__PURE__ */ React.createElement("div", { id: "dk-pf-plus", style: { scrollMarginTop: 16 } }, /* @__PURE__ */ React.createElement(DkPlusCard, { me, zh, status: plus, onDetails: () => setPlusPanel(true) })), /* @__PURE__ */ React.createElement("div", { id: "dk-pf-id", style: { scrollMarginTop: 16, display: "flex", flexDirection: "column", gap: 26 } }, /* @__PURE__ */ React.createElement(Card, { label: zh ? "ID \u548C\u94B1\u5305" : "ID and wallets" }, /* @__PURE__ */ React.createElement(FieldRow, { T, label: "Beagle ID", value: me.userId, copy: true, qr: true, onQr: (v, l) => setQr({ value: v, label: l }) }), /* @__PURE__ */ React.createElement(FieldRow, { T, label: zh ? "\u5730\u5740" : "Address", value: me.carrier, copy: true, qr: true, onQr: (v, l) => setQr({ value: v, label: l }) }), /* @__PURE__ */ React.createElement(FieldRow, { T, label: zh ? "\u7F51\u7EDC\u5BC6\u94A5" : "Network key", value: me.netKey, copy: true, last: true })), /* @__PURE__ */ React.createElement(DkEnsCard, { T, me, onRecord: setEnsRec })), hasFriends && /* @__PURE__ */ React.createElement("div", { id: "dk-pf-friends", style: { scrollMarginTop: 16, display: "flex", flexDirection: "column", gap: 12 } }, typeof me.autoAccept === "boolean" ? /* @__PURE__ */ React.createElement(Card, { label: zh ? "\u597D\u53CB" : "Friends" }, /* @__PURE__ */ React.createElement("label", { style: { display: "flex", alignItems: "center", gap: 13, padding: "14px 16px", cursor: "pointer" } }, /* @__PURE__ */ React.createElement(
       "input",
@@ -8175,18 +8263,31 @@ ${peer.address}`
       justifyContent: "center"
     } }, /* @__PURE__ */ React.createElement(Icon, { name: "bot", size: size * 0.56, color: "#fff", stroke: 1.9 }));
   }
+  function useNamePicture(url) {
+    const sources = React.useMemo(() => namePictureSources(url), [url]);
+    const [i, setI] = React.useState(0);
+    React.useEffect(() => {
+      setI(0);
+    }, [url]);
+    const at = Math.min(i, sources.length);
+    return {
+      src: sources[at] || sources[sources.length - 1] || null,
+      failed: !sources.length || at >= sources.length,
+      onError: () => setI((n) => n + 1)
+    };
+  }
   function DkImgAvatar({ url, seed, size, radius }) {
-    const [broken, setBroken] = React.useState(false);
-    if (broken)
+    const pic = useNamePicture(url);
+    if (pic.failed)
       return /* @__PURE__ */ React.createElement(DkIdenticon, { seed, size, radius });
     return /* @__PURE__ */ React.createElement(
       "img",
       {
-        src: url,
+        src: pic.src,
         alt: "",
         width: size,
         height: size,
-        onError: () => setBroken(true),
+        onError: pic.onError,
         style: { width: size, height: size, borderRadius: radius, objectFit: "cover", flexShrink: 0, background: "var(--panel-2)" }
       }
     );
@@ -9562,7 +9663,8 @@ ${peer.address}`
   }
   Object.assign(window, { useCallController, CallOverlay, IncomingCallModal });
   function DkDirAvatar({ p, size }) {
-    const [broken, setBroken] = React.useState(false);
+    const pic = useNamePicture(p.avatar || null);
+    const broken = pic.failed;
     if (p.punkId != null && !(p.avatar && !broken)) {
       return /* @__PURE__ */ React.createElement(DkPunkAvatar, { id: p.punkId, size, radius: Math.round(size / 4), fallbackSeed: p.userid || p.name });
     }
@@ -9570,11 +9672,11 @@ ${peer.address}`
       return /* @__PURE__ */ React.createElement(
         "img",
         {
-          src: p.avatar,
+          src: pic.src,
           alt: "",
           width: size,
           height: size,
-          onError: () => setBroken(true),
+          onError: pic.onError,
           style: { width: size, height: size, borderRadius: Math.round(size / 4), objectFit: "cover", flexShrink: 0, background: "var(--panel-2)" }
         }
       );
