@@ -3026,6 +3026,121 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       return file.name;
     return "pasted-" + stamp + (i ? "-" + (i + 1) : "") + "." + ext.toLowerCase().replace("jpeg", "jpg");
   }
+  var PLATFORM = { ios: "iOS", android: "Android", darwin: "macOS", macos: "macOS", linux: "Linux", win32: "Windows", windows: "Windows", js: "Browser", browser: "Browser", web: "Browser", agent: "Agent" };
+  var clean = (v) => typeof v === "string" && v.trim() ? v.trim() : "";
+  function platformLabel(p) {
+    const v = clean(p);
+    if (!v)
+      return "";
+    return Object.prototype.hasOwnProperty.call(PLATFORM, v.toLowerCase()) ? PLATFORM[v.toLowerCase()] : v;
+  }
+  function osVersionLabel(v) {
+    const s = clean(v);
+    return !s || /^[a-z]+-?$/i.test(s) ? "" : s;
+  }
+  function rspLabel(protocol, notAdvertised2) {
+    if (typeof protocol !== "string")
+      return "";
+    return protocol ? protocol.toUpperCase() : notAdvertised2 || "Not advertised";
+  }
+  var LINK_BASE = { twitter: "https://x.com/", linkedin: "https://www.linkedin.com/in/", github: "https://github.com/" };
+  var shortDate = (ms) => {
+    try {
+      return new Date(ms).toLocaleString(void 0, { dateStyle: "medium", timeStyle: "short" });
+    } catch (e) {
+      return new Date(ms).toLocaleString();
+    }
+  };
+  function friendCardView(friend, prof, T = {}, fmtDate2 = shortDate) {
+    const f = friend || {};
+    const p = prof || {};
+    const name = clean(p.displayName) || clean(f.alias) || clean(f.name);
+    const ens = clean(p.ens) || clean(f.ensClaim) || clean(f.ens);
+    const description = clean(p.description) || clean(f.description);
+    const avatarUrl = clean(p.avatarUrl) || clean(f.avatarUrl) || clean(f.pushedAvatarUrl);
+    const punkId = p.punkId != null ? p.punkId : f.punkId != null ? f.punkId : null;
+    const userid = f.userId || f.id || "";
+    const address = clean(f.address) || clean(p.address);
+    const rows = [];
+    if (friend) {
+      const status = f.online ? T.statusOnline || "Online" : (T.statusOffline || "Offline") + (f.lastSessionAt ? " \xB7 " + (T.lastSeen || "last seen") + " " + fmtDate2(f.lastSessionAt) : "");
+      rows.push({ key: "status", label: T.status || "Status", value: status, online: !!f.online });
+    }
+    if (clean(p.eth))
+      rows.push({ key: "eth", label: "ethereum", value: p.eth, copy: true, head: 8 });
+    if (clean(p.sol))
+      rows.push({ key: "sol", label: "solana", value: p.sol, copy: true, head: 8 });
+    if (userid)
+      rows.push({ key: "userid", label: T.userId || "user id", value: userid, copy: true, head: 10 });
+    if (address && address !== userid)
+      rows.push({ key: "address", label: T.addr || "address", value: address, copy: true, head: 8 });
+    const links = Object.entries(p.links || {}).filter(([, h]) => clean(h)).map(([k, h]) => ({ key: k, label: k, href: (LINK_BASE[k] || "") + h }));
+    const site = clean(f.profileUrl);
+    if (site && !links.some((l) => l.href === site))
+      links.push({ key: "website", label: T.website || "website", href: site });
+    const client = [];
+    if (friend) {
+      const plat = platformLabel(f.platform);
+      if (plat)
+        client.push({ key: "platform", label: T.friendPlatform || "Platform", value: plat });
+      const os = osVersionLabel(f.osVersion);
+      if (os)
+        client.push({ key: "os", label: T.friendOsVersion || "OS version", value: os });
+      const app = clean(f.appVersion);
+      if (app)
+        client.push({ key: "app", label: T.friendAppVersion || "App version", value: app });
+      const rsp = rspLabel(f.rspProtocol, T.friendRspNotAdvertised);
+      if (rsp)
+        client.push({ key: "rsp", label: "RSP", value: rsp });
+    }
+    return { name, ens, description, avatarUrl, punkId, userid, address, rows, links, client };
+  }
+  var safeText = (value, limit, cut) => {
+    if (typeof value !== "string")
+      return "";
+    const text = value.slice(0, 4e3).replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").replace(/[\s\u0000-\u001f\u007f]+/g, " ").trim();
+    if (text.length <= limit)
+      return text;
+    return cut ? Array.from(text).slice(0, limit - 1).join("") + "\u2026" : "";
+  };
+  function parseCGP1(text) {
+    const t = String(text || "").trim();
+    if (!t.startsWith("CGP1 "))
+      return null;
+    let j = null;
+    try {
+      j = JSON.parse(t.slice(5));
+    } catch (e) {
+      return null;
+    }
+    if (!j || j.type !== "carrier_group_message" || j.chat_type !== "group")
+      return null;
+    const origin = j.origin || {};
+    const senderId = origin.userid || origin.friendid || null;
+    const sender = origin.nickname || origin.user_info && origin.user_info.name || (senderId ? senderId.slice(0, 10) : "member");
+    const body = j.message && j.message.text || j.render && j.render.plain || "";
+    const agent = origin.agentnet || {};
+    const info = origin.user_info || {};
+    return {
+      sender,
+      senderId,
+      body: String(body),
+      ts: null,
+      strong: true,
+      file: cgpFile(j.message),
+      platform: safeText(agent.platform, 40),
+      os_version: safeText(agent.os_version, 40),
+      app_version: safeText(agent.app_version, 40),
+      description: safeText(info.description, 200, true)
+    };
+  }
+  function groupSenderLines(grp, T = {}) {
+    T = T || {};
+    const client = friendCardView({ platform: grp.platform, osVersion: grp.os_version, appVersion: grp.app_version }, null, T).client;
+    const values = Object.fromEntries(client.map((row) => [row.key, row.value]));
+    const platform = values.platform === "Browser" ? T.groupBrowser || "Browser" : values.platform === "Agent" ? T.groupAgent || "Agent" : values.platform;
+    return { app: [platform, values.app, values.os].filter(Boolean).join(" \xB7 "), description: grp.description || "" };
+  }
   var PROOF_KEY = { eth: "proof.eth", sol: "proof.sol" };
   var HEAD = "Beagle wallet binding";
   var LINE2 = "I bind this wallet to my Beagle identity.";
@@ -3333,17 +3448,17 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
   function escapeRe(s) {
     return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   }
-  function clean(s) {
+  function clean2(s) {
     return String(s == null ? "" : s).replace(/[\u0000-\u001f\u007f]+/g, "").trim();
   }
   function myMentionNames(me) {
     const out = [];
     const add = (s) => {
-      const v = clean(s);
+      const v = clean2(s);
       if (v && !out.some((x) => x.toLowerCase() === v.toLowerCase()))
         out.push(v);
     };
-    const ens = clean(me && me.ens);
+    const ens = clean2(me && me.ens);
     if (ens) {
       add(/\.beagles\.eth$/i.test(ens) ? ens : ens + ".beagles.eth");
       add(ens.replace(/\.beagles\.eth$/i, ""));
@@ -3361,14 +3476,14 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
         const body = typeof msg.text === "string" ? msg.text : j.render && j.render.plain || "";
         return {
           body: stripGroupTs(body).body.trim(),
-          sender: clean(o.nickname || o.user_info && o.user_info.name || "") || null,
+          sender: clean2(o.nickname || o.user_info && o.user_info.name || "") || null,
           senderId: o.userid || o.friendid || null
         };
       } catch (e) {
       }
     }
     const relay = parseGroupRelay(t);
-    return relay ? { body: relay.body, sender: clean(relay.sender), senderId: null } : { body: stripGroupTs(t).body.trim(), sender: null, senderId: null };
+    return relay ? { body: relay.body, sender: clean2(relay.sender), senderId: null } : { body: stripGroupTs(t).body.trim(), sender: null, senderId: null };
   }
   function looksLikeGroupText(text) {
     const t = String(text == null ? "" : text);
@@ -3382,7 +3497,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     if (!/[@＠]/.test(text))
       return false;
     for (const n of names || []) {
-      const name = clean(n);
+      const name = clean2(n);
       if (!name)
         continue;
       const re = new RegExp(
@@ -3410,7 +3525,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
   }
   function applyMention(value, q, name) {
     const v = String(value == null ? "" : value);
-    const ins = "@" + clean(name) + " ";
+    const ins = "@" + clean2(name) + " ";
     const rest = v.slice(q.end).replace(/^\s+/, "");
     return { value: v.slice(0, q.start) + ins + rest, caret: q.start + ins.length };
   }
@@ -3423,7 +3538,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
         continue;
       let sender = null, senderId = null;
       if (r.file && r.origin) {
-        sender = clean(r.origin.nickname) || null;
+        sender = clean2(r.origin.nickname) || null;
         senderId = r.origin.userid || null;
       } else if (typeof r.text === "string") {
         ({ sender, senderId } = groupMessageBody(r.text));
@@ -3478,7 +3593,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       const m = LIST_LINE_RE.exec(line.trim());
       if (!m)
         continue;
-      const name = clean(m[2]);
+      const name = clean2(m[2]);
       if (!name || name === "(no name)")
         continue;
       members.push({ index: +m[1], name, online: !!m[3] });
@@ -3503,13 +3618,13 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
   function rosterMembers(roster) {
     if (!roster || !roster.members)
       return [];
-    return Object.entries(roster.members).map(([k, v]) => ({ index: +k, name: clean(v && v.name), online: !!(v && v.online) })).filter((m) => Number.isFinite(m.index) && m.name).sort((a, b) => a.index - b.index);
+    return Object.entries(roster.members).map(([k, v]) => ({ index: +k, name: clean2(v && v.name), online: !!(v && v.online) })).filter((m) => Number.isFinite(m.index) && m.name).sort((a, b) => a.index - b.index);
   }
   function mentionInsertName(member, record) {
-    const reg = record && typeof record.name === "string" ? clean(record.name) : "";
+    const reg = record && typeof record.name === "string" ? clean2(record.name) : "";
     if (reg)
       return reg.replace(/\.beagles\.eth$/i, "");
-    return clean(member && member.sender);
+    return clean2(member && member.sender);
   }
   function filterCandidates(cands, query) {
     const q = String(query || "").toLowerCase();
@@ -3527,7 +3642,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       if (!r || r.day || r.from === "me" || r.dir === "out")
         continue;
       if (r.file && r.origin && r.origin.nickname) {
-        names.add(clean(r.origin.nickname).toLowerCase());
+        names.add(clean2(r.origin.nickname).toLowerCase());
         continue;
       }
       if (typeof r.text !== "string")
@@ -3549,7 +3664,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     if (t.startsWith("CGP1 "))
       return null;
     const split = splitGroupSender(stripGroupTs(t).body.trim());
-    if (!split || !known.has(clean(split.sender).toLowerCase()))
+    if (!split || !known.has(clean2(split.sender).toLowerCase()))
       return null;
     return { sender: split.sender, body: split.body.trim(), ts: null };
   }
@@ -4830,7 +4945,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     const media = nativeMediaFromText(s.replace(/^you:\s*/i, ""));
     if (media)
       return (mine ? "you: " : "") + (media.sender ? media.sender + ": " : "") + nativeMediaLabel(media);
-    const cgp = dkParseCGP1(s.replace(/^you:\s*/i, ""));
+    const cgp = parseCGP1(s.replace(/^you:\s*/i, ""));
     if (cgp)
       return (mine ? "you: " : "") + cgp.sender + ": " + (cgp.file ? fileLabel(cgp.file, T) : cgp.body.replace(/\s+/g, " "));
     return s;
@@ -4952,27 +5067,8 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     }
     return html || dkHtmlEscape(src);
   }
-  function dkParseCGP1(text) {
-    const t = String(text || "").trim();
-    if (!t.startsWith("CGP1 "))
-      return null;
-    let j = null;
-    try {
-      j = JSON.parse(t.slice(5));
-    } catch (e) {
-      return null;
-    }
-    if (!j || j.type !== "carrier_group_message" || j.chat_type !== "group")
-      return null;
-    const origin = j.origin || {};
-    const senderId = origin.userid || origin.friendid || null;
-    const sender = origin.nickname || origin.user_info && origin.user_info.name || (senderId ? senderId.slice(0, 10) : "member");
-    const body = j.message && j.message.text || j.render && j.render.plain || "";
-    const file = cgpFile(j.message);
-    return { sender, senderId, body: String(body), ts: null, strong: true, file };
-  }
   function dkGroupParse(text, known) {
-    const cgp = dkParseCGP1(text);
+    const cgp = parseCGP1(text);
     if (cgp)
       return cgp;
     const line = known ? parseGroupLine(text, known) : parseGroupRelay(text);
@@ -4987,6 +5083,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     const [done, setDone] = React.useState(null);
     const [showProf, setShowProf] = React.useState(false);
     const seed = grp.senderId || grp.sender;
+    const lines = groupSenderLines(grp, T);
     const addFriend = () => {
       setBusy(true);
       fetch("/api/add", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address: grp.senderId }) }).then((r) => r.json()).then((r) => setDone(r.ok ? T && T.addSent || "request sent" : r.error || "failed")).catch((e) => setDone(String(e && e.message || e))).finally(() => setBusy(false));
@@ -5020,7 +5117,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       display: "flex",
       flexDirection: "column",
       gap: 8
-    } }, /* @__PURE__ */ React.createElement("span", { style: { display: "flex", alignItems: "center", gap: 8 } }, /* @__PURE__ */ React.createElement(DkEnsAvatar, { userid: grp.senderId, name: lookupName, fallbackSeed: seed, size: 34, radius: 8 }), /* @__PURE__ */ React.createElement(DkVerifiedName, { userid: grp.senderId, name: grp.sender, T, style: { fontFamily: "var(--mono)", fontSize: 12.5, fontWeight: 700, color: "var(--text)", wordBreak: "break-all" } })), grp.senderId ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(Mono, { size: 10.5, dim: true, copy: grp.senderId, title: grp.senderId }, shortKey2(grp.senderId, 12, 8)), /* @__PURE__ */ React.createElement(
+    } }, /* @__PURE__ */ React.createElement("span", { style: { display: "flex", alignItems: "center", gap: 8 } }, /* @__PURE__ */ React.createElement(DkEnsAvatar, { userid: grp.senderId, name: lookupName, fallbackSeed: seed, size: 34, radius: 8 }), /* @__PURE__ */ React.createElement(DkVerifiedName, { userid: grp.senderId, name: grp.sender, T, style: { fontFamily: "var(--mono)", fontSize: 12.5, fontWeight: 700, color: "var(--text)", wordBreak: "break-all" } })), grp.senderId ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(Mono, { size: 10.5, dim: true, copy: grp.senderId, title: grp.senderId }, shortKey2(grp.senderId, 12, 8)), lines.app && /* @__PURE__ */ React.createElement("span", { "data-testid": "group-sender-app", style: { fontFamily: "var(--ui)", fontSize: 11.5, color: "var(--dim)", lineHeight: 1.45, overflowWrap: "anywhere" } }, lines.app), lines.description && /* @__PURE__ */ React.createElement("span", { "data-testid": "group-sender-description", style: { fontFamily: "var(--ui)", fontSize: 11.5, color: "var(--dim)", lineHeight: 1.45, overflowWrap: "anywhere" } }, lines.description), /* @__PURE__ */ React.createElement(
       "button",
       {
         onClick: addFriend,
@@ -5492,7 +5589,8 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     const nativeMedia = !m.file ? nativeMediaFromText(m.text) : null;
     const grp = isGroup && m.dir !== "out" && !m.file && !nativeMedia ? dkGroupParse(m.text, knownMembers) : null;
     const fileSender = !mine && m.file && m.origin && (m.origin.userid || m.origin.nickname) ? { sender: m.origin.nickname || (m.origin.userid || "").slice(0, 10), senderId: m.origin.userid || null } : null;
-    const grpSender = grp || fileSender || (nativeMedia && nativeMedia.sender ? { sender: nativeMedia.sender, senderId: nativeMedia.senderId || null } : null);
+    const mediaSender = nativeMedia && nativeMedia.sender ? parseCGP1(m.text) || { sender: nativeMedia.sender, senderId: nativeMedia.senderId || null } : null;
+    const grpSender = grp || fileSender || mediaSender;
     const msgSrc = stripFence((grp ? grp.body : m.text) || "");
     const payCard = !m.file && !nativeMedia ? parse(msgSrc) : null;
     const shownSrc = hasFence2(msgSrc) ? sentence(msgSrc) : msgSrc;
@@ -5804,7 +5902,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
             )
           );
         })()
-      ) : nativeMedia ? /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 4, maxWidth: "min(420px, 88%)" } }, nativeMedia.sender && /* @__PURE__ */ React.createElement(DkGroupSender, { grp: { sender: nativeMedia.sender, senderId: nativeMedia.senderId || null }, T }), nativeMedia.broken ? (
+      ) : nativeMedia ? /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 4, maxWidth: "min(420px, 88%)" } }, nativeMedia.sender && /* @__PURE__ */ React.createElement(DkGroupSender, { grp: mediaSender, T }), nativeMedia.broken ? (
         // Cut short or malformed: say what it was, never show the base64.
         /* @__PURE__ */ React.createElement("span", { style: {
           padding: "9px 12px",
@@ -6969,75 +7067,6 @@ ${peer.address}`
     return /* @__PURE__ */ React.createElement("div", { style: { flex: 1, display: "flex", minWidth: 0, minHeight: 0 } }, /* @__PURE__ */ React.createElement(PeerSidebar, { T, peers, requests, activeId, onSelect, onAct, onAdd, prefillAddr, onPrefillConsumed, muted, isProtocol, protocolFix }), peer ? /* @__PURE__ */ React.createElement(Conversation, { T, peer, lang, me, peers, onShareMe, onOpenChat: onSelect, thread, isProtocol, onSend, onSendFile, onSendRtcFile, onAlias, onRemove, onOpenNet, onCall, onReloadThread, hasEarlier, onLoadEarlier, onAssistantRemove, onAssistantAdopt, muted: !!muted && muted.includes(peer.id), onToggleMute }) : /* @__PURE__ */ React.createElement(ChatEmpty, { T }));
   }
   Object.assign(window, { ChatTab });
-  var PLATFORM = { ios: "iOS", android: "Android", darwin: "macOS", macos: "macOS", linux: "Linux", win32: "Windows", windows: "Windows", js: "Browser", browser: "Browser", web: "Browser", agent: "Agent" };
-  var clean2 = (v) => typeof v === "string" && v.trim() ? v.trim() : "";
-  function platformLabel(p) {
-    const v = clean2(p);
-    if (!v)
-      return "";
-    return Object.prototype.hasOwnProperty.call(PLATFORM, v.toLowerCase()) ? PLATFORM[v.toLowerCase()] : v;
-  }
-  function osVersionLabel(v) {
-    const s = clean2(v);
-    return !s || /^[a-z]+-?$/i.test(s) ? "" : s;
-  }
-  function rspLabel(protocol, notAdvertised2) {
-    if (typeof protocol !== "string")
-      return "";
-    return protocol ? protocol.toUpperCase() : notAdvertised2 || "Not advertised";
-  }
-  var LINK_BASE = { twitter: "https://x.com/", linkedin: "https://www.linkedin.com/in/", github: "https://github.com/" };
-  var shortDate = (ms) => {
-    try {
-      return new Date(ms).toLocaleString(void 0, { dateStyle: "medium", timeStyle: "short" });
-    } catch (e) {
-      return new Date(ms).toLocaleString();
-    }
-  };
-  function friendCardView(friend, prof, T = {}, fmtDate2 = shortDate) {
-    const f = friend || {};
-    const p = prof || {};
-    const name = clean2(p.displayName) || clean2(f.alias) || clean2(f.name);
-    const ens = clean2(p.ens) || clean2(f.ensClaim) || clean2(f.ens);
-    const description = clean2(p.description) || clean2(f.description);
-    const avatarUrl = clean2(p.avatarUrl) || clean2(f.avatarUrl) || clean2(f.pushedAvatarUrl);
-    const punkId = p.punkId != null ? p.punkId : f.punkId != null ? f.punkId : null;
-    const userid = f.userId || f.id || "";
-    const address = clean2(f.address) || clean2(p.address);
-    const rows = [];
-    if (friend) {
-      const status = f.online ? T.statusOnline || "Online" : (T.statusOffline || "Offline") + (f.lastSessionAt ? " \xB7 " + (T.lastSeen || "last seen") + " " + fmtDate2(f.lastSessionAt) : "");
-      rows.push({ key: "status", label: T.status || "Status", value: status, online: !!f.online });
-    }
-    if (clean2(p.eth))
-      rows.push({ key: "eth", label: "ethereum", value: p.eth, copy: true, head: 8 });
-    if (clean2(p.sol))
-      rows.push({ key: "sol", label: "solana", value: p.sol, copy: true, head: 8 });
-    if (userid)
-      rows.push({ key: "userid", label: T.userId || "user id", value: userid, copy: true, head: 10 });
-    if (address && address !== userid)
-      rows.push({ key: "address", label: T.addr || "address", value: address, copy: true, head: 8 });
-    const links = Object.entries(p.links || {}).filter(([, h]) => clean2(h)).map(([k, h]) => ({ key: k, label: k, href: (LINK_BASE[k] || "") + h }));
-    const site = clean2(f.profileUrl);
-    if (site && !links.some((l) => l.href === site))
-      links.push({ key: "website", label: T.website || "website", href: site });
-    const client = [];
-    if (friend) {
-      const plat = platformLabel(f.platform);
-      if (plat)
-        client.push({ key: "platform", label: T.friendPlatform || "Platform", value: plat });
-      const os = osVersionLabel(f.osVersion);
-      if (os)
-        client.push({ key: "os", label: T.friendOsVersion || "OS version", value: os });
-      const app = clean2(f.appVersion);
-      if (app)
-        client.push({ key: "app", label: T.friendAppVersion || "App version", value: app });
-      const rsp = rspLabel(f.rspProtocol, T.friendRspNotAdvertised);
-      if (rsp)
-        client.push({ key: "rsp", label: "RSP", value: rsp });
-    }
-    return { name, ens, description, avatarUrl, punkId, userid, address, rows, links, client };
-  }
   var PLUS_STATUS_BASE = "https://mcp.beagle.chat/pro/";
   var PLUS_PRICE = "US$9.99";
   var lang2 = (lang) => lang === "zh" ? "zh" : "en";
@@ -8099,6 +8128,136 @@ ${peer.address}`
       return /* @__PURE__ */ React.createElement(DkPunkPicker, { T, onPick: pickPunk, onClose: () => setPicking(false) });
     return /* @__PURE__ */ React.createElement("div", { onClick: onClose, style: { position: "fixed", inset: 0, zIndex: 90, background: "color-mix(in oklab, #000, transparent 38%)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 } }, /* @__PURE__ */ React.createElement("div", { onClick: (e) => e.stopPropagation(), style: { width: 360, maxWidth: "100%", background: "var(--panel)", border: "1px solid var(--line)", borderRadius: 16, padding: 16, display: "flex", flexDirection: "column", gap: 8 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 10, marginBottom: 4 } }, /* @__PURE__ */ React.createElement(DkAvatar, { peer: { ...me, id: me.userId, agent: false }, size: 40, radius: 10, dot: false }), /* @__PURE__ */ React.createElement("span", { style: { flex: 1, fontFamily: "var(--mono)", fontSize: 13.5, fontWeight: 700, color: "var(--text)" } }, zh ? "\u66F4\u6362\u5934\u50CF" : "Change avatar"), /* @__PURE__ */ React.createElement(Btn, { icon: "x", size: "sm", onClick: onClose })), item("sparkles", zh ? "\u9009\u4E00\u4E2A CryptoPunk" : "Choose a CryptoPunk", () => setPicking(true)), canUpload && item("image", zh ? "\u4E0A\u4F20\u7167\u7247" : "Upload a photo", () => fileRef.current && fileRef.current.click()), has && item("trash", zh ? "\u79FB\u9664\u5934\u50CF" : "Remove avatar", () => save(canUpload ? { punkId: null, avatarDataUrl: null } : { punkId: null }), true), /* @__PURE__ */ React.createElement("input", { ref: fileRef, type: "file", accept: "image/*", onChange: onFile, style: { display: "none" } }), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 11.5, color: "var(--faint)", lineHeight: 1.5, marginTop: 2 } }, zh ? "\u4E0D\u9700\u8981\u6CE8\u518C beagles.eth \u540D\u5B57\u3002\u597D\u53CB\u4F1A\u5728\u4E0B\u6B21\u6536\u5230\u4F60\u7684\u8D44\u6599\u65F6\u770B\u5230\u65B0\u5934\u50CF\u3002" : "No beagles.eth name needed. Friends see it the next time your profile reaches them."), err && /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--mono)", fontSize: 11.5, color: "var(--danger)" } }, err)));
   }
+  function NostrRow({ T, zh }) {
+    const [id, setId] = React.useState(null);
+    const [unused, setUnused] = React.useState(false);
+    const [key, setKey] = React.useState(null);
+    const [confirm2, setConfirm] = React.useState(false);
+    const [menu, setMenu] = React.useState(null);
+    const [feedback, setFeedback] = React.useState("");
+    const buttonRef = React.useRef(null);
+    const menuRef = React.useRef(null);
+    const feedbackTimer = React.useRef(null);
+    const alive = React.useRef(true);
+    React.useEffect(() => {
+      alive.current = true;
+      const abort = new AbortController();
+      fetch("/api/nostr-id", { signal: abort.signal, cache: "no-store" }).then((r) => r.json()).then((data) => {
+        if (!alive.current || !data.ok || !data.npub)
+          return;
+        setId(data);
+        return fetch("https://nostr.beagle.chat/api/account/" + encodeURIComponent(data.npub), { signal: abort.signal, cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((state) => {
+          if (alive.current && (state == null ? void 0 : state.ok) && state.registered === false)
+            setUnused(true);
+        });
+      }).catch(() => {
+      });
+      return () => {
+        alive.current = false;
+        abort.abort();
+      };
+    }, []);
+    React.useEffect(() => {
+      if (!key)
+        return;
+      const timer = setTimeout(() => setKey(null), 12e4);
+      return () => clearTimeout(timer);
+    }, [key]);
+    React.useEffect(() => () => clearTimeout(feedbackTimer.current), []);
+    React.useEffect(() => {
+      if (!menu)
+        return;
+      const outside = (event) => {
+        var _a, _b;
+        if (!((_a = buttonRef.current) == null ? void 0 : _a.contains(event.target)) && !((_b = menuRef.current) == null ? void 0 : _b.contains(event.target)))
+          setMenu(null);
+      };
+      const escape = (event) => {
+        var _a;
+        if (event.key === "Escape") {
+          setMenu(null);
+          (_a = buttonRef.current) == null ? void 0 : _a.focus();
+        }
+      };
+      const close = (event) => {
+        var _a;
+        if (!((_a = menuRef.current) == null ? void 0 : _a.contains(event.target)))
+          setMenu(null);
+      };
+      document.addEventListener("pointerdown", outside);
+      document.addEventListener("keydown", escape);
+      window.addEventListener("scroll", close, true);
+      window.addEventListener("resize", close);
+      return () => {
+        document.removeEventListener("pointerdown", outside);
+        document.removeEventListener("keydown", escape);
+        window.removeEventListener("scroll", close, true);
+        window.removeEventListener("resize", close);
+      };
+    }, [menu]);
+    const notify = (message) => {
+      clearTimeout(feedbackTimer.current);
+      setFeedback(message);
+      feedbackTimer.current = setTimeout(() => setFeedback(""), 1500);
+    };
+    const copy = async (value, message) => {
+      notify(message);
+      if (!await dkCopy(value))
+        notify(T.copyFailed);
+    };
+    const share = async () => {
+      const url = "https://nostr.beagle.chat/#p/" + id.npub;
+      if (navigator.share) {
+        try {
+          await navigator.share({ url });
+        } catch {
+        }
+      } else
+        await copy(url, zh ? "\u94FE\u63A5\u5DF2\u590D\u5236" : "Link copied");
+    };
+    const openMenu = () => {
+      if (menu) {
+        setMenu(null);
+        return;
+      }
+      const rect = buttonRef.current.getBoundingClientRect();
+      const right = Math.max(8, window.innerWidth - rect.right);
+      const below = window.innerHeight - rect.bottom - 12, above = rect.top - 12;
+      setMenu(below >= 260 || below >= above ? { top: rect.bottom + 4, right, maxHeight: below } : { bottom: window.innerHeight - rect.top + 4, right, maxHeight: above });
+    };
+    const show = async () => {
+      setConfirm(false);
+      try {
+        const r = await fetch("/api/nostr-key", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ confirm: true }), cache: "no-store" }).then((r2) => r2.json());
+        if (alive.current && r.ok && r.nsec)
+          setKey(r.nsec);
+      } catch {
+      }
+    };
+    const save = () => {
+      const url = URL.createObjectURL(new Blob([key + "\n"], { type: "text/plain" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "nostr-key.txt";
+      a.click();
+      URL.revokeObjectURL(url);
+    };
+    if (!id)
+      return null;
+    const small = { fontFamily: "var(--ui)", fontSize: 13, lineHeight: 1.55, color: "var(--dim)" };
+    return /* @__PURE__ */ React.createElement("div", { className: "dk-row", style: { display: "block", padding: "13px 16px", borderBottom: "1px solid var(--line)" }, "data-testid": "nostr-id" }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 14 } }, /* @__PURE__ */ React.createElement("span", { className: "dk-lbl", style: DK_LBL }, "Nostr ID"), /* @__PURE__ */ React.createElement("span", { title: id.npub, style: { flex: 1, minWidth: 0, fontFamily: "var(--code, var(--mono))", fontSize: 13.5, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, id.npub), /* @__PURE__ */ React.createElement("span", { "aria-live": "polite", style: { fontFamily: "var(--ui)", fontSize: 12, color: "var(--dim)" } }, feedback), /* @__PURE__ */ React.createElement("button", { ref: buttonRef, type: "button", title: zh ? "Nostr ID \u9009\u9879" : "Nostr ID options", "aria-label": zh ? "Nostr ID \u9009\u9879" : "Nostr ID options", "aria-haspopup": "menu", "aria-expanded": !!menu, "data-testid": "nostr-menu-button", onClick: openMenu, style: { height: 26, width: 26, padding: 0, flexShrink: 0, borderRadius: 6, cursor: "pointer", fontFamily: "var(--mono)", fontWeight: 600, fontSize: 16, background: "transparent", color: "var(--text)", border: "1px solid var(--line)", display: "inline-flex", alignItems: "center", justifyContent: "center" } }, "\u2026")), menu && /* @__PURE__ */ React.createElement("div", { ref: menuRef, role: "menu", "data-testid": "nostr-menu", style: { position: "fixed", ...menu, zIndex: 100, width: "min(280px, calc(100vw - 16px))", overflowY: "auto", boxSizing: "border-box", background: "var(--panel-2)", border: "1px solid var(--line)", borderRadius: 9, padding: 6, boxShadow: "0 14px 40px rgba(0,0,0,0.4)" } }, [
+      [zh ? "\u590D\u5236 Nostr ID" : "Copy Nostr ID", () => copy(id.npub, T.copied)],
+      [zh ? "\u5206\u4EAB" : "Share", share],
+      [zh ? "\u6253\u5F00\u6211\u7684 Nostr \u9875\u9762" : "Open my Nostr page", openNostrPage],
+      ...id.canExport ? [[zh ? "\u79C1\u94A5" : "Private key", () => {
+        if (!key)
+          setConfirm(true);
+      }]] : []
+    ].map(([label, action]) => /* @__PURE__ */ React.createElement("button", { key: label, type: "button", role: "menuitem", onClick: () => {
+      setMenu(null);
+      action();
+    }, style: { display: "block", width: "100%", padding: "9px 10px", border: 0, borderRadius: 6, background: "transparent", color: "var(--text)", textAlign: "left", fontFamily: "var(--ui)", fontSize: 13, cursor: "pointer" } }, label)), unused && /* @__PURE__ */ React.createElement("div", { style: { ...small, padding: "8px 10px", borderTop: "1px solid var(--line)" } }, zh ? "\u8FD8\u6CA1\u6709\u5728 nostr.beagle.chat \u4E0A\u4F7F\u7528\u3002\u5982\u679C\u4F60\u4EE5\u524D\u5728\u6D4F\u89C8\u5668\u91CC\u767B\u5F55\u8FC7\uFF0C\u90A3\u4E2A\u9875\u9762\u53EF\u80FD\u8FD8\u5728\u7528\u65E7\u7684\u5BC6\u94A5\u3002" : "Not used on nostr.beagle.chat yet. If you signed in there before from a browser, that page may still use an older key.")), (confirm2 || key) && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 12, padding: 12, border: "1px solid var(--line)", borderRadius: 9 } }, /* @__PURE__ */ React.createElement("div", { style: small }, zh ? "\u62FF\u5230\u8FD9\u4E2A\u5BC6\u94A5\u7684\u4EBA\u53EF\u4EE5\u5728 Nostr \u4E0A\u4EE5\u4F60\u7684\u8EAB\u4EFD\u53D1\u5E16\u3002\u5B83\u6253\u4E0D\u5F00\u4F60\u7684 Beagle ID\u3001\u804A\u5929\u548C\u94B1\u5305\u3002" : "Anyone who has this key can post as you on Nostr. It does not open your Beagle ID, chats or wallet."), key && /* @__PURE__ */ React.createElement("div", { "data-testid": "nostr-key", style: { fontFamily: "var(--code)", fontSize: 13, color: "var(--text)", overflowWrap: "anywhere", marginTop: 10 } }, key), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 10 } }, confirm2 && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(Btn, { size: "sm", onClick: show }, zh ? "\u663E\u793A\u79C1\u94A5" : "Show private key"), /* @__PURE__ */ React.createElement(Btn, { size: "sm", onClick: () => setConfirm(false) }, zh ? "\u53D6\u6D88" : "Cancel")), key && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(CopyBtn, { value: key, copiedText: T.copied, copyFailedText: T.copyFailed, copyTitle: T.copy }), /* @__PURE__ */ React.createElement(Btn, { size: "sm", onClick: save }, zh ? "\u4FDD\u5B58\u4E3A\u6587\u4EF6" : "Save as file"), /* @__PURE__ */ React.createElement(Btn, { size: "sm", onClick: () => setKey(null) }, zh ? "\u9690\u85CF" : "Hide")))));
+  }
   function ProfileTab({ T, me, onEdit, t, setTweak, onSetAvatar, sections, sectionProps }) {
     var _a;
     const [avatarSheet, setAvatarSheet] = React.useState(false);
@@ -8166,7 +8325,7 @@ ${peer.address}`
       },
       upAvatar ? /* @__PURE__ */ React.createElement("img", { src: upPic.src, onError: upPic.onError, alt: "", width: 68, height: 68, style: { width: 68, height: 68, borderRadius: 16, objectFit: "cover", background: "var(--panel-2)" } }) : punkId != null ? /* @__PURE__ */ React.createElement(DkPunkAvatar, { id: punkId, size: 68, radius: 16, fallbackSeed: me.userId }) : /* @__PURE__ */ React.createElement(DkIdenticon, { seed: me.userId, size: 68, radius: 16 }),
       canSetAvatar && /* @__PURE__ */ React.createElement("span", { style: { position: "absolute", right: -5, bottom: -5, width: 24, height: 24, borderRadius: 999, background: "var(--accent)", border: "3px solid var(--panel)", display: "flex", alignItems: "center", justifyContent: "center", boxSizing: "border-box" } }, /* @__PURE__ */ React.createElement(Icon, { name: "camera", size: 12, stroke: 2.2, color: "#fff" }))
-    ), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { className: "dk-wrap", style: { display: "flex", alignItems: "center", gap: 10, rowGap: 4 } }, /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--ui)", fontSize: 22, fontWeight: 700, color: "var(--text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0, maxWidth: "100%" } }, me.name), /* @__PURE__ */ React.createElement(DkPlusMark, { status: plus }), me.isExit && /* @__PURE__ */ React.createElement(Tag, { tone: "warn" }, "exit", me.exitRegion ? ` \xB7 ${me.exitRegion.toUpperCase()}` : "")), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 14, color: "var(--dim)", marginTop: 4, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, me.handle), me.description ? /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 14, color: "var(--dim)", marginTop: 3 } }, me.description) : null), /* @__PURE__ */ React.createElement(Btn, { icon: "edit", onClick: () => setEditing(true) }, zh ? "\u7F16\u8F91\u8D44\u6599" : "Edit profile")), /* @__PURE__ */ React.createElement("div", { id: "dk-pf-plus", style: { scrollMarginTop: 16 } }, /* @__PURE__ */ React.createElement(DkPlusCard, { me, zh, status: plus, onDetails: () => setPlusPanel(true) })), /* @__PURE__ */ React.createElement("div", { id: "dk-pf-id", style: { scrollMarginTop: 16, display: "flex", flexDirection: "column", gap: 26 } }, /* @__PURE__ */ React.createElement(Card, { label: zh ? "ID \u548C\u94B1\u5305" : "ID and wallets" }, /* @__PURE__ */ React.createElement(FieldRow, { T, label: "Beagle ID", value: me.userId, copy: true, qr: true, onQr: (v, l) => setQr({ value: v, label: l }) }), /* @__PURE__ */ React.createElement(FieldRow, { T, label: zh ? "\u5730\u5740" : "Address", value: me.carrier, copy: true, qr: true, onQr: (v, l) => setQr({ value: v, label: l }) }), /* @__PURE__ */ React.createElement(FieldRow, { T, label: zh ? "\u7F51\u7EDC\u5BC6\u94A5" : "Network key", value: me.netKey, copy: true, last: true })), /* @__PURE__ */ React.createElement(DkEnsCard, { T, me, onRecord: setEnsRec })), hasFriends && /* @__PURE__ */ React.createElement("div", { id: "dk-pf-friends", style: { scrollMarginTop: 16, display: "flex", flexDirection: "column", gap: 12 } }, typeof me.autoAccept === "boolean" ? /* @__PURE__ */ React.createElement(Card, { label: zh ? "\u597D\u53CB" : "Friends" }, /* @__PURE__ */ React.createElement("label", { style: { display: "flex", alignItems: "center", gap: 13, padding: "14px 16px", cursor: "pointer" } }, /* @__PURE__ */ React.createElement(
+    ), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { className: "dk-wrap", style: { display: "flex", alignItems: "center", gap: 10, rowGap: 4 } }, /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--ui)", fontSize: 22, fontWeight: 700, color: "var(--text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0, maxWidth: "100%" } }, me.name), /* @__PURE__ */ React.createElement(DkPlusMark, { status: plus }), me.isExit && /* @__PURE__ */ React.createElement(Tag, { tone: "warn" }, "exit", me.exitRegion ? ` \xB7 ${me.exitRegion.toUpperCase()}` : "")), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 14, color: "var(--dim)", marginTop: 4, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, me.handle), me.description ? /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 14, color: "var(--dim)", marginTop: 3 } }, me.description) : null), /* @__PURE__ */ React.createElement(Btn, { icon: "edit", onClick: () => setEditing(true) }, zh ? "\u7F16\u8F91\u8D44\u6599" : "Edit profile")), /* @__PURE__ */ React.createElement("div", { id: "dk-pf-plus", style: { scrollMarginTop: 16 } }, /* @__PURE__ */ React.createElement(DkPlusCard, { me, zh, status: plus, onDetails: () => setPlusPanel(true) })), /* @__PURE__ */ React.createElement("div", { id: "dk-pf-id", style: { scrollMarginTop: 16, display: "flex", flexDirection: "column", gap: 26 } }, /* @__PURE__ */ React.createElement(Card, { label: zh ? "ID \u548C\u94B1\u5305" : "ID and wallets" }, /* @__PURE__ */ React.createElement(FieldRow, { T, label: "Beagle ID", value: me.userId, copy: true, qr: true, onQr: (v, l) => setQr({ value: v, label: l }) }), /* @__PURE__ */ React.createElement(FieldRow, { T, label: zh ? "\u5730\u5740" : "Address", value: me.carrier, copy: true, qr: true, onQr: (v, l) => setQr({ value: v, label: l }) }), /* @__PURE__ */ React.createElement(NostrRow, { T, zh }), /* @__PURE__ */ React.createElement(FieldRow, { T, label: zh ? "\u7F51\u7EDC\u5BC6\u94A5" : "Network key", value: me.netKey, copy: true, last: true })), /* @__PURE__ */ React.createElement(DkEnsCard, { T, me, onRecord: setEnsRec })), hasFriends && /* @__PURE__ */ React.createElement("div", { id: "dk-pf-friends", style: { scrollMarginTop: 16, display: "flex", flexDirection: "column", gap: 12 } }, typeof me.autoAccept === "boolean" ? /* @__PURE__ */ React.createElement(Card, { label: zh ? "\u597D\u53CB" : "Friends" }, /* @__PURE__ */ React.createElement("label", { style: { display: "flex", alignItems: "center", gap: 13, padding: "14px 16px", cursor: "pointer" } }, /* @__PURE__ */ React.createElement(
       "input",
       {
         type: "checkbox",
@@ -8556,6 +8715,23 @@ ${peer.address}`
     const json = JSON.stringify(obj);
     const b64 = btoa(unescape(encodeURIComponent(json)));
     return b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  async function openNostrPage() {
+    const win = window.open("", "_blank");
+    try {
+      const r = await dkPost("/api/launch-token", { origin: "https://nostr.beagle.chat" });
+      if (!r || r.ok === false)
+        throw new Error("could not sign");
+      const { ok, ...assertion } = r;
+      const url = "https://nostr.beagle.chat#beagle=" + dkB64Url(assertion);
+      if (win)
+        win.location = url;
+      else
+        window.open(url, "_blank");
+    } catch {
+      if (win)
+        win.close();
+    }
   }
   function AppsTab({ T, t, me, peers, phone, setTab }) {
     const zh = t && t.lang === "zh";
@@ -10836,6 +11012,8 @@ ${peer.address}`
       updLanNoRestart: "Installed, but the daemon did not come back within a minute \u2014 the new version applies on its next start.",
       pubOpen: "View public profile",
       pubNone: "No public profile \u2014 this user has not registered a beagles.eth name.",
+      groupBrowser: "Browser",
+      groupAgent: "Agent",
       friendPlatform: "Platform",
       friendOsVersion: "OS version",
       friendAppVersion: "App version",
@@ -11099,6 +11277,8 @@ ${peer.address}`
       updLanNoRestart: "\u5DF2\u5B89\u88C5,\u4F46 daemon \u4E00\u5206\u949F\u5185\u6CA1\u6709\u91CD\u65B0\u8D77\u6765\u2014\u2014\u4E0B\u6B21\u542F\u52A8\u65F6\u751F\u6548\u3002",
       pubOpen: "\u67E5\u770B\u516C\u5F00\u8D44\u6599",
       pubNone: "\u6682\u65E0\u516C\u5F00\u8D44\u6599\u2014\u2014\u5BF9\u65B9\u8FD8\u6CA1\u6709\u6CE8\u518C beagles.eth \u540D\u5B57\u3002",
+      groupBrowser: "\u6D4F\u89C8\u5668",
+      groupAgent: "\u667A\u80FD\u4F53",
       friendPlatform: "\u5E73\u53F0",
       friendOsVersion: "\u7CFB\u7EDF\u7248\u672C",
       friendAppVersion: "\u5E94\u7528\u7248\u672C",
