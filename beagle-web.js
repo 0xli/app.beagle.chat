@@ -1,4 +1,4 @@
-globalThis.__BEAGLE_BUILD__={"id":"43611c3-my9zcwgl","web":"43611c3","peer":"0.1.196","ui":"0.2.75","webrtc":"0.3.3","builtAt":"2026-12-30T10:16:33.621Z"};
+globalThis.__BEAGLE_BUILD__={"id":"2993032-mya5owqu","web":"2993032","peer":"0.1.196","ui":"0.2.76","webrtc":"0.3.3","builtAt":"2026-12-30T13:13:51.558Z"};
 (() => {
   var __create = Object.create;
   var __defProp = Object.defineProperty;
@@ -6331,8 +6331,8 @@ onmessage = (e) => {
         requiredField(table, field) {
           const table_start = this.bb.capacity() - table;
           const vtable_start = table_start - this.bb.readInt32(table_start);
-          const ok = field < this.bb.readInt16(vtable_start) && this.bb.readInt16(vtable_start + field) != 0;
-          if (!ok) {
+          const ok2 = field < this.bb.readInt16(vtable_start) && this.bb.readInt16(vtable_start + field) != 0;
+          if (!ok2) {
             throw new TypeError("FlatBuffers: field " + field + " must be set");
           }
         }
@@ -8598,13 +8598,13 @@ onmessage = (e) => {
         const partPath = st.partPath;
         const finalPath = partPath.slice(0, -".part".length);
         const want = hex(st.fileId);
-        let ok = st.size === 0;
+        let ok2 = st.size === 0;
         let err;
         try {
-          if (!ok) {
+          if (!ok2) {
             try {
-              ok = await fileIdForPath(partPath) === want;
-              if (!ok)
+              ok2 = await fileIdForPath(partPath) === want;
+              if (!ok2)
                 err = "sha256 of the received file is not its fileId";
             } catch (e) {
               err = String(e);
@@ -8614,7 +8614,7 @@ onmessage = (e) => {
             unlinkSync(st.metaPath);
           } catch {
           }
-          if (!ok) {
+          if (!ok2) {
             try {
               unlinkSync(partPath);
             } catch {
@@ -12023,34 +12023,34 @@ onmessage = (e) => {
             const sock = connect({ host: __privateGet(this, _opts).host, port: __privateGet(this, _opts).port });
             __privateSet(this, _socket, sock);
             let settled = false;
-            const fail = (reason) => {
+            const fail2 = (reason) => {
               if (settled)
                 return;
               settled = true;
               __privateMethod(this, _close, close_fn).call(this, reason);
               reject(new Error(reason));
             };
-            const ok = () => {
+            const ok2 = () => {
               if (settled)
                 return;
               settled = true;
               resolve2();
             };
-            const connectTimer = setTimeout(() => fail(`connect timeout after ${timeoutMs}ms`), timeoutMs);
+            const connectTimer = setTimeout(() => fail2(`connect timeout after ${timeoutMs}ms`), timeoutMs);
             sock.once("error", (err) => {
               clearTimeout(connectTimer);
-              fail(`socket error: ${err.message}`);
+              fail2(`socket error: ${err.message}`);
             });
             sock.once("close", () => {
               clearTimeout(connectTimer);
               if (!settled)
-                fail("socket closed before handshake completed");
+                fail2("socket closed before handshake completed");
               else
                 __privateMethod(this, _close, close_fn).call(this, "socket closed");
             });
             sock.once("connect", () => {
               clearTimeout(connectTimer);
-              const handshakeTimer = setTimeout(() => fail(`handshake timeout after ${timeoutMs}ms`), timeoutMs);
+              const handshakeTimer = setTimeout(() => fail2(`handshake timeout after ${timeoutMs}ms`), timeoutMs);
               sock.once("close", () => clearTimeout(handshakeTimer));
               this.once("open", () => clearTimeout(handshakeTimer));
               try {
@@ -12059,7 +12059,7 @@ onmessage = (e) => {
                 __privateSet(this, _state, "handshake-sent");
                 __privateMethod(this, _log2, log_fn).call(this, `handshake sent (${handshake.length} bytes), waiting for server response`);
               } catch (err) {
-                fail(`handshake build failed: ${err.message}`);
+                fail2(`handshake build failed: ${err.message}`);
                 return;
               }
               let handshakeBuf = Buffer2.alloc(0);
@@ -12074,7 +12074,7 @@ onmessage = (e) => {
                 try {
                   __privateMethod(this, _processHandshakeResponse, processHandshakeResponse_fn).call(this, hs);
                 } catch (err) {
-                  fail(`handshake response decrypt failed: ${err.message}`);
+                  fail2(`handshake response decrypt failed: ${err.message}`);
                   return;
                 }
                 __privateSet(this, _state, "connected");
@@ -12085,7 +12085,7 @@ onmessage = (e) => {
                   __privateMethod(this, _onData2, onData_fn2).call(this, remainder);
                 }
                 this.emit("open");
-                ok();
+                ok2();
               };
               sock.on("data", onHandshakeData);
             });
@@ -22655,6 +22655,7 @@ ${ts}`);
   var get = (key2) => decode(localStorage.getItem(key2));
   var kvGet = (key2) => get(KV + key2);
   var kvPut = (key2, value2) => put(KV + key2, value2);
+  var kvDelete = (key2) => localStorage.removeItem(KV + key2);
   function listFriends() {
     const all = get(friendsKey());
     return all ? Object.values(all) : [];
@@ -22706,6 +22707,18 @@ ${ts}`);
       Object.assign(m, patch);
       if (file)
         m.file = file;
+      put(threadKey(p), list);
+      return true;
+    }
+    return false;
+  }
+  function deleteMessage(id) {
+    for (const p of peers()) {
+      const list = thread(p);
+      const i = list.findIndex((m) => m.id === id);
+      if (i < 0)
+        continue;
+      list.splice(i, 1);
       put(threadKey(p), list);
       return;
     }
@@ -23209,6 +23222,29 @@ ${ts}`);
       }
     );
   }
+  async function kvDelete2(key2) {
+    if (GLOBAL.has(key2))
+      return kvDeleteRaw(key2);
+    await scopeReady;
+    if (scope2 && scope2 === legacyOwner)
+      await kvDeleteRaw(key2);
+    return kvDeleteRaw(scopedKey(key2));
+  }
+  async function kvDeleteRaw(key2) {
+    if (lsUsable && mirrored(key2)) {
+      try {
+        kvDelete(key2);
+      } catch {
+      }
+    }
+    return withStore(
+      async () => idb(KV2, "readwrite", (s) => s.delete(key2)),
+      () => kvDelete(key2),
+      () => {
+        memKv.delete(key2);
+      }
+    );
+  }
   async function listFriends2() {
     await scopeReady;
     return withStore(
@@ -23318,6 +23354,20 @@ ${ts}`);
     }
     return n;
   }
+  async function holdInterruptedGroupFiles() {
+    let n = 0;
+    for (const m of await allMessages2() || []) {
+      if (m.dir === "out" && m.file?.group && m.file.status === "sending") {
+        if (m.file.postedAt === null) {
+          await updateMessage2(m.id, { file: { status: "failed", sent: 0 }, error: "not sent before the page closed", failReason: null });
+          continue;
+        }
+        await updateMessage2(m.id, { file: { status: "failed", sent: 0 }, failReason: "maybe_sent" });
+        n++;
+      }
+    }
+    return n;
+  }
   async function usedFileNames() {
     const all = await allMessages2();
     const names = /* @__PURE__ */ new Set();
@@ -23349,6 +23399,67 @@ ${ts}`);
       }),
       () => updateMessage(id, patch),
       () => patchLocal(memMsgs.find((x) => x.id === id))
+    );
+  }
+  async function updateMessageKept(id, patch) {
+    let kept = false;
+    const inMemory = () => {
+      const m = memMsgs.find((x) => x.id === id);
+      if (!m)
+        return;
+      const file = patch.file && m.file ? { ...m.file, ...patch.file } : patch.file;
+      Object.assign(m, patch);
+      if (file)
+        m.file = file;
+      kept = true;
+    };
+    await withStore(
+      async () => {
+        kept = false;
+        await idb(MESSAGES, "readwrite", (s) => {
+          const g = s.get(id);
+          g.onsuccess = () => {
+            const v = g.result;
+            if (!v)
+              return;
+            const file = patch.file && v.file ? { ...v.file, ...patch.file } : patch.file;
+            Object.assign(v, patch);
+            if (file)
+              v.file = file;
+            s.put(v);
+            kept = true;
+          };
+          return g;
+        });
+      },
+      () => {
+        kept = false;
+        kept = updateMessage(id, patch) === true;
+      },
+      () => {
+        kept = false;
+        inMemory();
+      }
+    );
+    return kept;
+  }
+  async function deleteMessage2(id) {
+    await scopeReady;
+    return withStore(
+      async () => idb(MESSAGES, "readwrite", (s) => {
+        const g = s.get(id);
+        g.onsuccess = () => {
+          if (g.result && mine(g.result))
+            s.delete(id);
+        };
+        return g;
+      }),
+      () => deleteMessage(id),
+      () => {
+        const i = memMsgs.findIndex((x) => x.id === id && mine(x));
+        if (i >= 0)
+          memMsgs.splice(i, 1);
+      }
     );
   }
   async function markRead2(peer) {
@@ -29232,6 +29343,7 @@ ${ts}`);
   init_process_global();
   init_worker_timers();
   init_packet();
+  init_inline_file();
   var TEXT_ACK_PREFIX2 = "DNPACK1:";
   var b64url = (s) => {
     const bytes = new TextEncoder().encode(s);
@@ -29247,6 +29359,10 @@ ${ts}`);
     if (deliveryId)
       sizes.unshift(encodeFriendMessagePacket(encodeTextEnvelope(deliveryId, text)).length + LAYERS);
     return sizes;
+  }
+  function expectedFilePostSize(name, size) {
+    const meta = new TextEncoder().encode(JSON.stringify({ type: "file", filename: name, contentType: contentTypeForFileName(name), size }));
+    return encodeFriendMessagePacket(new Uint8Array(4 + meta.length + size)).length + LAYERS;
   }
   var KEEP_MS = 10 * 6e4;
   var MAX = 500;
@@ -29279,6 +29395,513 @@ ${ts}`);
       noteExpressStored(url2, bytes);
     } catch {
     }
+  }
+
+  // src/group-file-send.js
+  init_buffer_global();
+  init_process_global();
+  init_worker_timers();
+  var GROUP_FILE_MAX_BYTES = 5 * 1024 * 1024 - 4 - 4096 - 1024;
+  var GROUP_TS_RE = /\n?\[(20\d{2}-\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}:\d{2})\]\s*$/;
+  var GROUP_SENDER_RE = /^([^:\n]{1,48}):\s([\s\S]+)$/;
+  var CALL_RE = /^WebRTC (audio|video) call: (incoming|outgoing)$/;
+  var RELAY_WINDOW = 20;
+  var FRIEND_FILE_OVER_BYTES = 5 * 1024 * 1024;
+  function trimNul(text) {
+    let end = text.length;
+    while (end > 0 && text.charCodeAt(end - 1) === 0)
+      end--;
+    return end === text.length ? text : text.slice(0, end);
+  }
+  function isGroupEnvelope(text) {
+    if (typeof text !== "string" || !text.includes("CGP1 "))
+      return false;
+    const head = trimNul(text).trim();
+    if (!head.startsWith("CGP1 "))
+      return false;
+    try {
+      const j = JSON.parse(head.slice(5));
+      return j?.type === "carrier_group_message" && j.chat_type === "group";
+    } catch {
+      return false;
+    }
+  }
+  function relaySender(text) {
+    if (typeof text !== "string" || !text)
+      return null;
+    const t = trimNul(text);
+    const m = GROUP_TS_RE.exec(t);
+    const s = m && GROUP_SENDER_RE.exec(t.slice(0, m.index).trim());
+    return s ? s[1].trim() : null;
+  }
+  var isOut = (m) => m.dir === "out" || m.from === "me";
+  function liveFileDone(m) {
+    const f = m.file;
+    const size = typeof f.bytes === "number" ? f.bytes : f.size;
+    if (typeof size !== "number" || !(size > FRIEND_FILE_OVER_BYTES))
+      return false;
+    if (f.group || m.origin)
+      return false;
+    if (m.via && m.via !== "online")
+      return false;
+    if (m.offlineId || m.sentAtMs != null || m.sent_at_ms != null || f.sent_at_ms != null)
+      return false;
+    if (f.nodeHas || f.nodeStored || f.nodeDelivered || f.delivered)
+      return false;
+    return !f.status || f.status === "sent" || f.status === "received";
+  }
+  function threadEvidence(rows) {
+    return readThread(rows).evidence;
+  }
+  function readThread(rows) {
+    let friend = false, texts = 0, relayed = 0;
+    const senders = /* @__PURE__ */ new Set();
+    for (let i = (rows?.length ?? 0) - 1; i >= 0; i--) {
+      const m = rows[i];
+      if (!m || m.day || m.kind === "friend-request")
+        continue;
+      const out = isOut(m);
+      if (m.file) {
+        if (out ? m.file.group === true && m.file.status === "sent" : !!m.origin)
+          return { evidence: "group", senders: 0 };
+        if (!friend && liveFileDone(m))
+          friend = true;
+        continue;
+      }
+      const text = m.text;
+      if (typeof text !== "string" || !text)
+        continue;
+      const call = text.length < 40 ? CALL_RE.exec(text) : null;
+      if (call) {
+        if (!out && call[2] === "incoming")
+          friend = true;
+        continue;
+      }
+      if (out)
+        continue;
+      if (isGroupEnvelope(text))
+        return { evidence: "group", senders: 0 };
+      if (texts < RELAY_WINDOW) {
+        texts++;
+        const who = relaySender(text);
+        if (who !== null) {
+          relayed++;
+          if (who)
+            senders.add(who);
+        }
+      }
+    }
+    const evidence = friend ? "friend" : relayed * 2 > texts ? "likely" : "unknown";
+    return { evidence, senders: senders.size };
+  }
+  function sendsAsGroup(evidence, flagged) {
+    return evidence === "group" || evidence === "likely" || flagged === true && evidence !== "friend";
+  }
+  var BEFORE_POST = /^(Not a friend:|no express nodes? (is )?configured|a file needs a name|file data must be|file name too long for an offline|file too large for Express|friend user id must decode)/;
+  function surelyNotStored(e) {
+    if (!e || e.expressMaybeStored === true)
+      return false;
+    if (typeof e.status === "number")
+      return e.status >= 400 && e.status < 500 || e.status === 500 || e.status === 503;
+    return typeof e.message === "string" && BEFORE_POST.test(e.message);
+  }
+  var GROUP_GAP_MS = 1500;
+  var GROUP_WINDOW_MAX = 12;
+  var GROUP_WINDOW_MS = 6e4;
+  var realClock = {
+    now: () => Date.now(),
+    setTimeout: (fn, ms2) => setTimeout(fn, ms2),
+    clearTimeout: (t) => clearTimeout(t)
+  };
+  function createGroupPace(now2 = realClock.now) {
+    const posts = /* @__PURE__ */ new Map();
+    const seeded = /* @__PURE__ */ new Set();
+    const since = now2();
+    const list = (uid) => {
+      const t = now2();
+      const l = (posts.get(uid) || []).filter((p) => t - p.at < GROUP_WINDOW_MS);
+      for (const p of l)
+        if (p.at > t)
+          p.at = t;
+      l.sort((a, b) => a.at - b.at);
+      if (l.length)
+        posts.set(uid, l);
+      else
+        posts.delete(uid);
+      return l;
+    };
+    const add = (uid, at) => {
+      const p = { at };
+      const l = list(uid);
+      l.push(p);
+      posts.set(uid, l);
+      return p;
+    };
+    return {
+      /** A file post ended now, or a waiting text went out now. */
+      note: (uid) => add(uid, now2()).at,
+      /** A text starts now. The answer is called when its send is over: one
+       *  that went through the mail server counts from then. */
+      text(uid) {
+        const p = add(uid, now2());
+        return (viaMail) => {
+          if (viaMail)
+            p.at = now2();
+        };
+      },
+      seeded: (uid) => seeded.has(uid),
+      /** Once per group: what an earlier page posted, read from its rows. */
+      seed(uid, rows) {
+        if (seeded.has(uid))
+          return;
+        seeded.add(uid);
+        const t = now2();
+        for (const m of rows) {
+          if (m?.dir !== "out")
+            continue;
+          const at = m.file ? m.file.group ? m.file.postedAt : void 0 : m.status === "sent" ? m.ts : void 0;
+          if (typeof at === "number" && at <= since && t - at < GROUP_WINDOW_MS)
+            add(uid, at);
+        }
+      },
+      /** ms until the next file may start; 0 = now. */
+      wait(uid) {
+        const l = list(uid);
+        if (!l.length)
+          return 0;
+        let next = l[l.length - 1].at + GROUP_GAP_MS;
+        if (l.length >= GROUP_WINDOW_MAX)
+          next = Math.max(next, l[l.length - GROUP_WINDOW_MAX].at + GROUP_WINDOW_MS);
+        return Math.max(0, next - now2());
+      }
+    };
+  }
+  var tooLarge = (n) => `Too large for a group: files up to 5 MB can be sent in a group (this one is ${(n / 1024 / 1024).toFixed(1)} MB). Not sent.`;
+  var NO_MAIL = "A group takes files through the mail server, which this version cannot reach: not sent.";
+  var ok = (data) => ({ ok: true, data });
+  var fail = (error) => ({ ok: false, error });
+  var ALL = 1e6;
+  async function sha256Hex2(data) {
+    const d = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+    return Array.from(d, (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  function createGroupFiles({
+    peer,
+    canPost = true,
+    history,
+    record,
+    update,
+    uniqueName,
+    stash,
+    load,
+    mark = async (id, patch) => {
+      await update(id, patch);
+      return true;
+    },
+    remove = async () => {
+    },
+    clock = realClock,
+    counted = (p) => p,
+    onEvent = () => {
+    },
+    stored: stored2 = () => null,
+    offline = () => false
+  }) {
+    const known = /* @__PURE__ */ new Set();
+    const posting = /* @__PURE__ */ new Set();
+    const settled = /* @__PURE__ */ new Set();
+    const active = /* @__PURE__ */ new Map();
+    const lines = /* @__PURE__ */ new Map();
+    const pace = createGroupPace(() => clock.now());
+    let stopped = false;
+    let order = 0;
+    const emit = (e) => {
+      try {
+        onEvent(e);
+      } catch {
+      }
+    };
+    const usable = () => canPost && typeof peer.sendFileViaExpress === "function";
+    const rowsOf = async (uid) => {
+      try {
+        return await history(uid, ALL) || [];
+      } catch {
+        return [];
+      }
+    };
+    function evidence(uid, rows) {
+      const e = threadEvidence(rows);
+      if (e === "group")
+        known.add(uid);
+      return e;
+    }
+    async function isKnownGroup(uid, flagged = false) {
+      if (known.has(uid))
+        return true;
+      return sendsAsGroup(evidence(uid, await rowsOf(uid)), flagged);
+    }
+    async function canRetry(uid, flagged = false) {
+      if (known.has(uid))
+        return true;
+      const rows = await rowsOf(uid);
+      return sendsAsGroup(evidence(uid, rows), flagged) || rows.some((m) => m?.dir === "out" && m.file?.group === true);
+    }
+    const keyOf = (uid, sha2565, wire) => `${uid}|${sha2565}|${wire}`;
+    async function failed(job, error, safe, postedAt) {
+      const text = String(error.message || error);
+      const failReason = error.code === "NOT_FRIEND" ? "not_friend" : safe ? null : "maybe_sent";
+      if (failReason)
+        settled.add(job.id);
+      try {
+        await update(job.id, { file: { status: "failed", sent: 0, postedAt }, error: text, failReason });
+        emit({ type: "file-failed", userid: job.uid, name: job.wire, error: text });
+      } catch {
+        settled.add(job.id);
+      }
+    }
+    async function post(job) {
+      const { uid, id, wire, data } = job;
+      if (offline()) {
+        job.state = "over";
+        await failed(job, new Error("no network"), true, null);
+        return true;
+      }
+      let kept = false;
+      try {
+        kept = await mark(id, { file: { postedAt: clock.now() } }) !== false;
+      } catch {
+      }
+      if (job.state !== "waiting")
+        return true;
+      if (stopped)
+        return false;
+      if (!kept) {
+        job.state = "over";
+        await failed(job, new Error("could not save the message"), true, null);
+        return true;
+      }
+      if (pace.wait(uid) > 0) {
+        try {
+          await update(id, { file: { postedAt: null } });
+        } catch {
+        }
+        return job.state !== "waiting";
+      }
+      job.state = "posting";
+      const t0 = Date.now();
+      let error = null, safe = false;
+      try {
+        await peer.sendFileViaExpress(uid, { name: wire, data });
+      } catch (err) {
+        let proof = null;
+        try {
+          proof = stored2(uid, t0, wire, data);
+        } catch {
+        }
+        if (!proof) {
+          error = err || new Error("upload failed");
+          safe = surelyNotStored(err);
+        }
+      }
+      const postedAt = pace.note(uid);
+      job.state = "over";
+      if (error) {
+        await failed(job, error, safe, postedAt);
+        return true;
+      }
+      settled.add(id);
+      known.add(uid);
+      try {
+        await update(id, { file: { status: "sent", sent: data.length, postedAt }, error: null, failReason: null });
+        emit({ type: "file-sent", userid: uid, name: wire });
+      } catch {
+      }
+      return true;
+    }
+    function finish(job) {
+      const line = lines.get(job.uid);
+      if (line)
+        line.jobs = line.jobs.filter((j) => j !== job);
+      posting.delete(job.id);
+      active.delete(job.key);
+      job.done();
+    }
+    async function run(uid) {
+      const line = lines.get(uid);
+      if (!line || line.busy || stopped)
+        return;
+      if (line.timer != null) {
+        clock.clearTimeout(line.timer);
+        line.timer = null;
+      }
+      line.busy = true;
+      try {
+        if (!pace.seeded(uid))
+          pace.seed(uid, await rowsOf(uid));
+        while (line.jobs.length && !stopped) {
+          const wait = pace.wait(uid);
+          if (wait > 0) {
+            line.timer = clock.setTimeout(() => {
+              line.timer = null;
+              void run(uid);
+            }, wait);
+            return;
+          }
+          const job = line.jobs.find((j) => j.state === "waiting");
+          if (!job)
+            return;
+          if (await post(job) && job.state === "over")
+            finish(job);
+        }
+      } finally {
+        line.busy = false;
+        if (!line.jobs.length)
+          lines.delete(uid);
+      }
+    }
+    function launch(key2, uid, m, wire, data) {
+      const job = { key: key2, uid, id: m.id, name: m.file?.name, wire, data, state: "waiting", at: m.ts ?? ++order };
+      posting.add(job.id);
+      let line = lines.get(uid);
+      if (!line)
+        lines.set(uid, line = { jobs: [], busy: false, timer: null });
+      line.jobs.push(job);
+      line.jobs.sort((a, b) => a.at - b.at);
+      void counted(new Promise((r) => {
+        job.done = r;
+      }));
+      void run(uid);
+    }
+    async function start(key2, uid, wire, data, sha2565) {
+      const name = uniqueName(wire);
+      await stash(name, data);
+      const m = await record(uid, { name, wire, size: data.length, status: "sending", sent: 0, group: true, sha256: sha2565, postedAt: null });
+      launch(key2, uid, { ...m, file: { name } }, wire, data);
+      return name;
+    }
+    async function send(uid, wire, data) {
+      if (data.length > GROUP_FILE_MAX_BYTES)
+        return fail(tooLarge(data.length));
+      if (!usable())
+        return fail(NO_MAIL);
+      const sha2565 = await sha256Hex2(data);
+      const key2 = keyOf(uid, sha2565, wire);
+      let job = active.get(key2);
+      if (!job) {
+        job = start(key2, uid, wire, data, sha2565).catch((err) => {
+          active.delete(key2);
+          throw err;
+        });
+        active.set(key2, job);
+      }
+      try {
+        return ok({ name: await job, group: true, pending: true, fileId: sha2565 });
+      } catch (err) {
+        return fail(String(err?.message || err));
+      }
+    }
+    async function retry(uid, ids) {
+      const rows = await history(uid, ALL);
+      pace.seed(uid, rows || []);
+      let retried = 0;
+      for (const id of new Set(Array.isArray(ids) ? ids : [])) {
+        const m = rows.find((r) => r.id === id);
+        if (!m || m.dir !== "out" || !m.file?.group || m.file.status !== "failed" || m.failReason)
+          continue;
+        const wire = m.file.wire || m.file.name, key2 = keyOf(uid, m.file.sha256, wire);
+        if (posting.has(id) || settled.has(id) || active.has(key2) || !usable())
+          continue;
+        posting.add(id);
+        active.set(key2, Promise.resolve(m.file.name));
+        let bytes = null;
+        try {
+          bytes = await load(m.file.name);
+          if (bytes && !(bytes instanceof Uint8Array))
+            bytes = new Uint8Array(bytes);
+          if (bytes && bytes.length === m.file.size && bytes.length <= GROUP_FILE_MAX_BYTES) {
+            await update(id, { file: { status: "sending", sent: 0, postedAt: null }, error: null });
+          } else
+            bytes = null;
+        } catch {
+          bytes = null;
+        }
+        if (!bytes) {
+          posting.delete(id);
+          active.delete(key2);
+          continue;
+        }
+        if (settled.has(id)) {
+          posting.delete(id);
+          active.delete(key2);
+          continue;
+        }
+        launch(key2, uid, m, wire, bytes);
+        retried++;
+      }
+      return ok({ retried });
+    }
+    const jobOf = (uid, id) => lines.get(uid)?.jobs.find((j) => j.id === id);
+    function drop(job) {
+      job.state = "dropped";
+      const line = lines.get(job.uid);
+      finish(job);
+      if (line && !line.jobs.length && !line.busy) {
+        if (line.timer != null)
+          clock.clearTimeout(line.timer);
+        lines.delete(job.uid);
+      }
+    }
+    async function cancel2(uid, ids) {
+      let cancelled = 0;
+      for (const id of new Set(Array.isArray(ids) ? ids : [])) {
+        const job = jobOf(uid, id);
+        if (!job || job.state !== "waiting")
+          continue;
+        job.state = "dropped";
+        try {
+          await update(id, { file: { status: "failed", sent: 0, postedAt: null }, error: "cancelled", failReason: null });
+        } finally {
+          drop(job);
+        }
+        cancelled++;
+      }
+      return ok({ cancelled });
+    }
+    async function del(uid, ids) {
+      const rows = await history(uid, ALL) || [];
+      pace.seed(uid, rows);
+      let removed = 0;
+      const stillDelivered = [];
+      for (const id of new Set(Array.isArray(ids) ? ids : [])) {
+        const m = rows.find((r) => r.id === id);
+        if (!m || m.dir !== "out" || !m.file?.group)
+          continue;
+        settled.add(id);
+        const job = jobOf(uid, id);
+        if (job?.state === "waiting")
+          drop(job);
+        else if (job?.state === "posting")
+          stillDelivered.push(id);
+        await remove(id, m.file.name);
+        removed++;
+      }
+      return ok({ removed, ...stillDelivered.length ? { stillDelivered } : {} });
+    }
+    function stop() {
+      stopped = true;
+      for (const line of lines.values()) {
+        if (line.timer != null)
+          clock.clearTimeout(line.timer);
+        for (const job of line.jobs)
+          if (job.state === "waiting")
+            job.done();
+      }
+    }
+    const textSent = (uid) => pace.text(uid);
+    const textFlushed = (uid) => {
+      pace.note(uid);
+    };
+    return { isKnownGroup, canRetry, send, retry, cancel: cancel2, remove: del, stop, textSent, textFlushed };
   }
 
   // src/request-picture.js
@@ -29444,14 +30067,14 @@ ${ts}`);
       }, 400);
     };
   }
-  async function createBackendC({ keyPair, onEvent, profile: sharedProfile, ephemeral }) {
+  async function createBackendC({ keyPair, onEvent, profile: sharedProfile, ephemeral, groupPaceClock }) {
     const self2 = { ...describeIdentity(keyPair), ephemeral: !!ephemeral };
     const profile = sharedProfile || await kvGetSafe(PROFILE_KEY, null) || { name: "", description: "" };
     let autoAccept = await kvGetSafe(AUTOACCEPT_KEY, false) ?? false;
     let pending2 = await kvGetSafe(PENDING_KEY, null) || [];
     const aliases = await kvGetSafe(ALIAS_KEY, null) || {};
-    const ok = (data) => ({ ok: true, data });
-    const fail = (error) => ({ ok: false, error });
+    const ok2 = (data) => ({ ok: true, data });
+    const fail2 = (error) => ({ ok: false, error });
     const savePending = () => kvPut2(PENDING_KEY, pending2);
     const saveAliases = () => kvPut2(ALIAS_KEY, aliases);
     const offlineSeen = createOfflineSeen({ kvGet: (k) => kvGet2(k), kvPut: kvPut2 });
@@ -29616,6 +30239,8 @@ ${ts}`);
       })();
     });
     const sendChains = /* @__PURE__ */ new Map();
+    let textFlushed = () => {
+    };
     let sendJobs = 0;
     const counted = (p) => {
       sendJobs++;
@@ -29644,6 +30269,7 @@ ${ts}`);
         const t0 = Date.now();
         try {
           const r = await peer.sendText(uid, m.text, { deliveryId: await deliveryIdOf(m) });
+          textFlushed(uid);
           confirm(uid);
           await updateMessage2(m.id, {
             status: "sent",
@@ -29657,8 +30283,10 @@ ${ts}`);
             await markNotFriend(uid, m.id, err);
             continue;
           }
-          if (await markIfStored(uid, m, t0, err))
+          if (await markIfStored(uid, m, t0, err)) {
+            textFlushed(uid);
             continue;
+          }
           await updateMessage2(m.id, { status: "queued" });
           return false;
         }
@@ -29871,19 +30499,19 @@ ${ts}`);
           for (const part of parts2) {
             await peer.sendInvite(userid, part, { ext: "carrier", establishTimeoutMs });
           }
-          return ok({ sent: true, chunks: parts2.length });
+          return ok2({ sent: true, chunks: parts2.length });
         } catch (err) {
-          return fail(String(err?.message || err));
+          return fail2(String(err?.message || err));
         }
       }
       if (sizeOf(payload) > CAP) {
-        return fail(`call signal is ${sizeOf(payload)} bytes, over the ${CAP}-byte Carrier invite cap`);
+        return fail2(`call signal is ${sizeOf(payload)} bytes, over the ${CAP}-byte Carrier invite cap`);
       }
       try {
         await peer.sendInvite(userid, payload, { ext: "carrier", establishTimeoutMs });
-        return ok({ sent: true });
+        return ok2({ sent: true });
       } catch (err) {
-        return fail(String(err?.message || err));
+        return fail2(String(err?.message || err));
       }
     }
     const emitCallSignal = (userid, data) => {
@@ -29992,6 +30620,37 @@ ${ts}`);
         onEvent?.({ type: "outbox-requeued", count: requeued });
     } catch {
     }
+    try {
+      const held = await holdInterruptedGroupFiles();
+      if (held)
+        onEvent?.({ type: "group-files-held", count: held });
+    } catch {
+    }
+    const groupFiles = createGroupFiles({
+      peer,
+      canPost: expressNodes.length > 0,
+      history: historyFor2,
+      update: updateMessage2,
+      record: (uid, file) => recordMessage(uid, "out", "", "offline", file),
+      uniqueName,
+      stash: stashFile,
+      load: loadFile,
+      counted,
+      onEvent: (e) => onEvent?.(e),
+      stored: (uid, since, wire, data) => expressStoredSince(uid, self2.userid, since, [expectedFilePostSize(wire, data.length)]),
+      offline: () => globalThis.navigator?.onLine === false,
+      mark: updateMessageKept,
+      remove: async (id, name) => {
+        await deleteMessage2(id);
+        fileBytes.delete(name);
+        try {
+          await kvDelete2(`file:${name}`);
+        } catch {
+        }
+      },
+      ...groupPaceClock ? { clock: groupPaceClock } : {}
+    });
+    textFlushed = groupFiles.textFlushed;
     const SWEEP_MS = 8e3;
     let sweeping = false;
     const sweepTimer = setInterval(() => {
@@ -30066,15 +30725,15 @@ ${ts}`);
     async function call(req) {
       switch (req.op) {
         case "ping":
-          return ok({ pong: true });
+          return ok2({ pong: true });
         case "session-status":
           try {
-            return ok(peer.sessionStatus(req.userid));
+            return ok2(peer.sessionStatus(req.userid));
           } catch (e) {
-            return fail(String(e));
+            return fail2(String(e));
           }
         case "diag":
-          return ok({
+          return ok2({
             identity: { userid: self2.userid, address: self2.address },
             backend: "browser",
             transport: "tcp-relay",
@@ -30103,17 +30762,17 @@ ${ts}`);
           });
         case "launch-token": {
           const target = String(req.origin ?? "");
-          let ok2;
+          let ok22;
           try {
             const u = new URL(target);
-            ok2 = (u.protocol === "http:" || u.protocol === "https:") && u.origin === target;
+            ok22 = (u.protocol === "http:" || u.protocol === "https:") && u.origin === target;
           } catch {
-            ok2 = false;
+            ok22 = false;
           }
-          if (!ok2)
-            return fail("launch-token requires a valid origin");
+          if (!ok22)
+            return fail2("launch-token requires a valid origin");
           const ts = Date.now();
-          return ok({
+          return ok2({
             v: 1,
             userid: self2.userid,
             address: self2.address,
@@ -30125,9 +30784,9 @@ ${ts}`);
         }
         case "sign": {
           if (typeof req.text !== "string")
-            return fail("sign requires text");
+            return fail2("sign requires text");
           const sig = signDetached(keyPair.secretKey, new TextEncoder().encode(req.text));
-          return ok({ userid: self2.userid, sig: btoa(String.fromCharCode(...sig)) });
+          return ok2({ userid: self2.userid, sig: btoa(String.fromCharCode(...sig)) });
         }
         case "set-profile":
           profile.name = req.name ?? profile.name;
@@ -30147,15 +30806,15 @@ ${ts}`);
             peer.setUserInfo({ name: profile.name, description: profile.description, punkId: profile.punkId ?? null });
           } catch {
           }
-          return ok(profile);
+          return ok2(profile);
         case "friend-request": {
           if (!req.address)
-            return fail("friend-request requires an address");
+            return fail2("friend-request requires an address");
           let userid;
           try {
             userid = carrierIdFromAddress(req.address);
           } catch {
-            return fail("that does not look like a Carrier address");
+            return fail2("that does not look like a Carrier address");
           }
           outgoing.set(userid, { address: req.address, requestedAt: Date.now() });
           void peer.sendFriendRequest(req.address, req.hello ?? "hi", { force: true }).then(() => onEvent?.({ type: "friend-request-sent", userid })).catch((err) => onEvent?.({
@@ -30163,7 +30822,7 @@ ${ts}`);
             userid,
             error: String(err?.message || err)
           }));
-          return ok({ userid, via: "onion", queued: true });
+          return ok2({ userid, via: "onion", queued: true });
         }
         case "friends-pending": {
           let sdk = [];
@@ -30173,12 +30832,12 @@ ${ts}`);
           }
           if (refreshPendingPictures(pending2, sdk))
             void savePending();
-          return ok({ pending: pending2 });
+          return ok2({ pending: pending2 });
         }
         case "friends-accept": {
           const idx = pending2.findIndex((p) => p.userid === req.userid);
           if (idx < 0)
-            return fail("no such pending request");
+            return fail2("no such pending request");
           const [entry] = pending2.splice(idx, 1);
           try {
             await peer.acceptFriendRequest(req.userid, {
@@ -30190,11 +30849,11 @@ ${ts}`);
             });
           } catch (err) {
             pending2.splice(idx, 0, entry);
-            return fail(String(err?.message || err));
+            return fail2(String(err?.message || err));
           }
           void savePending();
           onEvent?.({ type: "friend-accepted", userid: req.userid });
-          return ok({ userid: req.userid });
+          return ok2({ userid: req.userid });
         }
         case "friends-reject": {
           pending2 = pending2.filter((p) => p.userid !== req.userid);
@@ -30203,30 +30862,30 @@ ${ts}`);
           } catch {
           }
           void savePending();
-          return ok({ userid: req.userid });
+          return ok2({ userid: req.userid });
         }
         case "friends-autoaccept":
           autoAccept = !!req.enabled;
           await kvPut2(AUTOACCEPT_KEY, autoAccept);
-          return ok({ enabled: autoAccept });
+          return ok2({ enabled: autoAccept });
         case "friends-list":
-          return ok({ friends: await friendList() });
+          return ok2({ friends: await friendList() });
         case "friend-remove": {
           try {
             peer.removeFriend(req.userid);
           } catch {
           }
-          return ok({ removed: req.userid });
+          return ok2({ removed: req.userid });
         }
         case "friend-set-alias": {
           aliases[req.userid] = req.alias;
           void saveAliases();
           const f = peer.friends().find((x) => (x.userid || x.pubkey) === req.userid);
-          return ok(f ? friendView(f) : { userid: req.userid, alias: req.alias });
+          return ok2(f ? friendView(f) : { userid: req.userid, alias: req.alias });
         }
         case "chat-send": {
           if (!req.userid || typeof req.text !== "string")
-            return fail("chat-send requires userid and text");
+            return fail2("chat-send requires userid and text");
           const msg = await recordMessage(req.userid, "out", req.text, "online", null, "sending", { deliveryId: newDeliveryId() });
           const prev = sendChains.get(req.userid) ?? Promise.resolve();
           const job = counted(prev.then(async () => {
@@ -30237,8 +30896,12 @@ ${ts}`);
               return;
             }
             const t0 = Date.now();
+            let noted = () => {
+            };
             try {
+              noted = groupFiles.textSent(req.userid);
               const r = await peer.sendText(req.userid, req.text, { deliveryId: msg.deliveryId });
+              noted(r && r.delivery === "offline");
               confirm(req.userid);
               await updateMessage2(msg.id, {
                 status: "sent",
@@ -30250,65 +30913,73 @@ ${ts}`);
                 await markNotFriend(req.userid, msg.id, err);
                 return;
               }
-              if (await markIfStored(req.userid, msg, t0, err))
+              if (await markIfStored(req.userid, msg, t0, err)) {
+                noted(true);
                 return;
+              }
               await updateMessage2(msg.id, { status: "queued", error: String(err?.message || err) });
               onEvent?.({ type: "message-queued", userid: req.userid, error: String(err?.message || err) });
             }
           }));
           sendChains.set(req.userid, job.catch(() => {
           }));
-          return ok({ via: "online", ts: msg.ts, id: msg.id, status: "sending" });
+          return ok2({ via: "online", ts: msg.ts, id: msg.id, status: "sending" });
         }
         case "chat-retry": {
           if (req.id == null || !req.userid || typeof req.text !== "string")
-            return fail("chat-retry requires id, userid and text");
+            return fail2("chat-retry requires id, userid and text");
           await updateMessage2(req.id, { status: "sending", error: null });
           const prior = (await historyFor2(req.userid, 1e3)).find((m) => m.id === req.id) || { id: req.id };
           const deliveryId = await deliveryIdOf(prior);
           const t0 = Date.now();
-          void counted(peer.sendText(req.userid, req.text, { deliveryId }).then(() => {
+          const noted = groupFiles.textSent(req.userid);
+          void counted(peer.sendText(req.userid, req.text, { deliveryId }).then((r) => {
+            noted(r && r.delivery === "offline");
             confirm(req.userid);
             return updateMessage2(req.id, { status: "sent", failReason: null, errorCode: null, error: null });
           }).catch(async (err) => {
             if (isNotFriend(err))
               return markNotFriend(req.userid, req.id, err);
-            if (await markIfStored(req.userid, { id: req.id, text: req.text, deliveryId }, t0, err))
+            if (await markIfStored(req.userid, { id: req.id, text: req.text, deliveryId }, t0, err)) {
+              noted(true);
               return;
+            }
             return updateMessage2(req.id, { status: "queued", error: String(err?.message || err) });
           })).catch(() => {
           });
-          return ok({ id: req.id, status: "sending" });
+          return ok2({ id: req.id, status: "sending" });
         }
         case "chat-history":
-          return ok({ messages: await historyFor2(req.userid, req.limit ?? 200, req.before) });
+          return ok2({ messages: await historyFor2(req.userid, req.limit ?? 200, req.before) });
         case "chat-log-local":
-          return ok(await recordMessage(req.userid, req.dir === "out" ? "out" : "in", req.text ?? "", "local"));
+          return ok2(await recordMessage(req.userid, req.dir === "out" ? "out" : "in", req.text ?? "", "local"));
         case "chat-mark-read":
           if (req.userid)
             await markRead2(req.userid);
-          return ok({ userid: req.userid });
+          return ok2({ userid: req.userid });
         case "file-send": {
           if (!req.userid || !req.data)
-            return fail("file-send requires userid and data");
+            return fail2("file-send requires userid and data");
           const wire = req.name || "file";
+          if (await groupFiles.isKnownGroup(req.userid, req.group === true))
+            return groupFiles.send(req.userid, wire, req.data);
           const name = uniqueName(wire);
           try {
             const fileId = peer.sendFile(req.userid, req.data, { name: wire });
             if (!fileId)
-              return fail("no live session \u2014 file not sent (peer offline?)");
+              return fail2("no live session \u2014 file not sent (peer offline?)");
             void stashFile(name, req.data);
             const m = await recordMessage(req.userid, "out", "", "online", { name, size: req.data.length, status: "sending", sent: 0 });
             sendingMsgByFileId.set(fileId, m.id);
             fileMovedAt.set(fileId, Date.now());
-            return ok({ fileId, name });
+            return ok2({ fileId, name });
           } catch (err) {
-            return fail(String(err?.message || err));
+            return fail2(String(err?.message || err));
           }
         }
         case "webrtc-file-save": {
           if (!req.data)
-            return fail("webrtc-file-save requires data");
+            return fail2("webrtc-file-save requires data");
           const wname = uniqueName(req.name || "file");
           void stashFile(wname, req.data);
           const outgoing2 = req.dir === "out";
@@ -30321,17 +30992,17 @@ ${ts}`);
               { name: wname, size: req.data.length, status: outgoing2 ? "sent" : "received" }
             );
           }
-          return ok({ name: wname, size: req.data.length });
+          return ok2({ name: wname, size: req.data.length });
         }
         case "file-get": {
           const bytes = await loadFile(req.name);
           if (!bytes)
-            return fail("file not found");
-          return ok({ bytes });
+            return fail2("file not found");
+          return ok2({ bytes });
         }
         case "call-signal":
           if (!req.userid || req.data == null)
-            return fail("call-signal requires userid and data");
+            return fail2("call-signal requires userid and data");
           return callRouter.send(req.userid, req.data);
         case "call-poll": {
           const since = Number(req.since) || 0;
@@ -30350,15 +31021,24 @@ ${ts}`);
           }
           const signals = callSignals.filter((s) => s.seq > since);
           const cursor = signals.length ? signals[signals.length - 1].seq : since;
-          return ok({ signals: signals.map((s) => ({ userid: s.userid, pubkey: s.pubkey, data: s.data })), cursor });
+          return ok2({ signals: signals.map((s) => ({ userid: s.userid, pubkey: s.pubkey, data: s.data })), cursor });
         }
-        case "file-delete":
-        case "file-cancel":
         case "file-retry":
+          if (req.userid && await groupFiles.canRetry(req.userid, req.group === true))
+            return groupFiles.retry(req.userid, req.ids);
+          return { ...fail2(`${req.op} needs the WebRTC layer (next milestone)`), unsupported: true };
+        case "file-cancel":
+          if (req.userid && await groupFiles.canRetry(req.userid))
+            return groupFiles.cancel(req.userid, req.ids);
+          return { ...fail2(`${req.op} needs the WebRTC layer (next milestone)`), unsupported: true };
+        case "file-delete":
+          if (req.userid && await groupFiles.canRetry(req.userid))
+            return groupFiles.remove(req.userid, req.ids);
+          return { ...fail2(`${req.op} needs the WebRTC layer (next milestone)`), unsupported: true };
         case "file-log-local":
-          return fail(`${req.op} needs the WebRTC layer (next milestone)`);
+          return fail2(`${req.op} needs the WebRTC layer (next milestone)`);
         default:
-          return fail(`unknown op: ${req.op}`);
+          return fail2(`unknown op: ${req.op}`);
       }
     }
     return {
@@ -30390,6 +31070,7 @@ ${ts}`);
       // startup would make an edited name silently revert on the next poll.
       profile: () => profile,
       async stop() {
+        groupFiles.stop();
         clearInterval(sweepTimer);
         clearInterval(doorbellTimer);
         callRouter.close();
@@ -31284,8 +31965,8 @@ ${ts}`);
     if (!Array.isArray(scalars))
       throw new Error("array of scalars expected");
     scalars.forEach((s, i) => {
-      const ok = maxScalar === void 0 ? field.isValid(s) : isPosBig(s) && s < maxScalar;
-      if (!ok)
+      const ok2 = maxScalar === void 0 ? field.isValid(s) : isPosBig(s) && s < maxScalar;
+      if (!ok2)
         throw new Error("invalid scalar at index " + i);
     });
   }
@@ -32940,9 +33621,9 @@ ${ts}`);
     for (const [peer, list] of Object.entries(src)) {
       if (!Array.isArray(list))
         continue;
-      const ok = list.filter((g) => g && typeof g.text === "string" && typeof g.ts === "number");
-      if (ok.length)
-        byPeer[peer] = ok;
+      const ok2 = list.filter((g) => g && typeof g.text === "string" && typeof g.ts === "number");
+      if (ok2.length)
+        byPeer[peer] = ok2;
     }
     return byPeer;
   }
@@ -34669,8 +35350,8 @@ ${ts}`);
     if (!Array.isArray(scalars))
       throw new Error("array of scalars expected");
     scalars.forEach((s, i) => {
-      const ok = maxScalar === void 0 ? field.isValid(s) : isPosBig2(s) && s < maxScalar;
-      if (!ok)
+      const ok2 = maxScalar === void 0 ? field.isValid(s) : isPosBig2(s) && s < maxScalar;
+      if (!ok2)
         throw new Error("invalid scalar at index " + i);
     });
   }
@@ -38587,7 +39268,17 @@ ${body.length}`);
           if (!userid || !raw)
             return json({ ok: false, error: "file-send requires userid and a body" }, 400);
           const buf = raw instanceof ArrayBuffer ? raw : await new Response(raw).arrayBuffer();
-          return json(await call("file-send", { userid, name, data: new Uint8Array(buf) }));
+          const group = url2.searchParams.get("group") === "1" ? { group: true } : {};
+          const r = await call("file-send", { userid, name, data: new Uint8Array(buf), ...group });
+          return json(r.ok && r.data?.group ? { ...r, ...r.data } : r);
+        }
+        case "POST /api/file-cancel":
+        case "POST /api/file-delete":
+        case "POST /api/file-retry": {
+          const r = await call(p.slice("/api/".length), { userid: body.userid, ids: body.ids, group: body.group === true });
+          if (r.ok)
+            return json({ ok: true, ...r.data });
+          return r.unsupported ? json({ ok: false, error: `no browser handler for ${method} ${p}` }, 404) : json(r);
         }
         case "POST /api/webrtc-file-save": {
           const userid = url2.searchParams.get("userid");
@@ -38984,9 +39675,9 @@ ${body.length}`);
         ta.style.cssText = "position:fixed;opacity:0;top:0;left:0";
         doc.body.appendChild(ta);
         ta.select();
-        const ok = doc.execCommand("copy");
+        const ok2 = doc.execCommand("copy");
         ta.remove();
-        return ok;
+        return ok2;
       } catch {
         return false;
       }
@@ -39837,7 +40528,7 @@ ${body.length}`);
         }
         if (d?.type !== "add-friend" || !d.id)
           return;
-        const done = (ok, error) => bc.postMessage({ type: "add-friend-result", id: d.id, ok, error });
+        const done = (ok2, error) => bc.postMessage({ type: "add-friend-result", id: d.id, ok: ok2, error });
         const send = () => fetch("/api/add", {
           method: "POST",
           headers: { "content-type": "application/json", "x-beagle-forwarded": "1" },

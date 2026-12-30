@@ -330,7 +330,7 @@
   }
   function memberCandidates(rows, { myUserId = "", myNames = [], roster = null } = {}) {
     const mine = new Set(myNames.map((n) => n.toLowerCase()));
-    const seen = /* @__PURE__ */ new Map();
+    const seen2 = /* @__PURE__ */ new Map();
     for (let i = (rows || []).length - 1; i >= 0; i--) {
       const r = rows[i];
       if (!r || r.day || r.from === "me" || r.dir === "out")
@@ -349,13 +349,13 @@
       if (sender && mine.has(sender.toLowerCase()))
         continue;
       const key = senderId || "name:" + sender.toLowerCase();
-      if (!seen.has(key))
-        seen.set(key, { key, sender: sender || senderId.slice(0, 10), senderId });
+      if (!seen2.has(key))
+        seen2.set(key, { key, sender: sender || senderId.slice(0, 10), senderId });
     }
     const listed = rosterMembers(roster).filter((m) => !mine.has(m.name.toLowerCase()));
     if (!listed.length)
-      return [...seen.values()];
-    const seenList = [...seen.values()];
+      return [...seen2.values()];
+    const seenList = [...seen2.values()];
     const used = /* @__PURE__ */ new Set();
     const fromRoster = (m) => {
       const hit = seenList.find((c) => !used.has(c.key) && c.sender && sameMemberName(m.name, c.sender));
@@ -368,8 +368,8 @@
     const rest = seenList.filter((c) => !used.has(c.key));
     return [...online, ...rest, ...offline];
   }
-  function sameMemberName(listed, seen) {
-    const a = listed.toLowerCase(), b = seen.toLowerCase();
+  function sameMemberName(listed, seen2) {
+    const a = listed.toLowerCase(), b = seen2.toLowerCase();
     if (a === b)
       return true;
     return a.endsWith("\u2026") && a.length > 4 && b.startsWith(a.slice(0, -1));
@@ -453,17 +453,17 @@
     names.delete("");
     return names;
   }
-  function parseGroupLine(text, known) {
+  function parseGroupLine(text, known2) {
     const relay = parseGroupRelay(text);
     if (relay)
       return relay;
-    if (!known || !known.size)
+    if (!known2 || !known2.size)
       return null;
     const t = String(text == null ? "" : text).trim();
     if (t.startsWith("CGP1 "))
       return null;
     const split = splitGroupSender(stripGroupTs(t).body.trim());
-    if (!split || !known.has(clean(split.sender).toLowerCase()))
+    if (!split || !known2.has(clean(split.sender).toLowerCase()))
       return null;
     return { sender: split.sender, body: split.body.trim(), ts: null };
   }
@@ -488,21 +488,21 @@
     return { text: readable, key, done, total };
   }
   var mayBeProgress = (text) => typeof text === "string" && (text.includes("[progress key=") || text.includes("Working: "));
-  function readProgress(text, known) {
+  function readProgress(text, known2) {
     if (!mayBeProgress(text))
       return null;
     let group = looksLikeGroupText(text) ? groupMessageBody(text) : null;
-    if (!group && known && known.size)
-      group = parseGroupLine(text, known);
+    if (!group && known2 && known2.size)
+      group = parseGroupLine(text, known2);
     const p = parseProgress(group ? group.body : text);
     if (!p)
       return null;
     return { ...p, sender: group ? group.senderId || group.sender || "" : "", name: group && group.sender || "" };
   }
-  function messageProgress(m, known) {
+  function messageProgress(m, known2) {
     if (!m || m.day || m.file || m.from === "me" || m.dir === "out" || m.kind === "friend-request")
       return null;
-    const p = readProgress(m.text, known);
+    const p = readProgress(m.text, known2);
     if (!p)
       return null;
     const { name, ...rest } = p;
@@ -516,14 +516,14 @@
       return void 0;
     return m.progress ? "progress:" + progressRun(m.progress) : m.id;
   }
-  function foldProgress(messages, { hidden, known, keepPlain } = {}) {
+  function foldProgress(messages, { hidden, known: known2, keepPlain } = {}) {
     const out = [], runs = /* @__PURE__ */ new Map(), emptied = /* @__PURE__ */ new Set();
     let day = -1;
     for (const m of messages || []) {
       if (!m)
         continue;
       const gone = !!(hidden && hidden.size && m && m.id && hidden.has(m.id));
-      const p = messageProgress(m, known);
+      const p = messageProgress(m, known2);
       if (!p) {
         if (gone) {
           out.push({ m, day, gone: true });
@@ -710,11 +710,11 @@
       return { count: 0, plain: 0, exact: true };
     const arr = (msgs || []).filter((m) => m && m.dir !== "out" && m.kind !== "friend-request");
     const start = Math.max(0, arr.length - want);
-    const seen = /* @__PURE__ */ new Set();
+    const seen2 = /* @__PURE__ */ new Set();
     for (const m of arr.slice(0, start)) {
       const p = messageProgress(m);
       if (p)
-        seen.add(progressRun(p));
+        seen2.add(progressRun(p));
     }
     let plain = 0, runs = 0;
     for (const m of arr.slice(start)) {
@@ -726,8 +726,8 @@
         continue;
       }
       const k = progressRun(p);
-      if (!seen.has(k)) {
-        seen.add(k);
+      if (!seen2.has(k)) {
+        seen2.add(k);
         runs++;
       }
     }
@@ -902,6 +902,41 @@
     const icon = file.media === "image" ? "\u{1F5BC} " : file.media === "video" ? "\u{1F3AC} " : "\u{1F4CE} ";
     return icon + file.name;
   }
+  var GROUP_FILE_MAX_BYTES = 5 * 1024 * 1024 - 4 - 4096 - 1024;
+  function fitsGroupFile(size) {
+    return Number(size) >= 0 && Number(size) <= GROUP_FILE_MAX_BYTES;
+  }
+  function groupFileTooLargeText(lang) {
+    return lang === "zh" ? "\u6587\u4EF6\u592A\u5927\uFF0C\u7FA4\u91CC\u53EA\u80FD\u53D1 5 MB \u4EE5\u5185\u7684\u6587\u4EF6\u3002" : "Too large for a group. The limit is 5 MB.";
+  }
+  function groupFileNoMailText(lang) {
+    return lang === "zh" ? "\u73B0\u5728\u8FDE\u4E0D\u4E0A\u90AE\u4EF6\u670D\u52A1\u5668\uFF0C\u6587\u4EF6\u6CA1\u6709\u53D1\u51FA\u3002" : "Can't reach the mail server. The file was not sent.";
+  }
+  function groupFileStateText(status, failReason, lang, waiting) {
+    const zh = lang === "zh";
+    if (waiting && status === "queued")
+      return zh ? "\u7B49\u5F85\u53D1\u9001" : "waiting to send";
+    if (status === "sent")
+      return zh ? "\u5DF2\u53D1\u5230\u7FA4\u91CC" : "sent to the group";
+    if (status === "sending")
+      return zh ? "\u6B63\u5728\u53D1\u9001\u2026" : "sending\u2026";
+    if (status === "queued")
+      return zh ? "\u7B49\u5F85\u91CD\u8BD5" : "waiting to try again";
+    if (status === "failed") {
+      if (failReason === "maybe_sent")
+        return zh ? "\u53EF\u80FD\u5DF2\u53D1\u51FA\uFF0C\u8BF7\u5148\u5728\u7FA4\u91CC\u786E\u8BA4" : "may have arrived. Check the group first";
+      if (failReason)
+        return null;
+      return zh ? "\u6CA1\u6709\u53D1\u51FA" : "not sent";
+    }
+    return null;
+  }
+  function groupFileWaiting(file) {
+    return !!file && file.group === true && file.postedAt === null && (file.status === "queued" || file.status === "sending");
+  }
+  function groupFileCancellable(file) {
+    return !!file && (file.status === "queued" || groupFileWaiting(file));
+  }
   var SENT_TIME_MIN_EARLY_MS = 2 * 6e4;
   var UTC_MARKER_CUTOFF_MS = Date.UTC(2026, 10, 24, 20, 31, 0);
   function parseMarkerUtc(s) {
@@ -971,19 +1006,273 @@
     return { ts: pickSentTime(arrival, sent, UTC_MARKER_CUTOFF_MS), key: `relay|${text}` };
   }
   function datedThread(rows) {
-    const seen = /* @__PURE__ */ new Set();
+    const seen2 = /* @__PURE__ */ new Set();
     const out = [];
     const ordered = [...rows || []].sort((a, b) => (a.ts || 0) - (b.ts || 0));
     for (const r of ordered) {
       const { ts, key } = groupSentTime(r);
       if (key) {
-        if (seen.has(key))
+        if (seen2.has(key))
           continue;
-        seen.add(key);
+        seen2.add(key);
       }
       out.push(ts === r.ts ? r : Object.assign({}, r, { ts, arrivedTs: r.ts }));
     }
     return out.map((r, i) => ({ r, i })).sort((a, b) => (a.r.ts || 0) - (b.r.ts || 0) || a.i - b.i).map((x) => x.r);
+  }
+  var STORE_KEY = "beagle.knownGroups";
+  var MAX_KNOWN = 500;
+  var known = null;
+  var seen = /* @__PURE__ */ new Map();
+  var pageLang = "en";
+  function load() {
+    if (known)
+      return known;
+    known = /* @__PURE__ */ new Set();
+    try {
+      const list = JSON.parse(localStorage.getItem(STORE_KEY) || "[]");
+      if (Array.isArray(list)) {
+        for (const id of list)
+          if (typeof id === "string" && id)
+            known.add(id);
+      }
+    } catch (e) {
+    }
+    return known;
+  }
+  var GROUP_TS_RE2 = /\n?\[(20\d{2}-\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}:\d{2})\]\s*$/;
+  var GROUP_SENDER_RE = /^([^:\n]{1,48}):\s([\s\S]+)$/;
+  var CALL_RE = /^WebRTC (audio|video) call: (incoming|outgoing)$/;
+  var RELAY_WINDOW = 20;
+  var FRIEND_FILE_OVER_BYTES = 5 * 1024 * 1024;
+  function trimNul(text) {
+    let end = text.length;
+    while (end > 0 && text.charCodeAt(end - 1) === 0)
+      end--;
+    return end === text.length ? text : text.slice(0, end);
+  }
+  function isGroupEnvelope(text) {
+    if (typeof text !== "string" || !text.includes("CGP1 "))
+      return false;
+    const head = trimNul(text).trim();
+    if (!head.startsWith("CGP1 "))
+      return false;
+    try {
+      const j = JSON.parse(head.slice(5));
+      return (j == null ? void 0 : j.type) === "carrier_group_message" && j.chat_type === "group";
+    } catch {
+      return false;
+    }
+  }
+  function relaySender(text) {
+    if (typeof text !== "string" || !text)
+      return null;
+    const t = trimNul(text);
+    const m = GROUP_TS_RE2.exec(t);
+    const s = m && GROUP_SENDER_RE.exec(t.slice(0, m.index).trim());
+    return s ? s[1].trim() : null;
+  }
+  var isOut = (m) => m.dir === "out" || m.from === "me";
+  function liveFileDone(m) {
+    const f = m.file;
+    const size = typeof f.bytes === "number" ? f.bytes : f.size;
+    if (typeof size !== "number" || !(size > FRIEND_FILE_OVER_BYTES))
+      return false;
+    if (f.group || m.origin)
+      return false;
+    if (m.via && m.via !== "online")
+      return false;
+    if (m.offlineId || m.sentAtMs != null || m.sent_at_ms != null || f.sent_at_ms != null)
+      return false;
+    if (f.nodeHas || f.nodeStored || f.nodeDelivered || f.delivered)
+      return false;
+    return !f.status || f.status === "sent" || f.status === "received";
+  }
+  function threadEvidence(rows) {
+    return readThread(rows).evidence;
+  }
+  function holdsWaitingRows(rows) {
+    const { evidence, senders } = readThread(rows);
+    return evidence === "group" || evidence === "likely" && senders >= 2;
+  }
+  function readThread(rows) {
+    var _a;
+    let friend = false, texts = 0, relayed = 0;
+    const senders = /* @__PURE__ */ new Set();
+    for (let i = ((_a = rows == null ? void 0 : rows.length) != null ? _a : 0) - 1; i >= 0; i--) {
+      const m = rows[i];
+      if (!m || m.day || m.kind === "friend-request")
+        continue;
+      const out = isOut(m);
+      if (m.file) {
+        if (out ? m.file.group === true && m.file.status === "sent" : !!m.origin)
+          return { evidence: "group", senders: 0 };
+        if (!friend && liveFileDone(m))
+          friend = true;
+        continue;
+      }
+      const text = m.text;
+      if (typeof text !== "string" || !text)
+        continue;
+      const call = text.length < 40 ? CALL_RE.exec(text) : null;
+      if (call) {
+        if (!out && call[2] === "incoming")
+          friend = true;
+        continue;
+      }
+      if (out)
+        continue;
+      if (isGroupEnvelope(text))
+        return { evidence: "group", senders: 0 };
+      if (texts < RELAY_WINDOW) {
+        texts++;
+        const who = relaySender(text);
+        if (who !== null) {
+          relayed++;
+          if (who)
+            senders.add(who);
+        }
+      }
+    }
+    const evidence = friend ? "friend" : relayed * 2 > texts ? "likely" : "unknown";
+    return { evidence, senders: senders.size };
+  }
+  function sendsAsGroup(evidence, flagged) {
+    return evidence === "group" || evidence === "likely" || flagged === true && evidence !== "friend";
+  }
+  function rememberGroup(id) {
+    if (!id || load().has(id))
+      return;
+    known.add(id);
+    seen.delete(id);
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify([...known].slice(-MAX_KNOWN)));
+    } catch (e) {
+    }
+  }
+  function evidenceOf(id) {
+    if (!id)
+      return "unknown";
+    if (load().has(id))
+      return "group";
+    return threadEvidence(seen.get(id));
+  }
+  function learnGroup(id, rows, alias) {
+    if (!id)
+      return false;
+    if (Array.isArray(rows)) {
+      const e = load().has(id) ? "group" : threadEvidence(rows);
+      for (const k of alias && alias !== id ? [id, alias] : [id]) {
+        if (e === "group")
+          rememberGroup(k);
+        else if (!load().has(k))
+          seen.set(k, rows);
+      }
+    }
+    return isKnownGroup(id) || isKnownGroup(alias);
+  }
+  function learnGroups(peers) {
+    for (const p of Array.isArray(peers) ? peers : []) {
+      if (!p || p.app || p.lastDir !== "in" || load().has(p.id))
+        continue;
+      if (isGroupEnvelope(p.lastMsg)) {
+        rememberGroup(p.id);
+        rememberGroup(p.userId);
+      }
+    }
+  }
+  function isKnownGroup(id) {
+    return sendsAsGroup(evidenceOf(id), false);
+  }
+  function isSureGroup(id) {
+    if (!id)
+      return false;
+    return load().has(id) || holdsWaitingRows(seen.get(id));
+  }
+  function setGroupFileLang(lang) {
+    pageLang = lang === "zh" ? "zh" : "en";
+  }
+  var langOf = (opts) => opts && opts.lang || pageLang;
+  function groupFileRefusal(file, lang) {
+    return fitsGroupFile(file && file.size) ? null : { ok: false, groupRefused: true, error: groupFileTooLargeText(lang || pageLang) };
+  }
+  function splitGroupFiles(files2) {
+    const fit = [], refused = [];
+    for (const f of Array.from(files2 || []))
+      if (f)
+        (fitsGroupFile(f.size) ? fit : refused).push(f);
+    return { fit, refused };
+  }
+  function groupFileAnswer(r, lang) {
+    if (!r || r.ok !== false || typeof r.error !== "string")
+      return r;
+    if (r.error.startsWith("Too large for a group"))
+      return { ...r, groupRefused: true, error: groupFileTooLargeText(lang) };
+    if (r.error.startsWith("A group takes files through the mail server"))
+      return { ...r, groupRefused: true, error: groupFileNoMailText(lang) };
+    return r;
+  }
+  async function postFile(userid, file, opts) {
+    const group = sendsAsGroup(evidenceOf(userid), !!(opts && opts.group));
+    const lang = langOf(opts);
+    try {
+      if (group) {
+        const no = groupFileRefusal(file, lang);
+        if (no)
+          return no;
+      }
+      const r = await fetch(
+        "/api/file-send?userid=" + encodeURIComponent(userid) + "&name=" + encodeURIComponent(file.name) + (group ? "&group=1" : ""),
+        { method: "POST", body: file }
+      );
+      const txt = await r.text();
+      try {
+        const out = groupFileAnswer(JSON.parse(txt), lang);
+        return out;
+      } catch {
+        if (r.status === 404)
+          return { ok: false, error: "file upload not supported \u2014 update & restart `agentnet ui`" };
+        return { ok: false, error: (txt || "HTTP " + r.status).slice(0, 120) };
+      }
+    } catch (e) {
+      return { ok: false, error: String(e) };
+    }
+  }
+  function withGroupFiles({ peerId, thread, lang, api, refresh, send, sendRtc }) {
+    const toGroup = (opts) => {
+      learnGroup(peerId, thread);
+      return sendsAsGroup(evidenceOf(peerId), !!(opts && opts.group));
+    };
+    const viaHost = (file) => api.sendFile(peerId, file, { group: true, lang }).then((rr) => {
+      refresh(peerId);
+      return rr;
+    });
+    return {
+      onSendFile: (file, onProgress, opts) => peerId && file && toGroup(opts) ? viaHost(file) : send(file, onProgress),
+      onSendRtcFile: (file, onProgress, opts) => peerId && file && toGroup(opts) ? viaHost(file) : sendRtc(file, onProgress)
+    };
+  }
+  function composerSender({ group, mode, lang, onSendFile, onSendRtcFile }) {
+    if (!group)
+      return { sender: mode === "webrtc" ? onSendRtcFile : onSendFile, via: mode };
+    const sender = onSendFile && ((file, onProgress) => {
+      const no = groupFileRefusal(file, lang);
+      return no ? Promise.resolve(no) : onSendFile(file, onProgress, { group: true });
+    });
+    return { sender, via: void 0 };
+  }
+  async function sendFormFile(api, userid, file, { group, lang, sent } = {}) {
+    if (!sendsAsGroup(evidenceOf(userid), !!group))
+      return api.sendFile(userid, file);
+    if (sent && sent.has(file))
+      return sent.get(file);
+    const up = await api.sendFile(userid, file, { group: true, lang });
+    if (sent && up && up.ok && up.fileId)
+      sent.set(file, up);
+    return up;
+  }
+  function retryFile(api, userid, id, group) {
+    return group || isSureGroup(userid) ? api.retrySend(userid, [id], { group: true }) : api.retrySend(userid, [id]);
   }
   function dkHash(s) {
     let h = 2166136261;
@@ -1117,7 +1406,7 @@
     // Reveal a received file in the OS file manager (localhost-only on the daemon side).
     revealFile: (name) => dkPost("/api/file-reveal", { name }),
     cancelSend: (userid, ids) => dkPost("/api/file-cancel", { userid, ids }),
-    retrySend: (userid, ids) => dkPost("/api/file-retry", { userid, ids }),
+    retrySend: (userid, ids, opts) => dkPost("/api/file-retry", opts && opts.group ? { userid, ids, group: true } : { userid, ids }),
     setProfile: (name, description) => dkPost("/api/set-profile", { name, description }),
     // Probe a failed exit once, now (or every failed exit with all=true). Exits
     // that failed three times in a row are never probed again on their own.
@@ -1147,24 +1436,9 @@
         return { ok: false, error: String(e) };
       }
     },
-    sendFile: async (userid, file) => {
-      try {
-        const r = await fetch(
-          "/api/file-send?userid=" + encodeURIComponent(userid) + "&name=" + encodeURIComponent(file.name),
-          { method: "POST", body: file }
-        );
-        const txt = await r.text();
-        try {
-          return JSON.parse(txt);
-        } catch {
-          if (r.status === 404)
-            return { ok: false, error: "file upload not supported \u2014 update & restart `agentnet ui`" };
-          return { ok: false, error: (txt || "HTTP " + r.status).slice(0, 120) };
-        }
-      } catch (e) {
-        return { ok: false, error: String(e) };
-      }
-    }
+    // A send to a group is marked group=1 in there (group-file-send.js), also
+    // when the caller did not say so and this page knows the group.
+    sendFile: (userid, file, opts) => postFile(userid, file, opts)
   };
   var DK_ME_FALLBACK = {
     name: "\u2026",
@@ -1203,8 +1477,20 @@
         kbps: m.file.kbps,
         // Their offline-file node said the recipient has every byte: shown as
         // delivered (double tick), not "stored on Express".
-        delivered: !!m.file.nodeDelivered
+        delivered: !!m.file.nodeDelivered && !m.file.group,
+        // Sent to a group through the mail server: "sent to the group".
+        group: m.file.group === true,
+        // null while it waits for its turn, then when its post started.
+        postedAt: m.file.postedAt,
+        // Read by group-file-send.js: the exact size, and whether this file
+        // did not go live.
+        bytes: m.file.size,
+        nodeHas: m.file.nodeHas,
+        nodeStored: m.file.nodeStored,
+        nodeDelivered: m.file.nodeDelivered,
+        sent_at_ms: m.file.sent_at_ms
       } : void 0,
+      ...m.file ? { offlineId: m.offlineId, sentAtMs: m.sentAtMs, sent_at_ms: m.sent_at_ms } : {},
       // Pass the real state through. Collapsing everything that was not
       // 'queued' to 'read' meant a message still in flight — or one that
       // never went out at all — rendered as delivered.
@@ -1328,6 +1614,7 @@
             refreshRef.current && refreshRef.current();
           }, 0);
         }
+        learnGroups(d.peers);
         setSnap({
           locked: false,
           me: d.me || DK_ME_FALLBACK,
@@ -1362,6 +1649,7 @@
       if (!c)
         return;
       const arr = datedThread([...c.byId.values()]);
+      learnGroup(peerId, arr);
       const withDay = [];
       let lastDay = null;
       for (const m of arr) {
@@ -1443,8 +1731,8 @@
     dkCopy
   });
   var isInbound = (m) => !!m && m.dir !== "out" && m.from !== "me" && m.kind !== "friend-request";
-  var runOf = (m, known) => {
-    const p = messageProgress(m, known);
+  var runOf = (m, known2) => {
+    const p = messageProgress(m, known2);
     return p ? progressRun(p) : null;
   };
   var oldestTs = (rows) => rows.reduce((t, m) => m && m.ts && m.ts < t ? m.ts : t, Infinity);
@@ -1471,14 +1759,14 @@
       rows = page.concat(rows);
     }
   }
-  function noteRun(seen, run, ts) {
+  function noteRun(seen2, run, ts) {
     if (!run)
       return;
-    const at = seen.get(run);
+    const at = seen2.get(run);
     if (at == null || ts < at)
-      seen.set(run, ts);
+      seen2.set(run, ts);
   }
-  function newsSince(rows, since, until = Infinity, seen = /* @__PURE__ */ new Map(), isProto = () => false) {
+  function newsSince(rows, since, until = Infinity, seen2 = /* @__PURE__ */ new Map(), isProto = () => false) {
     const out = [];
     for (const m of rows || []) {
       if (!isInbound(m))
@@ -1486,10 +1774,10 @@
       const ts = m.ts || 0;
       const run = runOf(m);
       if (run)
-        noteRun(seen, run, ts);
+        noteRun(seen2, run, ts);
       if (ts <= since || ts > until)
         continue;
-      if (run && seen.get(run) < ts)
+      if (run && seen2.get(run) < ts)
         continue;
       if (m.text && !m.file && isProto({ text: m.text, dir: "in", ts: m.ts }))
         continue;
@@ -1497,10 +1785,10 @@
     }
     return out;
   }
-  async function shouldAnnounce(fetchPage, since, until, seen, isProto) {
+  async function shouldAnnounce(fetchPage, since, until, seen2, isProto) {
     try {
       const { rows, complete } = await loadSince(fetchPage, since);
-      const news = newsSince(rows, since, until, seen, isProto);
+      const news = newsSince(rows, since, until, seen2, isProto);
       if (news.length || !complete)
         return true;
       return !rows.some((m) => m && (m.ts || 0) >= until);
@@ -1508,10 +1796,10 @@
       return true;
     }
   }
-  async function mentionSince(fetchPage, since, seen, names) {
+  async function mentionSince(fetchPage, since, seen2, names) {
     const { rows } = await loadSince(fetchPage, since);
     const upTo = rows.reduce((t, m) => Math.max(t, m && m.ts || 0), since);
-    const hits = newsSince(rows, since, Infinity, seen).filter((m) => !m.file && messageMentionsMe(m.text, names));
+    const hits = newsSince(rows, since, Infinity, seen2).filter((m) => !m.file && messageMentionsMe(m.text, names));
     if (!hits.length)
       return { hit: null, upTo };
     const last = hits[hits.length - 1];
@@ -1542,7 +1830,7 @@
       }
     return { ids: [...ids], runs: [...runs], count };
   }
-  async function allRunIds(fetchPage, { ids, runs }, { known, limit = 200 } = {}) {
+  async function allRunIds(fetchPage, { ids, runs }, { known: known2, limit = 200 } = {}) {
     const out = new Set(ids);
     if (!runs.length)
       return [...out];
@@ -1556,7 +1844,7 @@
         break;
       }
       for (const m of rows) {
-        const run = runOf(m, known);
+        const run = runOf(m, known2);
         if (run && m.id && want.has(run))
           out.add(m.id);
       }
@@ -2619,14 +2907,14 @@
   function validServicePeers(json) {
     if (!json || typeof json !== "object" || !Array.isArray(json.peers))
       return null;
-    const seen = /* @__PURE__ */ new Set();
+    const seen2 = /* @__PURE__ */ new Set();
     const peers = [];
     for (const p of json.peers) {
-      if (!p || typeof p.userid !== "string" || !USERID.test(p.userid) || seen.has(p.userid))
+      if (!p || typeof p.userid !== "string" || !USERID.test(p.userid) || seen2.has(p.userid))
         continue;
       if (p.kind !== "node" && p.kind !== "agent")
         continue;
-      seen.add(p.userid);
+      seen2.add(p.userid);
       const row = {
         userid: p.userid,
         name: typeof p.name === "string" ? p.name : "",
@@ -3287,6 +3575,8 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
             it.rtcFailed = true;
             it.rtcError = r.rtcError ? String(r.rtcError) : null;
           }
+          if (r && r.groupRefused)
+            it.groupRefused = true;
           if (r && r.ok === false) {
             it.status = "failed";
             it.error = r.error && String(r.error) || "send failed";
@@ -3359,6 +3649,8 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     const zh = lang === "zh";
     const name = (it.via === "webrtc" ? "WebRTC \xB7 " : "") + (it.name || "file");
     if (it.status === "failed") {
+      if (it.groupRefused && it.error)
+        return name + " \xB7 " + it.error;
       const why = it.error || (zh ? "\u53D1\u9001\u5931\u8D25" : "send failed");
       if (it.rtcFailed)
         return name + (zh ? " \xB7 \u5931\u8D25(WebRTC \u4E0E Carrier \u5747\u672A\u6210\u529F): " : " \xB7 failed (WebRTC, then Carrier): ") + why;
@@ -4236,17 +4528,17 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
         dkFlashStop();
     }, [flash]);
     React.useEffect(() => {
-      const seen = () => {
+      const seen2 = () => {
         if (dkLooking())
           dkFlashStop();
       };
-      window.addEventListener("focus", seen);
-      window.addEventListener("pointerdown", seen, { passive: true });
-      document.addEventListener("visibilitychange", seen);
+      window.addEventListener("focus", seen2);
+      window.addEventListener("pointerdown", seen2, { passive: true });
+      document.addEventListener("visibilitychange", seen2);
       return () => {
-        window.removeEventListener("focus", seen);
-        window.removeEventListener("pointerdown", seen);
-        document.removeEventListener("visibilitychange", seen);
+        window.removeEventListener("focus", seen2);
+        window.removeEventListener("pointerdown", seen2);
+        document.removeEventListener("visibilitychange", seen2);
         dkFlashStop();
       };
     }, []);
@@ -4289,9 +4581,9 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
           continue;
         }
         if (cur.run && old) {
-          const seen = seenOf(id);
-          shouldAnnounce(historyPager(dkGet, id), old.ts, cur.ts, seen, typeof isProtocol === "function" ? isProtocol : void 0).then((yes) => {
-            noteRun(seen, cur.run, cur.ts);
+          const seen2 = seenOf(id);
+          shouldAnnounce(historyPager(dkGet, id), old.ts, cur.ts, seen2, typeof isProtocol === "function" ? isProtocol : void 0).then((yes) => {
+            noteRun(seen2, cur.run, cur.ts);
             if (!yes)
               return;
             const now = live2.current, looking2 = dkLooking();
@@ -4442,9 +4734,9 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
           groups.current.add(p.id);
         const progress = was ? null : lastProgress(p);
         if (progress) {
-          const seen = /* @__PURE__ */ new Map();
-          noteRun(seen, progressRun(progress), p.lastTs || 0);
-          progressSeen.current.set(p.id, seen);
+          const seen2 = /* @__PURE__ */ new Map();
+          noteRun(seen2, progressRun(progress), p.lastTs || 0);
+          progressSeen.current.set(p.id, seen2);
         }
       }
       prev.current = now;
@@ -4730,7 +5022,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     let message = "";
     let memo = "";
     const references = [];
-    const seen = /* @__PURE__ */ new Set();
+    const seen2 = /* @__PURE__ */ new Set();
     const query = q < 0 ? "" : rest.slice(q + 1);
     for (const pair of query.split("&")) {
       if (!pair)
@@ -4740,9 +5032,9 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       const value = decode(eq < 0 ? "" : pair.slice(eq + 1));
       if (name == null || value == null)
         return null;
-      if (name !== "reference" && seen.has(name))
+      if (name !== "reference" && seen2.has(name))
         return null;
-      seen.add(name);
+      seen2.add(name);
       switch (name) {
         case "amount":
           if (!AMOUNT_RE.test(value) || !NONZERO_RE.test(value))
@@ -5645,11 +5937,11 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       }
     )), error && /* @__PURE__ */ React.createElement("span", { role: "status", style: { fontSize: 12, color: "var(--text)" } }, T && T[error] || (error === "wmaTooLong" ? "This audio is too long to play." : "This audio cannot be played.")));
   }
-  function dkGroupParse(text, known) {
+  function dkGroupParse(text, known2) {
     const cgp = parseCGP1(text);
     if (cgp)
       return cgp;
-    const line = known ? parseGroupLine(text, known) : parseGroupRelay(text);
+    const line = known2 ? parseGroupLine(text, known2) : parseGroupRelay(text);
     if (!line)
       return null;
     return { sender: line.sender, senderId: null, body: line.body, ts: line.ts, strong: !!line.ts };
@@ -5789,7 +6081,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     };
     return /* @__PURE__ */ React.createElement("div", { className: "dk-md", onClick, dangerouslySetInnerHTML: { __html: dkMarkdownHtml(text) } });
   }
-  function DkChatForm({ form, submitted, peer, onSubmit }) {
+  function DkChatForm({ form, submitted, peer, onSubmit, isGroup, lang }) {
     const items = form && form.components || [];
     const [vals, setVals] = React.useState(() => {
       const init = {};
@@ -5802,6 +6094,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     const [busy, setBusy] = React.useState(false);
     const [step, setStep] = React.useState("");
     const [err, setErr] = React.useState("");
+    const sentToGroup = React.useRef(/* @__PURE__ */ new Map());
     if (submitted) {
       return /* @__PURE__ */ React.createElement("div", { style: {
         display: "flex",
@@ -5826,6 +6119,11 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
         setErr("Fill in: " + missing.map((c) => c.label || c.id).join(", "));
         return;
       }
+      const toGroup = !!isGroup || isKnownGroup(peer.userId || peer.id);
+      if (toGroup && attachments.some((c) => files2[c.id] && groupFileRefusal(files2[c.id], lang))) {
+        setErr(groupFileTooLargeText(lang));
+        return;
+      }
       setBusy(true);
       setErr("");
       try {
@@ -5836,7 +6134,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
           if (!f)
             continue;
           setStep("Sending " + f.name + "\u2026");
-          const up = await dkApi.sendFile(peer.userId || peer.id, f);
+          const up = await sendFormFile(dkApi, peer.userId || peer.id, f, { group: toGroup, lang, sent: sentToGroup.current });
           if (!up || !up.ok) {
             setErr(up && up.error || "file send failed");
             setBusy(false);
@@ -5927,7 +6225,16 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
             type: "file",
             disabled: busy,
             accept: (c.accept || []).join(",") || void 0,
-            onChange: (e) => setFiles((f) => ({ ...f, [c.id]: e.target.files && e.target.files[0] })),
+            onChange: (e) => {
+              const f0 = e.target.files && e.target.files[0];
+              if (f0 && (isGroup || isKnownGroup(peer.userId || peer.id)) && groupFileRefusal(f0, lang)) {
+                e.target.value = "";
+                setFiles((f) => ({ ...f, [c.id]: void 0 }));
+                setErr(groupFileTooLargeText(lang));
+                return;
+              }
+              setFiles((f) => ({ ...f, [c.id]: f0 }));
+            },
             style: { fontFamily: "var(--mono)", fontSize: 12, color: "var(--text)" }
           }
         ), picked && /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 11, color: tooBig ? "#f59e0b" : "var(--faint)" } }, dkFileSize(picked.size), tooBig ? " \u2014 larger than this form asked for" : ""));
@@ -6196,8 +6503,10 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       textOverflow: "ellipsis"
     } }, label), /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--ui)", fontSize: 11, color: "var(--faint)", lineHeight: 1.35 } }, file.size != null ? dkFileSize(file.size) + " \xB7 " : "", T && T.groupFileNotDelivered || "Not delivered to this device: the group sends agents only a description of files.")));
   }
-  function DkMsgBody({ m, peer, peers, me, T, lang, onTheater, onDelete, onCancel, onRetry, onRetryMsg, onReveal, onOpenFile, onCall, onFormSubmit, onNameCard, onAssistantRemove, onAssistantAdopt, answered, cardChosen, onCardButton, selMode, selected, onToggleSel, busy, isGroup, knownMembers }) {
+  function DkMsgBody({ m, peer, peers, me, T, lang, onTheater, onDelete, onCancel, onRetry, onRetryMsg, onReveal, onOpenFile, onCall, onFormSubmit, onNameCard, onAssistantRemove, onAssistantAdopt, answered, cardChosen, onCardButton, selMode, selected, onToggleSel, busy, isGroup, fileGroup, knownMembers }) {
     const mine = m.from === "me";
+    const groupFile = mine && !!m.file && !!m.file.group;
+    const groupState = groupFile ? groupFileStateText(m.file.status, m.failReason, lang, groupFileWaiting(m.file)) : null;
     const nativeMedia = !m.file ? nativeMediaFromText(m.text) : null;
     const grp = isGroup && m.dir !== "out" && !m.file && !nativeMedia ? dkGroupParse(m.text, knownMembers) : null;
     const fileSender = !mine && m.file && m.origin && (m.origin.userid || m.origin.nickname) ? { sender: m.origin.nickname || (m.origin.userid || "").slice(0, 10), senderId: m.origin.userid || null, senderAddress: m.origin.address || null } : null;
@@ -6416,7 +6725,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
             cursor: mine ? "default" : "pointer"
           };
           const icon = /* @__PURE__ */ React.createElement("div", { style: { width: 34, height: 34, borderRadius: 7, flexShrink: 0, background: mine ? "rgba(255,255,255,0.16)" : "var(--chip)", display: "flex", alignItems: "center", justifyContent: "center", color: mine ? "#fff" : "var(--accent)" } }, /* @__PURE__ */ React.createElement(Icon, { name: m.file.media === "image" ? "image" : m.file.media === "video" ? "video" : m.file.media === "audio" ? "play" : "file", size: 18, stroke: 1.9 }));
-          const meta = /* @__PURE__ */ React.createElement("div", { style: { minWidth: 0, flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--mono)", fontSize: 12.5, fontWeight: 600, color: mine ? "#fff" : "var(--text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, m.file.name), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--mono)", fontSize: 11, color: mine ? "rgba(255,255,255,0.7)" : "var(--faint)", marginTop: 1 } }, busy === "cancel" ? `${m.file.size} \xB7 ${T.cancelling || "Cancelling\u2026"}` : busy === "retry" ? `${m.file.size} \xB7 ${T.retrying || "Retrying\u2026"}` : m.file.status === "queued" ? `${m.file.size} \xB7 ${mine ? T.fileWaitsHere || "waits on this computer until they are online" : T.queued || "queued"}` : m.file.status === "sending" ? `${m.file.size} \xB7 ${dkPct(m.file.pct)}${m.file.kbps ? " \xB7 " + dkSpeed(m.file.kbps) : ""}` : m.file.status === "failed" && m.failReason === "not_friend" ? `${m.file.size} \xB7 ${dkNotFriendText(T, peer)}` : m.file.status === "failed" && m.failReason === "source_changed" ? `${m.file.size} \xB7 ${T.fileSourceChanged || "not sent: the file was moved or changed \xB7 retry"}` : m.file.status === "failed" && m.failReason === "express_refused" ? `${m.file.size} \xB7 ${refusalText(m.failCode, m.failWhy, lang)}` : m.file.status === "failed" ? `${m.file.size} \xB7 failed` : m.file.status === "cancelled" ? `${m.file.size} \xB7 ${T.cancelled || "cancelled"}` : waitingAtNode(m) ? `${m.file.size} \xB7 ${T.fileOnExpress || "offline \xB7 stored on Express"}` : mine ? `${m.file.size} \xB7 sent` : `${m.file.size} \xB7 ${T.open || "open"}`));
+          const meta = /* @__PURE__ */ React.createElement("div", { style: { minWidth: 0, flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--mono)", fontSize: 12.5, fontWeight: 600, color: mine ? "#fff" : "var(--text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, m.file.name), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--mono)", fontSize: 11, color: mine ? "rgba(255,255,255,0.7)" : "var(--faint)", marginTop: 1 } }, busy === "cancel" ? `${m.file.size} \xB7 ${T.cancelling || "Cancelling\u2026"}` : busy === "retry" ? `${m.file.size} \xB7 ${T.retrying || "Retrying\u2026"}` : groupFile && m.file.status === "sent" ? m.file.size : groupState ? `${m.file.size} \xB7 ${groupState}` : m.file.status === "queued" ? `${m.file.size} \xB7 ${mine ? T.fileWaitsHere || "waits on this computer until they are online" : T.queued || "queued"}` : m.file.status === "sending" ? `${m.file.size} \xB7 ${dkPct(m.file.pct)}${m.file.kbps ? " \xB7 " + dkSpeed(m.file.kbps) : ""}` : m.file.status === "failed" && m.failReason === "not_friend" ? `${m.file.size} \xB7 ${dkNotFriendText(T, peer)}` : m.file.status === "failed" && m.failReason === "source_changed" ? `${m.file.size} \xB7 ${T.fileSourceChanged || "not sent: the file was moved or changed \xB7 retry"}` : m.file.status === "failed" && m.failReason === "express_refused" ? `${m.file.size} \xB7 ${refusalText(m.failCode, m.failWhy, lang)}` : m.file.status === "failed" ? `${m.file.size} \xB7 failed` : m.file.status === "cancelled" ? `${m.file.size} \xB7 ${T.cancelled || "cancelled"}` : waitingAtNode(m) ? `${m.file.size} \xB7 ${T.fileOnExpress || "offline \xB7 stored on Express"}` : mine ? `${m.file.size} \xB7 sent` : `${m.file.size} \xB7 ${T.open || "open"}`));
           if (mine) {
             const btnBusy = !!busy;
             return /* @__PURE__ */ React.createElement(
@@ -6451,8 +6760,8 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
                 },
                 /* @__PURE__ */ React.createElement(Icon, { name: "download", size: 15, stroke: 2, color: "rgba(255,255,255,0.85)" })
               ),
-              busy === "cancel" || busy === "retry" ? /* @__PURE__ */ React.createElement(Icon, { name: "clock", size: 16, stroke: 2, color: "rgba(255,255,255,0.85)" }) : m.file.status === "queued" ? /* @__PURE__ */ React.createElement(Icon, { name: "clock", size: 16, stroke: 2, color: "rgba(255,255,255,0.85)" }) : m.file.status === "sending" ? /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 11, fontWeight: 700, color: "rgba(255,255,255,0.9)", whiteSpace: "nowrap" } }, dkPct(m.file.pct), m.file.kbps ? " \xB7 " + dkSpeed(m.file.kbps) : "") : m.file.status === "failed" || m.file.status === "cancelled" ? /* @__PURE__ */ React.createElement(Icon, { name: "x", size: 16, stroke: 2.4, color: "rgba(255,200,190,0.95)" }) : waitingAtNode(m) ? /* @__PURE__ */ React.createElement(Icon, { name: "check", size: 16, stroke: 2, color: "rgba(255,255,255,0.85)" }) : /* @__PURE__ */ React.createElement(Icon, { name: "checkCheck", size: 16, stroke: 2, color: "rgba(255,255,255,0.85)" }),
-              (m.file.status === "sending" || m.file.status === "queued" || busy === "cancel") && m.id && /* @__PURE__ */ React.createElement(
+              busy === "cancel" || busy === "retry" ? /* @__PURE__ */ React.createElement(Icon, { name: "clock", size: 16, stroke: 2, color: "rgba(255,255,255,0.85)" }) : m.file.status === "queued" ? /* @__PURE__ */ React.createElement(Icon, { name: "clock", size: 16, stroke: 2, color: "rgba(255,255,255,0.85)" }) : groupFile && (m.file.status === "sending" || m.file.status === "sent") ? m.file.status === "sending" ? /* @__PURE__ */ React.createElement(Icon, { name: "clock", size: 16, stroke: 2, color: "rgba(255,255,255,0.85)" }) : null : m.file.status === "sending" ? /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 11, fontWeight: 700, color: "rgba(255,255,255,0.9)", whiteSpace: "nowrap" } }, dkPct(m.file.pct), m.file.kbps ? " \xB7 " + dkSpeed(m.file.kbps) : "") : m.file.status === "failed" || m.file.status === "cancelled" ? /* @__PURE__ */ React.createElement(Icon, { name: "x", size: 16, stroke: 2.4, color: "rgba(255,200,190,0.95)" }) : waitingAtNode(m) ? /* @__PURE__ */ React.createElement(Icon, { name: "check", size: 16, stroke: 2, color: "rgba(255,255,255,0.85)" }) : /* @__PURE__ */ React.createElement(Icon, { name: "checkCheck", size: 16, stroke: 2, color: "rgba(255,255,255,0.85)" }),
+              (m.file.status === "sending" || m.file.status === "queued" || busy === "cancel") && m.id && !(groupFile && m.file.status === "sending" && !groupFileCancellable(m.file)) && /* @__PURE__ */ React.createElement(
                 "button",
                 {
                   title: T.cancel || "cancel",
@@ -6466,7 +6775,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
                 },
                 /* @__PURE__ */ React.createElement(Icon, { name: "x", size: 13, stroke: 2.4, color: "#fff" })
               ),
-              m.file.status !== "sent" && m.failReason !== "not_friend" && m.id && /* @__PURE__ */ React.createElement(
+              m.file.status !== "sent" && m.failReason !== "not_friend" && m.id && !(groupFile && (m.file.status === "sending" || m.failReason === "maybe_sent")) && /* @__PURE__ */ React.createElement(
                 "button",
                 {
                   title: T.retry || "retry",
@@ -6602,7 +6911,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
           },
           /* @__PURE__ */ React.createElement("div", { style: { height: "100%", width: 100 * m.progress.done / m.progress.total + "%", background: "var(--accent)" } })
         ), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 3, color: "var(--dim)", fontSize: 11 } }, m.progress.done, " ", T.progressOf || "of", " ", m.progress.total))));
-      })(), read.form && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 6 } }, /* @__PURE__ */ React.createElement(DkChatForm, { form: read.form, submitted, peer, onSubmit: onFormSubmit })), cardButtons.length > 0 && /* @__PURE__ */ React.createElement(
+      })(), read.form && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 6 } }, /* @__PURE__ */ React.createElement(DkChatForm, { form: read.form, submitted, peer, onSubmit: onFormSubmit, isGroup: !!fileGroup, lang })), cardButtons.length > 0 && /* @__PURE__ */ React.createElement(
         DkCardButtons,
         {
           buttons: cardButtons,
@@ -6615,6 +6924,8 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
           }
         }
       ), m.assistant && onAssistantRemove && /* @__PURE__ */ React.createElement(AssistantPanel, { m, T, lang, onRemove: onAssistantRemove, onAdopt: onAssistantAdopt }), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 4, margin: "3px 3px 0" } }, /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 10, color: "var(--faint)" } }, m.time), (() => {
+        if (groupFile)
+          return null;
         const st = m.file ? m.file.status : m.status;
         const sentDone = mine && st && st !== "queued" && st !== "sending" && st !== "failed" && st !== "cancelled";
         const via = !mine ? m.via : sentDone ? m.via === "offline" ? "offline" : "online" : null;
@@ -6650,7 +6961,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
           style: { background: "none", border: "none", cursor: "pointer", padding: 0, marginLeft: 2, display: "inline-flex", opacity: 0.55 }
         },
         /* @__PURE__ */ React.createElement(Icon, { name: "trash", size: 11, stroke: 2, color: "var(--faint)" })
-      ), mine && m.file && ["queued", "sending", "failed", "cancelled"].includes(m.file.status) ? null : mine && m.status === "failed" && m.failReason === "not_friend" ? (
+      ), groupFile ? m.file.status === "sent" && /* @__PURE__ */ React.createElement("span", { "data-testid": "group-file-sent", style: { display: "inline-flex", alignItems: "center", gap: 3 } }, /* @__PURE__ */ React.createElement(Icon, { name: "check", size: 12, stroke: 2.2, color: "var(--faint)" }), /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 10, color: "var(--dim)" } }, groupState)) : mine && m.file && ["queued", "sending", "failed", "cancelled"].includes(m.file.status) ? null : mine && m.status === "failed" && m.failReason === "not_friend" ? (
         /* Refused by their mailbox: no longer friends. No retry — a
            re-send is refused the same way (mailbox permits §6). */
         /* @__PURE__ */ React.createElement(
@@ -6695,6 +7006,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     const prependRef = React.useRef(null);
     const [earlierBusy, setEarlierBusy] = React.useState(false);
     const isGroup = React.useMemo(() => dkThreadIsGroup(threadProp), [threadProp]);
+    const fileGroup = React.useMemo(() => !peer.app && learnGroup(peer.id, threadProp, peer.userId), [threadProp, peer.id, peer.userId, peer.app]);
     const followScrollRef = React.useRef(true);
     const fileRef = React.useRef(null);
     const rtcFileRef = React.useRef(null);
@@ -6858,6 +7170,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       setFileBusy((b) => ({ ...b, [id]: "cancel" }));
       showFlash("ok", T.cancelling || "Cancelling\u2026");
       dkApi.cancelSend(peer.userId, [id]).then((r) => {
+        var _a, _b;
         if (!r || r.ok === false) {
           const msg = (T.cancelFailed || "Cancel failed") + ": " + (r && r.error || "daemon unavailable");
           showFlash("err", msg);
@@ -6869,7 +7182,8 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
           showFlash("err", msg);
           window.alert(msg);
         } else {
-          setFilePatch((p) => ({ ...p, [id]: { status: "cancelled", pct: void 0, kbps: void 0 } }));
+          if (!((_b = (_a = (threadProp || []).find((m) => m.id === id)) == null ? void 0 : _a.file) == null ? void 0 : _b.group))
+            setFilePatch((p) => ({ ...p, [id]: { status: "cancelled", pct: void 0, kbps: void 0 } }));
           showFlash("ok", T.cancelled || "Transfer cancelled");
           if (onReloadThread)
             onReloadThread();
@@ -6886,12 +7200,15 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       dkApi.retry(m.id, peer.userId, m.text || "").then(() => onReloadThread && onReloadThread());
     };
     const doRetry = (id) => {
+      var _a, _b;
       if (!id || fileBusy[id])
         return;
       setFileBusy((b) => ({ ...b, [id]: "retry" }));
-      setFilePatch((p) => ({ ...p, [id]: { status: "sending", pct: 0, kbps: void 0 } }));
+      const own = !!((_b = (_a = (threadProp || []).find((m) => m.id === id)) == null ? void 0 : _a.file) == null ? void 0 : _b.group);
+      if (!own && !isSureGroup(peer.userId))
+        setFilePatch((p) => ({ ...p, [id]: { status: "sending", pct: 0, kbps: void 0 } }));
       showFlash("ok", T.retrying || "Retrying\u2026");
-      dkApi.retrySend(peer.userId, [id]).then((r) => {
+      retryFile(dkApi, peer.userId, id, own).then((r) => {
         if (r && r.ok === false) {
           setFilePatch((p) => {
             const n = { ...p };
@@ -7128,9 +7445,11 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       dropPending();
     }, [peer.id]);
     const addPending = (files2, pasted) => {
-      const list = Array.from(files2 || []).filter(Boolean);
+      let list = Array.from(files2 || []).filter(Boolean);
       if (!list.length || peer.app)
         return;
+      if (fileGroup)
+        list = refuseLargeGroupFiles(list);
       const items = list.map((f, i) => {
         const file = pasted ? new File([f], pastedFileName(f, i), { type: f.type || "image/png" }) : f;
         const image = /^image\//.test(file.type || "");
@@ -7231,12 +7550,22 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
         onFinish: (done) => finishRef.current && finishRef.current(done)
       });
     }
+    const refuseLargeGroupFiles = (files2) => {
+      const { fit, refused } = splitGroupFiles(files2);
+      if (refused.length) {
+        const rows = refused.map((f) => ({ id: "g" + Math.random().toString(36).slice(2), name: f.name || "file", size: f.size, status: "failed", groupRefused: true, error: groupFileTooLargeText(lang), peerId: peer.id }));
+        setSendResults((prev) => prev.concat(rows).slice(-20));
+      }
+      return fit;
+    };
     const sendFiles = (files2, mode) => {
-      const sender = mode === "webrtc" ? onSendRtcFile : onSendFile;
+      const { sender, via } = composerSender({ group: fileGroup, mode, lang, onSendFile, onSendRtcFile });
+      if (fileGroup && files2 && sender)
+        files2 = refuseLargeGroupFiles(files2);
       if (!files2 || !files2.length || !sender)
         return;
       followScrollRef.current = true;
-      queueRef.current.add(files2, sender, { via: mode, peerId: peer.id });
+      queueRef.current.add(files2, sender, { via, peerId: peer.id });
     };
     const mySending = sending ? sending.filter((s) => s.peerId === peer.id) : [];
     const myResults = sendResults.filter((s) => s.peerId === peer.id);
@@ -7376,6 +7705,7 @@ ${peer.address}`
           T,
           lang,
           isGroup,
+          fileGroup,
           knownMembers,
           onTheater: setTheater,
           onAssistantRemove,
@@ -7451,7 +7781,7 @@ ${peer.address}`
             color: s.status === "failed" ? "var(--danger)" : "var(--faint)"
           }
         ),
-        /* @__PURE__ */ React.createElement("span", { style: { flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 } }, resultLabel(s, lang)),
+        /* @__PURE__ */ React.createElement("span", { style: s.groupRefused ? { flex: 1, minWidth: 0, overflowWrap: "anywhere" } : { flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 } }, resultLabel(s, lang)),
         i === myResults.length - 1 && /* @__PURE__ */ React.createElement(
           "button",
           {
@@ -7781,7 +8111,7 @@ ${peer.address}`
       if (!userid)
         return void 0;
       let live2 = true;
-      const load = (force) => {
+      const load2 = (force) => {
         const c = dkPlusCache.get(userid);
         if (c && !force && Date.now() - c.at < DK_PLUS_FRESH_MS) {
           setStatus(c.status);
@@ -7795,10 +8125,10 @@ ${peer.address}`
             setStatus(next);
         });
       };
-      load(false);
+      load2(false);
       const onFront = () => {
         if (document.visibilityState === "visible")
-          load(false);
+          load2(false);
       };
       document.addEventListener("visibilitychange", onFront);
       window.addEventListener("focus", onFront);
@@ -8612,7 +8942,7 @@ ${peer.address}`
       }
       setBusy(false);
     };
-    const load = async (file) => {
+    const load2 = async (file) => {
       if (!file)
         return;
       if (!confirm(zh ? "\u5BFC\u5165\u4F1A\u66FF\u6362\u8FD9\u4E2A\u6D4F\u89C8\u5668\u4E0A\u7684\u8EAB\u4EFD\uFF0C\u5F53\u524D\u7684 userid\u3001\u597D\u53CB\u548C\u6D88\u606F\u90FD\u5C06\u65E0\u6CD5\u518D\u8BBF\u95EE\u3002\n\n\u5982\u679C\u8FD8\u6CA1\u5907\u4EFD\u5F53\u524D\u8EAB\u4EFD\uFF0C\u5148\u53D6\u6D88\u3002" : "Importing REPLACES this browser\u2019s identity. The current userid, friends and messages become unreachable.\n\nCancel first if you have not backed the current one up."))
@@ -8665,7 +8995,7 @@ ${peer.address}`
         onChange: (e) => {
           const f = e.target.files && e.target.files[0];
           e.target.value = "";
-          load(f);
+          load2(f);
         }
       }
     )), msg && /* @__PURE__ */ React.createElement("div", { style: {
@@ -9272,16 +9602,16 @@ ${peer.address}`
       return BUILTIN_TABS.map((id) => ({ id, kind: "builtin" }));
     }
     const out = [];
-    const seen = /* @__PURE__ */ new Set();
+    const seen2 = /* @__PURE__ */ new Set();
     for (const entry of hostTabs2) {
       if (typeof entry === "string") {
         if (!BUILTIN_TABS.includes(entry)) {
           warnOnce(entry);
           continue;
         }
-        if (seen.has(entry))
+        if (seen2.has(entry))
           continue;
-        seen.add(entry);
+        seen2.add(entry);
         out.push({ id: entry, kind: "builtin" });
         continue;
       }
@@ -9294,9 +9624,9 @@ ${peer.address}`
           warnOnce(`${entry.id} (a built-in id cannot be redefined)`);
           continue;
         }
-        if (seen.has(entry.id))
+        if (seen2.has(entry.id))
           continue;
-        seen.add(entry.id);
+        seen2.add(entry.id);
         out.push({
           id: entry.id,
           kind: "host",
@@ -9612,11 +9942,11 @@ ${peer.address}`
   }
   var DK_CALL_STUN_SERVERS = [{ urls: "stun:stun.l.google.com:19302" }];
   function dkRefreshCallStun() {
-    const seen = new Set(DK_CALL_STUN_SERVERS.map((e) => JSON.stringify(e.urls)));
+    const seen2 = new Set(DK_CALL_STUN_SERVERS.map((e) => JSON.stringify(e.urls)));
     for (const e of dkStunOnly(DK_LIVE_ICE_SERVERS)) {
-      if (!seen.has(JSON.stringify(e.urls))) {
+      if (!seen2.has(JSON.stringify(e.urls))) {
         DK_CALL_STUN_SERVERS.push(e);
-        seen.add(JSON.stringify(e.urls));
+        seen2.add(JSON.stringify(e.urls));
       }
     }
   }
@@ -10576,7 +10906,7 @@ ${peer.address}`
       setList(null);
       setErr(null);
       const url = kind === "bridge" ? "/api/bridge-roster" : kind === "recommended" ? "/api/discover-recommended" : "/api/discover-registered";
-      const load = () => fetch(url).then((r) => r.json()).then((d) => {
+      const load2 = () => fetch(url).then((r) => r.json()).then((d) => {
         if (dead)
           return;
         if (d.ok) {
@@ -10588,8 +10918,8 @@ ${peer.address}`
         if (!dead)
           setErr(String(e && e.message || e));
       });
-      load();
-      const timer = kind === "bridge" ? setInterval(load, 15e3) : null;
+      load2();
+      const timer = kind === "bridge" ? setInterval(load2, 15e3) : null;
       return () => {
         dead = true;
         if (timer)
@@ -12553,7 +12883,7 @@ ${peer.address}`
       const plat = String(p && p.platform || "").toLowerCase();
       return plat === "js" || plat === "browser" || plat === "web";
     };
-    const onSendFile = (file, onProgress) => {
+    const sendToFriend = (file, onProgress) => {
       if (!activeId || !file)
         return Promise.resolve({ ok: false });
       const peerId = activeId;
@@ -12579,7 +12909,7 @@ ${peer.address}`
         return viaCarrier(r && r.error);
       }, (e) => viaCarrier(e && e.message || String(e)));
     };
-    const onSendRtcFile = (file, onProgress) => {
+    const sendRtcToFriend = (file, onProgress) => {
       if (!activeId || !file)
         return Promise.resolve({ ok: false, error: "no active peer or file" });
       const peerId = activeId;
@@ -12597,6 +12927,19 @@ ${peer.address}`
         return r;
       });
     };
+    setGroupFileLang(t.lang);
+    const { onSendFile, onSendRtcFile } = withGroupFiles({
+      peerId: activeId,
+      thread: data.threads[activeId],
+      lang: t.lang,
+      api: dkApi,
+      refresh: (id) => {
+        data.loadThread(id);
+        data.refresh();
+      },
+      send: sendToFriend,
+      sendRtc: sendRtcToFriend
+    });
     const onAlias = (peer) => {
       const a = window.prompt("Set alias for this peer (empty to clear):", peer.alias || "");
       if (a !== null)
