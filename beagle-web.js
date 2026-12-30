@@ -1,4 +1,4 @@
-globalThis.__BEAGLE_BUILD__={"id":"03b9d3e-my7noeyc","web":"03b9d3e","peer":"0.1.196","ui":"0.2.73","webrtc":"0.3.3","builtAt":"2026-12-28T19:14:03.060Z"};
+globalThis.__BEAGLE_BUILD__={"id":"2374c15-my9yph4v","web":"2374c15","peer":"0.1.196","ui":"0.2.73","webrtc":"0.3.3","builtAt":"2026-12-30T09:58:20.671Z"};
 (() => {
   var __create = Object.create;
   var __defProp = Object.defineProperty;
@@ -11808,6 +11808,8 @@ onmessage = (e) => {
               punk: p.punk ?? void 0,
               listed: p.listed === false ? false : void 0,
               ref: p.ref || void 0,
+              client: globalThis.__BEAGLE_BUILD__?.ui || void 0,
+              // our version, for the bridge's own notes; old bridges ignore it
               ticket: bridgeTickets.get(base2) || void 0
             }));
           } catch {
