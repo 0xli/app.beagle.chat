@@ -14,6 +14,7 @@
     webm: "video/webm",
     mov: "video/quicktime",
     m4v: "video/mp4",
+    wma: "audio/x-ms-wma",
     mp3: "audio/mpeg",
     m4a: "audio/mp4",
     wav: "audio/wav",

@@ -116,6 +116,476 @@
     dock: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M14 4v16"/><path d="M17 9.5h1.5M17 13h1.5"/>',
     form: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h5"/><path d="M8 16h3"/><path d="m14.5 17.5 1.6 1.6 3.4-3.6"/>'
   });
+  var NATIVE_MEDIA_MIME = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".heic": "image/heic",
+    ".heif": "image/heif",
+    ".bmp": "image/bmp",
+    ".m4a": "audio/mp4",
+    ".aac": "audio/aac",
+    ".mp3": "audio/mpeg",
+    ".wav": "audio/wav",
+    ".caf": "audio/x-caf",
+    ".wma": "audio/x-ms-wma",
+    ".amr": "audio/amr",
+    ".ogg": "audio/ogg",
+    ".opus": "audio/ogg",
+    ".mp4": "video/mp4",
+    ".mov": "video/quicktime",
+    ".m4v": "video/x-m4v",
+    ".3gp": "video/3gpp",
+    ".webm": "video/webm"
+  };
+  var GROUP_TS_RE = /\n?\[(20\d{2}-\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}:\d{2})\]\s*$/;
+  function stripGroupTs(text) {
+    const m = GROUP_TS_RE.exec(text);
+    return m ? { body: text.slice(0, m.index), ts: m[1] } : { body: text, ts: null };
+  }
+  function splitGroupSender(text) {
+    const m = /^([^:\n]{1,48}):\s([\s\S]+)$/.exec(text);
+    return m ? { sender: m[1], body: m[2] } : null;
+  }
+  function parseGroupRelay(text) {
+    const { body, ts } = stripGroupTs(String(text == null ? "" : text));
+    if (!ts)
+      return null;
+    const split = splitGroupSender(body.trim());
+    return split ? { sender: split.sender, body: split.body.trim(), ts } : null;
+  }
+  function nativeMediaKind(type, ext) {
+    if (String(ext || "").toLowerCase() === ".wma")
+      return "audio";
+    const t = String(type || "").toLowerCase();
+    if (t === "image" || t === "photo" || t === "picture")
+      return "image";
+    if (t === "audio" || t === "voice")
+      return "audio";
+    if (t === "video")
+      return "video";
+    const mime = NATIVE_MEDIA_MIME[String(ext || "").toLowerCase()];
+    return mime ? mime.split("/")[0] : null;
+  }
+  function unwrapCGP1(text) {
+    if (!text.startsWith("CGP1 "))
+      return null;
+    let j = null;
+    try {
+      j = JSON.parse(text.slice(5));
+    } catch (e) {
+      return null;
+    }
+    if (!j || typeof j !== "object" || !j.message || typeof j.message.text !== "string")
+      return null;
+    const origin = j.origin || {};
+    const senderId = origin.userid || origin.friendid || null;
+    const sender = origin.nickname || origin.user_info && origin.user_info.name || (senderId ? senderId.slice(0, 10) : null);
+    return { text: j.message.text, sender, senderId, senderAddress: typeof origin.address === "string" ? origin.address : null };
+  }
+  var MEDIA_SHAPE_RE = /^\{[\s\S]*"(?:fileExtension|fileName)"\s*:[\s\S]*"data"\s*:\s*"|^\{[\s\S]*"data"\s*:\s*"[A-Za-z0-9+/\\]{64}/;
+  function nativeMediaFromText(input) {
+    let text = String(input == null ? "" : input).trim();
+    let sender = null;
+    let senderId = null;
+    let senderAddress = null;
+    const cgp = unwrapCGP1(text);
+    if (cgp) {
+      text = cgp.text;
+      sender = cgp.sender;
+      senderId = cgp.senderId;
+      senderAddress = cgp.senderAddress;
+    }
+    let body = stripGroupTs(text).body.trim();
+    if (body.length < 32)
+      return null;
+    if (!body.startsWith("{")) {
+      const split = splitGroupSender(body);
+      if (!split || !split.body.trim().startsWith("{"))
+        return null;
+      sender = sender || split.sender;
+      body = split.body.trim();
+    }
+    if (!MEDIA_SHAPE_RE.test(body))
+      return null;
+    const extMatch = /"fileExtension"\s*:\s*"([^"]{0,16})"/.exec(body);
+    const nameMatch = /"fileName"\s*:\s*"([^"]{0,200})"/.exec(body);
+    const typeMatch = /"type"\s*:\s*"([^"]{0,32})"/.exec(body);
+    let j = null;
+    try {
+      j = body.endsWith("}") ? JSON.parse(body) : null;
+    } catch (e) {
+      j = null;
+    }
+    if (!j || typeof j !== "object" || typeof j.data !== "string" || j.data.length < 16) {
+      if (!extMatch && !nameMatch)
+        return null;
+      const ext2 = extMatch ? extMatch[1].toLowerCase() : "";
+      const kind2 = nativeMediaKind(typeMatch && typeMatch[1], ext2) || "file";
+      return { sender, senderId, senderAddress, kind: kind2, name: (nameMatch ? nameMatch[1] : "file") + ext2, broken: true };
+    }
+    const ext = String(j.fileExtension || "").toLowerCase();
+    const named = typeof j.fileName === "string" || typeof j.fileExtension === "string";
+    const typed = nativeMediaKind(j.type, "");
+    if (!named && !typed)
+      return null;
+    const kind = nativeMediaKind(j.type, ext) || "file";
+    const mime = NATIVE_MEDIA_MIME[ext] || (kind === "file" ? "application/octet-stream" : kind + "/*");
+    const name = String(j.fileName || "file") + ext;
+    return { sender, senderId, senderAddress, kind, name, url: "data:" + mime + ";base64," + j.data.replace(/\s+/g, "") };
+  }
+  function nativeMediaLabel(media) {
+    if (!media)
+      return "";
+    const word = media.kind === "image" ? "image" : media.kind === "audio" ? "voice" : media.kind === "video" ? "video" : "file";
+    return "[" + word + "] " + media.name;
+  }
+  var AT = "[@\uFF20]";
+  var WORD = "\\p{L}\\p{N}_";
+  function escapeRe(s) {
+    return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+  function clean(s) {
+    return String(s == null ? "" : s).replace(/[\u0000-\u001f\u007f]+/g, "").trim();
+  }
+  function myMentionNames(me) {
+    const out = [];
+    const add = (s) => {
+      const v = clean(s);
+      if (v && !out.some((x) => x.toLowerCase() === v.toLowerCase()))
+        out.push(v);
+    };
+    const ens = clean(me && me.ens);
+    if (ens) {
+      add(/\.beagles\.eth$/i.test(ens) ? ens : ens + ".beagles.eth");
+      add(ens.replace(/\.beagles\.eth$/i, ""));
+    }
+    add(me && me.name);
+    return out;
+  }
+  function groupMessageBody(text) {
+    const t = String(text == null ? "" : text);
+    if (t.startsWith("CGP1 ")) {
+      try {
+        const j = JSON.parse(t.slice(5));
+        const msg = j && j.message || {};
+        const o = j && j.origin || {};
+        const body = typeof msg.text === "string" ? msg.text : j.render && j.render.plain || "";
+        return {
+          body: stripGroupTs(body).body.trim(),
+          sender: clean(o.nickname || o.user_info && o.user_info.name || "") || null,
+          senderId: o.userid || o.friendid || null
+        };
+      } catch (e) {
+      }
+    }
+    const relay = parseGroupRelay(t);
+    return relay ? { body: relay.body, sender: clean(relay.sender), senderId: null } : { body: stripGroupTs(t).body.trim(), sender: null, senderId: null };
+  }
+  function looksLikeGroupText(text) {
+    const t = String(text == null ? "" : text);
+    if (t.startsWith("CGP1 "))
+      return true;
+    const { body, ts } = stripGroupTs(t);
+    return !!ts && !!splitGroupSender(body.trim());
+  }
+  function mentionsName(body, names) {
+    const text = String(body == null ? "" : body);
+    if (!/[@＠]/.test(text))
+      return false;
+    for (const n of names || []) {
+      const name = clean(n);
+      if (!name)
+        continue;
+      const re = new RegExp(
+        `(^|[^${WORD}.@\uFF20])${AT}${escapeRe(name)}(?:\\.beagles\\.eth)?(?=$|[^${WORD}\\-.]|\\.(?![${WORD}]))`,
+        "iu"
+      );
+      if (re.test(text))
+        return true;
+    }
+    return false;
+  }
+  function messageMentionsMe(text, names) {
+    if (!names || !names.length)
+      return false;
+    return mentionsName(groupMessageBody(text).body, names);
+  }
+  function mentionQuery(value, caret) {
+    const v = String(value == null ? "" : value);
+    const end = caret == null ? v.length : Math.min(caret, v.length);
+    const head = v.slice(0, end);
+    const m = /(^|\s)([@＠])([^\s@＠]*)$/u.exec(head);
+    if (!m)
+      return null;
+    return { start: end - m[3].length - 1, end, query: m[3] };
+  }
+  function applyMention(value, q, name) {
+    const v = String(value == null ? "" : value);
+    const ins = "@" + clean(name) + " ";
+    const rest = v.slice(q.end).replace(/^\s+/, "");
+    return { value: v.slice(0, q.start) + ins + rest, caret: q.start + ins.length };
+  }
+  function memberCandidates(rows, { myUserId = "", myNames = [], roster = null } = {}) {
+    const mine = new Set(myNames.map((n) => n.toLowerCase()));
+    const seen = /* @__PURE__ */ new Map();
+    for (let i = (rows || []).length - 1; i >= 0; i--) {
+      const r = rows[i];
+      if (!r || r.day || r.from === "me" || r.dir === "out")
+        continue;
+      let sender = null, senderId = null;
+      if (r.file && r.origin) {
+        sender = clean(r.origin.nickname) || null;
+        senderId = r.origin.userid || null;
+      } else if (typeof r.text === "string") {
+        ({ sender, senderId } = groupMessageBody(r.text));
+      }
+      if (!sender && !senderId)
+        continue;
+      if (senderId && senderId === myUserId)
+        continue;
+      if (sender && mine.has(sender.toLowerCase()))
+        continue;
+      const key = senderId || "name:" + sender.toLowerCase();
+      if (!seen.has(key))
+        seen.set(key, { key, sender: sender || senderId.slice(0, 10), senderId });
+    }
+    const listed = rosterMembers(roster).filter((m) => !mine.has(m.name.toLowerCase()));
+    if (!listed.length)
+      return [...seen.values()];
+    const seenList = [...seen.values()];
+    const used = /* @__PURE__ */ new Set();
+    const fromRoster = (m) => {
+      const hit = seenList.find((c) => !used.has(c.key) && c.sender && sameMemberName(m.name, c.sender));
+      if (hit)
+        used.add(hit.key);
+      return { key: "member:" + m.index, sender: hit ? hit.sender : m.name, senderId: hit ? hit.senderId : null, online: m.online };
+    };
+    const online = listed.filter((m) => m.online).map(fromRoster);
+    const offline = listed.filter((m) => !m.online).map(fromRoster);
+    const rest = seenList.filter((c) => !used.has(c.key));
+    return [...online, ...rest, ...offline];
+  }
+  function sameMemberName(listed, seen) {
+    const a = listed.toLowerCase(), b = seen.toLowerCase();
+    if (a === b)
+      return true;
+    return a.endsWith("\u2026") && a.length > 4 && b.startsWith(a.slice(0, -1));
+  }
+  var LIST_HEAD_RE = /^Members (\d+)\s*[\u2013-]\s*(\d+) of (\d+) \((\d+) online\)[ \t]*$/;
+  var LIST_LINE_RE = /^-[ \t]+(\d+):[ \t](.*?)([ \t]\(online\))?[ \t]*$/;
+  function parseMemberList(text) {
+    const t = String(text == null ? "" : text).replace(/\0+$/, "").replace(/\r\n?/g, "\n").trim();
+    if (!t.startsWith("Members ") || stripGroupTs(t).ts)
+      return null;
+    const lines = t.split("\n");
+    const h = LIST_HEAD_RE.exec(lines[0].trim());
+    if (!h)
+      return null;
+    const first = +h[1], last = +h[2], total = +h[3], online = +h[4];
+    if (first < 1 || last < first || last > total)
+      return null;
+    const members = [];
+    for (const line of lines.slice(1)) {
+      const m = LIST_LINE_RE.exec(line.trim());
+      if (!m)
+        continue;
+      const name = clean(m[2]);
+      if (!name || name === "(no name)")
+        continue;
+      members.push({ index: +m[1], name, online: !!m[3] });
+    }
+    return members.length ? { first, last, total, online, members } : null;
+  }
+  function mergeRoster(prev, rows) {
+    let roster = prev && prev.members ? { total: prev.total || 0, members: { ...prev.members } } : null;
+    for (const r of rows || []) {
+      if (!r || r.day || r.file || r.from === "me" || r.dir === "out" || typeof r.text !== "string")
+        continue;
+      const page = parseMemberList(r.text);
+      if (!page)
+        continue;
+      const whole = page.first === 1 && page.last === page.total;
+      roster = { total: page.total, members: whole || !roster ? {} : roster.members };
+      for (const m of page.members)
+        roster.members[m.index] = { name: m.name, online: m.online };
+    }
+    return roster;
+  }
+  function rosterMembers(roster) {
+    if (!roster || !roster.members)
+      return [];
+    return Object.entries(roster.members).map(([k, v]) => ({ index: +k, name: clean(v && v.name), online: !!(v && v.online) })).filter((m) => Number.isFinite(m.index) && m.name).sort((a, b) => a.index - b.index);
+  }
+  function mentionInsertName(member, record) {
+    const reg = record && typeof record.name === "string" ? clean(record.name) : "";
+    if (reg)
+      return reg.replace(/\.beagles\.eth$/i, "");
+    return clean(member && member.sender);
+  }
+  function filterCandidates(cands, query) {
+    const q = String(query || "").toLowerCase();
+    if (!q)
+      return cands;
+    return cands.filter((c) => [c.insert, c.sender].some((s) => String(s || "").toLowerCase().includes(q)));
+  }
+  function knownMemberNames(rows, roster) {
+    const names = /* @__PURE__ */ new Set();
+    for (const m of rosterMembers(roster)) {
+      if (!m.name.endsWith("\u2026"))
+        names.add(m.name.toLowerCase());
+    }
+    for (const r of rows || []) {
+      if (!r || r.day || r.from === "me" || r.dir === "out")
+        continue;
+      if (r.file && r.origin && r.origin.nickname) {
+        names.add(clean(r.origin.nickname).toLowerCase());
+        continue;
+      }
+      if (typeof r.text !== "string")
+        continue;
+      const { sender } = groupMessageBody(r.text);
+      if (sender)
+        names.add(sender.toLowerCase());
+    }
+    names.delete("");
+    return names;
+  }
+  function parseGroupLine(text, known) {
+    const relay = parseGroupRelay(text);
+    if (relay)
+      return relay;
+    if (!known || !known.size)
+      return null;
+    const t = String(text == null ? "" : text).trim();
+    if (t.startsWith("CGP1 "))
+      return null;
+    const split = splitGroupSender(stripGroupTs(t).body.trim());
+    if (!split || !known.has(clean(split.sender).toLowerCase()))
+      return null;
+    return { sender: split.sender, body: split.body.trim(), ts: null };
+  }
+  function parseProgress(text) {
+    if (typeof text !== "string")
+      return null;
+    let m = /^(.*)\n\[progress key=([A-Za-z0-9._-]{1,64}) done=(\d{1,7}) total=(\d{1,7})\]$/s.exec(text);
+    let readable, key, done, total;
+    if (m)
+      [, readable, key, done, total] = m;
+    else {
+      m = /^Working: (\d{1,7}) of (\d{1,7}) steps done\.(?: |\n)— ([^\n]+) · order ([A-Za-z0-9._-]{1,64})$/.exec(text);
+      if (!m)
+        return null;
+      [, done, total, , key] = m;
+      readable = text;
+    }
+    done = Number(done);
+    total = Number(total);
+    if (!readable || total < 1 || total > 1e6 || done > 1e6 || done > total)
+      return null;
+    return { text: readable, key, done, total };
+  }
+  var mayBeProgress = (text) => typeof text === "string" && (text.includes("[progress key=") || text.includes("Working: "));
+  function readProgress(text, known) {
+    if (!mayBeProgress(text))
+      return null;
+    let group = looksLikeGroupText(text) ? groupMessageBody(text) : null;
+    if (!group && known && known.size)
+      group = parseGroupLine(text, known);
+    const p = parseProgress(group ? group.body : text);
+    if (!p)
+      return null;
+    return { ...p, sender: group ? group.senderId || group.sender || "" : "", name: group && group.sender || "" };
+  }
+  function messageProgress(m, known) {
+    if (!m || m.day || m.file || m.from === "me" || m.dir === "out" || m.kind === "friend-request")
+      return null;
+    const p = readProgress(m.text, known);
+    if (!p)
+      return null;
+    const { name, ...rest } = p;
+    return rest;
+  }
+  function progressRun(p) {
+    return JSON.stringify([p.sender, p.key]);
+  }
+  function rowKey(m) {
+    if (!m)
+      return void 0;
+    return m.progress ? "progress:" + progressRun(m.progress) : m.id;
+  }
+  function foldProgress(messages, { hidden, known, keepPlain } = {}) {
+    const out = [], runs = /* @__PURE__ */ new Map(), emptied = /* @__PURE__ */ new Set();
+    let day = -1;
+    for (const m of messages || []) {
+      if (!m)
+        continue;
+      const gone = !!(hidden && hidden.size && m && m.id && hidden.has(m.id));
+      const p = messageProgress(m, known);
+      if (!p) {
+        if (gone) {
+          out.push({ m, day, gone: true });
+          continue;
+        }
+        if (m && m.day)
+          day = out.length;
+        out.push({ m, day });
+        continue;
+      }
+      if (gone) {
+        if (day >= 0)
+          emptied.add(day);
+        continue;
+      }
+      const key = progressRun(p);
+      const run = runs.get(key);
+      const item = { ...m, progress: p, progressIds: run ? run.item.progressIds : [] };
+      if (m.id)
+        item.progressIds.push(m.id);
+      if (!run) {
+        runs.set(key, { item, index: out.length });
+        out.push({ m: item, day });
+      } else if (p.done > run.item.progress.done || p.done === run.item.progress.done && (!m.ts || !run.item.ts || m.ts >= run.item.ts)) {
+        if (out[run.index].day >= 0)
+          emptied.add(out[run.index].day);
+        out[run.index] = null;
+        run.item = item;
+        run.index = out.length;
+        out.push({ m: item, day });
+      } else if (day >= 0)
+        emptied.add(day);
+    }
+    if (emptied.size) {
+      for (const o of out)
+        if (o && !o.m.day)
+          emptied.delete(o.day);
+      for (const i of emptied)
+        out[i] = null;
+    }
+    const res = [];
+    for (const o of out)
+      if (o && (keepPlain || !o.gone))
+        res.push(o.m);
+    return res;
+  }
+  function readableText(m) {
+    if (!m)
+      return "";
+    if (m.progress)
+      return m.progress.text;
+    const p = m.file ? null : readProgress(m.text);
+    return p ? p.text : m.text == null ? "" : m.text;
+  }
+  function readablePreview(text) {
+    const raw = String(text == null ? "" : text);
+    const own = /^you:\s*/i.exec(raw);
+    const p = readProgress(own ? raw.slice(own[0].length) : raw);
+    if (!p)
+      return raw;
+    return (own ? own[0] : "") + (p.name ? p.name + ": " : "") + p.text;
+  }
   var H = {};
   var hostNeedsWelcome = false;
   var hostPrefersRtcFile = false;
@@ -228,13 +698,58 @@
     }
     return { count: n, exact: window2.length >= want };
   }
+  function lastProgress(peer) {
+    return messageProgress(lastMessageOf(peer));
+  }
+  function tailKey(peer) {
+    return `${peer && peer.lastTs || 0}:${Number(peer && peer.unread) || 0}`;
+  }
+  function progressUnread(msgs, unread, isProto, lastTs) {
+    const want = Number(unread) || 0;
+    if (want <= 0)
+      return { count: 0, plain: 0, exact: true };
+    const arr = (msgs || []).filter((m) => m && m.dir !== "out" && m.kind !== "friend-request");
+    const start = Math.max(0, arr.length - want);
+    const seen = /* @__PURE__ */ new Set();
+    for (const m of arr.slice(0, start)) {
+      const p = messageProgress(m);
+      if (p)
+        seen.add(progressRun(p));
+    }
+    let plain = 0, runs = 0;
+    for (const m of arr.slice(start)) {
+      if (m.text && !m.file && isProto({ text: m.text, dir: m.dir, ts: m.ts }))
+        continue;
+      const p = messageProgress(m);
+      if (!p) {
+        plain++;
+        continue;
+      }
+      const k = progressRun(p);
+      if (!seen.has(k)) {
+        seen.add(k);
+        runs++;
+      }
+    }
+    const behind = !!lastTs && !(msgs || []).some((m) => m && (m.ts || 0) >= lastTs);
+    return { count: plain + runs, plain, exact: arr.length >= want && !behind };
+  }
+  function progressBadge(peer, fix) {
+    const host2 = Number(peer && peer.unread || 0);
+    if (host2 <= 0)
+      return 0;
+    if (!fix || !fix.unreadExact || fix.key !== tailKey(peer) || !Number.isFinite(fix.unread))
+      return host2;
+    return Math.max(fix.unread, Number(fix.unreadPlain) || 0);
+  }
   function rosterRow(peer, isProto, fix) {
     const hidden = lastIsProtocol(peer, isProto);
+    const progress = hidden ? null : lastProgress(peer);
     if (!hidden) {
       return {
-        preview: peer && peer.lastMsg || "",
+        preview: readablePreview(peer && peer.lastMsg || ""),
         lastTime: peer && peer.lastTime || "",
-        unread: Number(peer && peer.unread || 0),
+        unread: progress ? progressBadge(peer, fix) : Number(peer && peer.unread || 0),
         activityTs: Number(peer && peer.lastTs || 0),
         hidden: false
       };
@@ -347,7 +862,7 @@
     audio: ["mp3", "m4a", "aac", "wav", "ogg", "oga", "flac", "opus", "caf", "amr"]
   };
   function fileMediaKind(name, contentType) {
-    if (isVoiceName(name))
+    if (/\.wma$/i.test(String(name || "")) || isVoiceName(name))
       return "audio";
     const ct = String(contentType || "").toLowerCase();
     if (/^(image|video|audio)\//.test(ct))
@@ -386,127 +901,6 @@
     }
     const icon = file.media === "image" ? "\u{1F5BC} " : file.media === "video" ? "\u{1F3AC} " : "\u{1F4CE} ";
     return icon + file.name;
-  }
-  var NATIVE_MEDIA_MIME = {
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".png": "image/png",
-    ".gif": "image/gif",
-    ".webp": "image/webp",
-    ".heic": "image/heic",
-    ".heif": "image/heif",
-    ".bmp": "image/bmp",
-    ".m4a": "audio/mp4",
-    ".aac": "audio/aac",
-    ".mp3": "audio/mpeg",
-    ".wav": "audio/wav",
-    ".caf": "audio/x-caf",
-    ".amr": "audio/amr",
-    ".ogg": "audio/ogg",
-    ".opus": "audio/ogg",
-    ".mp4": "video/mp4",
-    ".mov": "video/quicktime",
-    ".m4v": "video/x-m4v",
-    ".3gp": "video/3gpp",
-    ".webm": "video/webm"
-  };
-  var GROUP_TS_RE = /\n?\[(20\d{2}-\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}:\d{2})\]\s*$/;
-  function stripGroupTs(text) {
-    const m = GROUP_TS_RE.exec(text);
-    return m ? { body: text.slice(0, m.index), ts: m[1] } : { body: text, ts: null };
-  }
-  function splitGroupSender(text) {
-    const m = /^([^:\n]{1,48}):\s([\s\S]+)$/.exec(text);
-    return m ? { sender: m[1], body: m[2] } : null;
-  }
-  function parseGroupRelay(text) {
-    const { body, ts } = stripGroupTs(String(text == null ? "" : text));
-    if (!ts)
-      return null;
-    const split = splitGroupSender(body.trim());
-    return split ? { sender: split.sender, body: split.body.trim(), ts } : null;
-  }
-  function nativeMediaKind(type, ext) {
-    const t = String(type || "").toLowerCase();
-    if (t === "image" || t === "photo" || t === "picture")
-      return "image";
-    if (t === "audio" || t === "voice")
-      return "audio";
-    if (t === "video")
-      return "video";
-    const mime = NATIVE_MEDIA_MIME[String(ext || "").toLowerCase()];
-    return mime ? mime.split("/")[0] : null;
-  }
-  function unwrapCGP1(text) {
-    if (!text.startsWith("CGP1 "))
-      return null;
-    let j = null;
-    try {
-      j = JSON.parse(text.slice(5));
-    } catch (e) {
-      return null;
-    }
-    if (!j || typeof j !== "object" || !j.message || typeof j.message.text !== "string")
-      return null;
-    const origin = j.origin || {};
-    const senderId = origin.userid || origin.friendid || null;
-    const sender = origin.nickname || origin.user_info && origin.user_info.name || (senderId ? senderId.slice(0, 10) : null);
-    return { text: j.message.text, sender, senderId };
-  }
-  var MEDIA_SHAPE_RE = /^\{[\s\S]*"(?:fileExtension|fileName)"\s*:[\s\S]*"data"\s*:\s*"|^\{[\s\S]*"data"\s*:\s*"[A-Za-z0-9+/\\]{64}/;
-  function nativeMediaFromText(input) {
-    let text = String(input == null ? "" : input).trim();
-    let sender = null;
-    let senderId = null;
-    const cgp = unwrapCGP1(text);
-    if (cgp) {
-      text = cgp.text;
-      sender = cgp.sender;
-      senderId = cgp.senderId;
-    }
-    let body = stripGroupTs(text).body.trim();
-    if (body.length < 32)
-      return null;
-    if (!body.startsWith("{")) {
-      const split = splitGroupSender(body);
-      if (!split || !split.body.trim().startsWith("{"))
-        return null;
-      sender = sender || split.sender;
-      body = split.body.trim();
-    }
-    if (!MEDIA_SHAPE_RE.test(body))
-      return null;
-    const extMatch = /"fileExtension"\s*:\s*"([^"]{0,16})"/.exec(body);
-    const nameMatch = /"fileName"\s*:\s*"([^"]{0,200})"/.exec(body);
-    const typeMatch = /"type"\s*:\s*"([^"]{0,32})"/.exec(body);
-    let j = null;
-    try {
-      j = body.endsWith("}") ? JSON.parse(body) : null;
-    } catch (e) {
-      j = null;
-    }
-    if (!j || typeof j !== "object" || typeof j.data !== "string" || j.data.length < 16) {
-      if (!extMatch && !nameMatch)
-        return null;
-      const ext2 = extMatch ? extMatch[1].toLowerCase() : "";
-      const kind2 = nativeMediaKind(typeMatch && typeMatch[1], ext2) || "file";
-      return { sender, senderId, kind: kind2, name: (nameMatch ? nameMatch[1] : "file") + ext2, broken: true };
-    }
-    const ext = String(j.fileExtension || "").toLowerCase();
-    const named = typeof j.fileName === "string" || typeof j.fileExtension === "string";
-    const typed = nativeMediaKind(j.type, "");
-    if (!named && !typed)
-      return null;
-    const kind = nativeMediaKind(j.type, ext) || "file";
-    const mime = NATIVE_MEDIA_MIME[ext] || (kind === "file" ? "application/octet-stream" : kind + "/*");
-    const name = String(j.fileName || "file") + ext;
-    return { sender, senderId, kind, name, url: "data:" + mime + ";base64," + j.data.replace(/\s+/g, "") };
-  }
-  function nativeMediaLabel(media) {
-    if (!media)
-      return "";
-    const word = media.kind === "image" ? "image" : media.kind === "audio" ? "voice" : media.kind === "video" ? "video" : "file";
-    return "[" + word + "] " + media.name;
   }
   var SENT_TIME_MIN_EARLY_MS = 2 * 6e4;
   var UTC_MARKER_CUTOFF_MS = Date.UTC(2026, 10, 24, 20, 31, 0);
@@ -792,6 +1186,7 @@
   function dkThreadMsg(m) {
     return {
       id: m.id,
+      ts: m.ts,
       from: m.dir === "out" ? "me" : "them",
       time: dkClock(m.ts),
       text: m.text,
@@ -849,23 +1244,28 @@
       if (!enabled)
         return;
       for (const p of peers || []) {
-        if (!p || !lastIsProtocol(p, isProtocol))
+        if (!p)
           continue;
         const unread = Number(p.unread) || 0;
-        const key = `${p.lastTs || 0}:${unread}`;
+        const proto = lastIsProtocol(p, isProtocol);
+        if (!proto && !(unread > 0 && !p.app && lastProgress(p)))
+          continue;
+        const key = tailKey(p);
         const had = cache.current.get(p.id);
         if (had && had.key === key)
           continue;
         if (inFlight.current.has(p.id))
           continue;
-        const limit = Math.min(DK_TAIL_MAX, Math.max(DK_TAIL_MIN, unread + 5));
+        const limit = Math.min(DK_TAIL_MAX, Math.max(DK_TAIL_MIN, unread + (proto ? 5 : 30)));
         inFlight.current.add(p.id);
         dkGet("/api/chat-history?peer=" + encodeURIComponent(p.id) + "&limit=" + limit).then((d) => {
           const msgs = d && d.chats && d.chats[p.id] || [];
           const human = newestHumanMessage(msgs, isProtocol);
-          const count = humanUnread(msgs, unread, isProtocol);
+          const count = !proto ? progressUnread(msgs, unread, isProtocol, p.lastTs) : msgs.some((m) => messageProgress(m)) ? progressUnread(msgs, unread, isProtocol) : humanUnread(msgs, unread, isProtocol);
           const fix = {
-            preview: human ? (human.dir === "out" ? "you: " : "") + (human.file ? human.file.name : human.text || "") : "",
+            key,
+            unreadPlain: count.plain || 0,
+            preview: human ? (human.dir === "out" ? "you: " : "") + (human.file ? human.file.name : readablePreview(human.text || "")) : "",
             lastTime: human ? dkClock(human.ts) : "",
             ts: human ? human.ts : 0,
             unread: count.count,
@@ -1042,6 +1442,181 @@
     DK_ME_FALLBACK,
     dkCopy
   });
+  var isInbound = (m) => !!m && m.dir !== "out" && m.from !== "me" && m.kind !== "friend-request";
+  var runOf = (m, known) => {
+    const p = messageProgress(m, known);
+    return p ? progressRun(p) : null;
+  };
+  var oldestTs = (rows) => rows.reduce((t, m) => m && m.ts && m.ts < t ? m.ts : t, Infinity);
+  function historyPager(get, peerId) {
+    return async (before, limit) => {
+      const d = await get("/api/chat-history?peer=" + encodeURIComponent(peerId) + "&limit=" + limit + (before ? "&before=" + before : ""));
+      if (!d || !d.chats || d.ok === false)
+        throw new Error("no history");
+      return d.chats[peerId] || [];
+    };
+  }
+  async function loadSince(fetchPage, since, { limit = 60, pages = 4 } = {}) {
+    let rows = (await fetchPage(void 0, limit)).slice();
+    let page = rows;
+    for (let n = 1; ; n++) {
+      const oldest = oldestTs(page);
+      if (page.length < limit || oldest <= since)
+        return { rows, complete: true };
+      if (n >= pages || !Number.isFinite(oldest))
+        return { rows, complete: false };
+      page = await fetchPage(oldest, limit);
+      if (page.length && !(oldestTs(page) < oldest))
+        return { rows, complete: false };
+      rows = page.concat(rows);
+    }
+  }
+  function noteRun(seen, run, ts) {
+    if (!run)
+      return;
+    const at = seen.get(run);
+    if (at == null || ts < at)
+      seen.set(run, ts);
+  }
+  function newsSince(rows, since, until = Infinity, seen = /* @__PURE__ */ new Map(), isProto = () => false) {
+    const out = [];
+    for (const m of rows || []) {
+      if (!isInbound(m))
+        continue;
+      const ts = m.ts || 0;
+      const run = runOf(m);
+      if (run)
+        noteRun(seen, run, ts);
+      if (ts <= since || ts > until)
+        continue;
+      if (run && seen.get(run) < ts)
+        continue;
+      if (m.text && !m.file && isProto({ text: m.text, dir: "in", ts: m.ts }))
+        continue;
+      out.push(m);
+    }
+    return out;
+  }
+  async function shouldAnnounce(fetchPage, since, until, seen, isProto) {
+    try {
+      const { rows, complete } = await loadSince(fetchPage, since);
+      const news = newsSince(rows, since, until, seen, isProto);
+      if (news.length || !complete)
+        return true;
+      return !rows.some((m) => m && (m.ts || 0) >= until);
+    } catch (e) {
+      return true;
+    }
+  }
+  async function mentionSince(fetchPage, since, seen, names) {
+    const { rows } = await loadSince(fetchPage, since);
+    const upTo = rows.reduce((t, m) => Math.max(t, m && m.ts || 0), since);
+    const hits = newsSince(rows, since, Infinity, seen).filter((m) => !m.file && messageMentionsMe(m.text, names));
+    if (!hits.length)
+      return { hit: null, upTo };
+    const last = hits[hits.length - 1];
+    const g = groupMessageBody(last.text);
+    return { hit: { ts: last.ts, sender: g.sender, body: messageProgress(last) ? readableText(last) : g.body }, upTo };
+  }
+  function deletePlan(thread, keys, opts = {}) {
+    const want = new Set((keys || []).filter(Boolean));
+    const ids = /* @__PURE__ */ new Set(), runs = /* @__PURE__ */ new Set();
+    let count = 0;
+    for (const m of foldProgress(thread, opts)) {
+      if (m.day)
+        continue;
+      const own = m.progress ? m.progressIds : m.id ? [m.id] : [];
+      const hit = [rowKey(m), ...own].filter((k) => want.has(k));
+      if (!hit.length)
+        continue;
+      hit.forEach((k) => want.delete(k));
+      own.forEach((id) => ids.add(id));
+      if (m.progress)
+        runs.add(progressRun(m.progress));
+      count++;
+    }
+    for (const k of want)
+      if (!String(k).startsWith("progress:")) {
+        ids.add(k);
+        count++;
+      }
+    return { ids: [...ids], runs: [...runs], count };
+  }
+  async function allRunIds(fetchPage, { ids, runs }, { known, limit = 200 } = {}) {
+    const out = new Set(ids);
+    if (!runs.length)
+      return [...out];
+    const want = new Set(runs);
+    let before;
+    for (; ; ) {
+      const rows = await fetchPage(before, limit);
+      if (!rows.length) {
+        if (before === void 0)
+          throw new Error("empty history");
+        break;
+      }
+      for (const m of rows) {
+        const run = runOf(m, known);
+        if (run && m.id && want.has(run))
+          out.add(m.id);
+      }
+      const next = oldestTs(rows);
+      if (!Number.isFinite(next) || before !== void 0 && !(next < before))
+        throw new Error("cannot page history");
+      before = next;
+    }
+    return [...out];
+  }
+  var live = (rows, hidden) => (rows || []).filter((m) => m && !m.day && !m.protocol && !(hidden && m.id && hidden.has(m.id)));
+  function selectedMessages(rows, sel, hidden) {
+    return live(rows, hidden).filter((m) => sel.has(rowKey(m))).map((m) => ({ key: rowKey(m), text: readableText(m) }));
+  }
+  function anchoredRows(el) {
+    return Array.from(el.querySelectorAll("[data-anchor]"));
+  }
+  function captureAnchor(el) {
+    const view = el.getBoundingClientRect();
+    const still = [], moving = [];
+    for (const r of anchoredRows(el)) {
+      const b = r.getBoundingClientRect();
+      if (b.bottom <= view.top)
+        continue;
+      if (b.top >= view.bottom)
+        break;
+      (r.getAttribute("data-moving") ? moving : still).push({ key: r.getAttribute("data-anchor"), top: b.top - view.top });
+    }
+    return still.concat(moving);
+  }
+  function restoreAnchor(el, anchor) {
+    if (!anchor || !anchor.length)
+      return false;
+    const byKey = new Map(anchoredRows(el).map((r) => [r.getAttribute("data-anchor"), r]));
+    const a = anchor.find((x) => byKey.has(x.key));
+    if (!a)
+      return false;
+    const delta = byKey.get(a.key).getBoundingClientRect().top - el.getBoundingClientRect().top - a.top;
+    if (delta)
+      el.scrollTop += delta;
+    return true;
+  }
+  function settleScroll(el, { follow, anchor, prepend }) {
+    if (prepend && el.scrollHeight !== prepend.h) {
+      if (!restoreAnchor(el, anchor))
+        el.scrollTop = prepend.top + (el.scrollHeight - prepend.h);
+      return "prepend";
+    }
+    if (follow) {
+      el.scrollTop = el.scrollHeight;
+      return "bottom";
+    }
+    return restoreAnchor(el, anchor) ? "held" : "none";
+  }
+  function isWma(name) {
+    return /\.wma$/i.test(String(name || ""));
+  }
+  function wmaErrorKey(code) {
+    return code === -7 ? "wmaTooLong" : "wmaError";
+  }
   var actions_default = {
     version: 1,
     scope: "assistant",
@@ -1308,6 +1883,23 @@
           required: [
             "on"
           ]
+        },
+        confirm: "none",
+        scope: "assistant"
+      },
+      {
+        name: "address",
+        usage: "/address on|off",
+        summary: "Let the people in my groups see my address so they can add me (off until you turn it on). /address alone shows the current state.",
+        summary_zh: "\u7FA4\u91CC\u7684\u4EBA\u80FD\u5426\u770B\u5230\u4F60\u7684\u5730\u5740\u3001\u52A0\u4F60\u4E3A\u597D\u53CB\uFF08\u9ED8\u8BA4\u5173\uFF0C\u6253\u5F00\u540E\u624D\u53EF\u89C1\uFF09\u3002\u53EA\u8F93\u5165 /address \u663E\u793A\u5F53\u524D\u72B6\u6001\u3002",
+        params: {
+          type: "object",
+          properties: {
+            on: {
+              type: "boolean"
+            }
+          },
+          required: []
         },
         confirm: "none",
         scope: "assistant"
@@ -1754,6 +2346,14 @@
       return { ok: false, name: "express", args: parts.slice(1), error: "express-subcommand" };
     }
     return { ok: true, name: head, args: parts.slice(1) };
+  }
+  function parseAddressArgs(args) {
+    const a = (args || []).map((x) => String(x).toLowerCase());
+    if (!a.length)
+      return { show: true };
+    if (a.length === 1 && (a[0] === "on" || a[0] === "off"))
+      return { on: a[0] === "on" };
+    return { error: "usage" };
   }
   function parseFilters(args) {
     const filters = [];
@@ -2236,7 +2836,7 @@ ${tail}`;
       }).finally(() => setBusy(false));
     } }, busy ? T.working || "Working\u2026" : label), /* @__PURE__ */ React.createElement("span", { style: { fontSize: 12, color: "var(--faint)" } }, adopt ? lang === "zh" ? "\u53D6\u6D88\u52FE\u9009\u5373\u4FDD\u6301\u4E3A\u597D\u53CB" : "Untick any you want to keep as a friend" : lang === "zh" ? "\u53D6\u6D88\u52FE\u9009\u53EF\u4FDD\u7559" : "Untick anyone you want to keep"))));
   }
-  function useAssistant({ lang, T, muted, onToggleMute, sound, flash, setAlert, onReloadFriends, onActivity }) {
+  function useAssistant({ lang, T, muted, onToggleMute, sound, flash, setAlert, addressShare, setAddressShare, onReloadFriends, onActivity }) {
     const [thread, setThread] = React.useState(() => [{ day: (/* @__PURE__ */ new Date()).toLocaleDateString() }, asMsg("them", helpText(lang))]);
     const bump = React.useCallback(() => {
       const ts = Date.now();
@@ -2296,6 +2896,7 @@ ${cands.map((c) => `- ${nameOf(c)}`).join("\n")}` : `That matches ${cands.length
 ${cands.map((c) => `- ${nameOf(c)}`).join("\n")}`;
     const notFound = (tok) => lang === "zh" ? `\u6CA1\u6709\u627E\u5230\u597D\u53CB "${tok}"\u3002` : `No friend matches "${tok}".`;
     const handle = React.useCallback(async (text) => {
+      var _a;
       append(asMsg("me", text, { status: "read" }));
       const cmd = parseCommand(text);
       if (!cmd) {
@@ -2446,13 +3047,30 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
             const r = await fetch("/api/express", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((x) => x.json()).catch((e) => ({ ok: false, error: String(e && e.message || e) }));
             return append(asMsg("them", expressReply(cmd.name, r, lang)));
           }
+          case "address": {
+            const want = parseAddressArgs(cmd.args);
+            if (want.error) {
+              return append(asMsg("them", `${lang === "zh" ? "\u7528\u6CD5" : "Usage"}: \`/address on|off\`${lang === "zh" ? "\uFF08\u53EA\u8F93\u5165 `/address` \u663E\u793A\u5F53\u524D\u72B6\u6001\uFF09" : " (`/address` alone shows the state)"}`));
+            }
+            if (!want.show && setAddressShare)
+              setAddressShare(want.on);
+            const r = await fetch("/api/address-sharing", want.show ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ groups: want.on }) }).then((x) => x.json()).catch((e) => ({ ok: false, error: String(e && e.message || e) }));
+            const on = r && r.ok && r.data && typeof r.data.groups === "boolean" ? r.data.groups : want.show ? addressShare === true : want.on;
+            const line = lang === "zh" ? on ? "\u7FA4\u5185\u5730\u5740\u5171\u4EAB\uFF1A**\u5F00**\u3002\u7FA4\u91CC\u7684\u4EBA\u80FD\u770B\u5230\u4F60\u7684\u5730\u5740\uFF0C\u53EF\u4EE5\u52A0\u4F60\u4E3A\u597D\u53CB\u3002" : "\u7FA4\u5185\u5730\u5740\u5171\u4EAB\uFF1A**\u5173**\u3002\u7FA4\u91CC\u7684\u4EBA\u770B\u4E0D\u5230\u4F60\u7684\u5730\u5740\uFF1B\u8F93\u5165 `/address on` \u53EF\u4EE5\u6253\u5F00\u3002" : on ? "Address in groups: **on**. People in your groups can see your address and add you as a friend." : "Address in groups: **off**. People in your groups cannot see your address. Use `/address on` to turn it on.";
+            const note = r && r.ok && ((_a = r.data) == null ? void 0 : _a.live) !== false ? "" : lang === "zh" ? `
+
+*\u5DF2\u4FDD\u5B58\u5728\u672C\u673A\uFF1B\u5F53\u524D\u540E\u7AEF\u8FD8\u4E0D\u80FD\u5E94\u7528\u5B83\uFF08${r && r.error || "\u4E0D\u652F\u6301"}\uFF09\u3002*` : `
+
+*Saved on this device; this backend can't apply it yet (${r && r.error || "not supported"}).*`;
+            return append(asMsg("them", line + note));
+          }
           default:
             return append(asMsg("them", lang === "zh" ? `\u4E0D\u8BA4\u8BC6\u7684\u547D\u4EE4 \`/${cmd.name}\`\u3002\u8F93\u5165 \`/help\` \u770B\u770B\u53EF\u7528\u547D\u4EE4\u3002` : `I don't know \`/${cmd.name}\`. Type \`/help\` for the list.`));
         }
       } catch (e) {
         return append(asMsg("them", lang === "zh" ? `\u51FA\u9519\u4E86\uFF1A${e && e.message || e}` : `That failed: ${e && e.message || e}`));
       }
-    }, [append, lang, muted, onToggleMute, setAlert, onReloadFriends]);
+    }, [append, lang, muted, onToggleMute, setAlert, addressShare, setAddressShare, onReloadFriends]);
     const adoptServicePeers = React.useCallback(async (rows) => {
       const add = rows.map((r) => ({ userid: r.userid, name: r.name, kind: r.kind, role: r.role }));
       let added = 0;
@@ -3026,121 +3644,6 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       return file.name;
     return "pasted-" + stamp + (i ? "-" + (i + 1) : "") + "." + ext.toLowerCase().replace("jpeg", "jpg");
   }
-  var PLATFORM = { ios: "iOS", android: "Android", darwin: "macOS", macos: "macOS", linux: "Linux", win32: "Windows", windows: "Windows", js: "Browser", browser: "Browser", web: "Browser", agent: "Agent" };
-  var clean = (v) => typeof v === "string" && v.trim() ? v.trim() : "";
-  function platformLabel(p) {
-    const v = clean(p);
-    if (!v)
-      return "";
-    return Object.prototype.hasOwnProperty.call(PLATFORM, v.toLowerCase()) ? PLATFORM[v.toLowerCase()] : v;
-  }
-  function osVersionLabel(v) {
-    const s = clean(v);
-    return !s || /^[a-z]+-?$/i.test(s) ? "" : s;
-  }
-  function rspLabel(protocol, notAdvertised2) {
-    if (typeof protocol !== "string")
-      return "";
-    return protocol ? protocol.toUpperCase() : notAdvertised2 || "Not advertised";
-  }
-  var LINK_BASE = { twitter: "https://x.com/", linkedin: "https://www.linkedin.com/in/", github: "https://github.com/" };
-  var shortDate = (ms) => {
-    try {
-      return new Date(ms).toLocaleString(void 0, { dateStyle: "medium", timeStyle: "short" });
-    } catch (e) {
-      return new Date(ms).toLocaleString();
-    }
-  };
-  function friendCardView(friend, prof, T = {}, fmtDate2 = shortDate) {
-    const f = friend || {};
-    const p = prof || {};
-    const name = clean(p.displayName) || clean(f.alias) || clean(f.name);
-    const ens = clean(p.ens) || clean(f.ensClaim) || clean(f.ens);
-    const description = clean(p.description) || clean(f.description);
-    const avatarUrl = clean(p.avatarUrl) || clean(f.avatarUrl) || clean(f.pushedAvatarUrl);
-    const punkId = p.punkId != null ? p.punkId : f.punkId != null ? f.punkId : null;
-    const userid = f.userId || f.id || "";
-    const address = clean(f.address) || clean(p.address);
-    const rows = [];
-    if (friend) {
-      const status = f.online ? T.statusOnline || "Online" : (T.statusOffline || "Offline") + (f.lastSessionAt ? " \xB7 " + (T.lastSeen || "last seen") + " " + fmtDate2(f.lastSessionAt) : "");
-      rows.push({ key: "status", label: T.status || "Status", value: status, online: !!f.online });
-    }
-    if (clean(p.eth))
-      rows.push({ key: "eth", label: "ethereum", value: p.eth, copy: true, head: 8 });
-    if (clean(p.sol))
-      rows.push({ key: "sol", label: "solana", value: p.sol, copy: true, head: 8 });
-    if (userid)
-      rows.push({ key: "userid", label: T.userId || "user id", value: userid, copy: true, head: 10 });
-    if (address && address !== userid)
-      rows.push({ key: "address", label: T.addr || "address", value: address, copy: true, head: 8 });
-    const links = Object.entries(p.links || {}).filter(([, h]) => clean(h)).map(([k, h]) => ({ key: k, label: k, href: (LINK_BASE[k] || "") + h }));
-    const site = clean(f.profileUrl);
-    if (site && !links.some((l) => l.href === site))
-      links.push({ key: "website", label: T.website || "website", href: site });
-    const client = [];
-    if (friend) {
-      const plat = platformLabel(f.platform);
-      if (plat)
-        client.push({ key: "platform", label: T.friendPlatform || "Platform", value: plat });
-      const os = osVersionLabel(f.osVersion);
-      if (os)
-        client.push({ key: "os", label: T.friendOsVersion || "OS version", value: os });
-      const app = clean(f.appVersion);
-      if (app)
-        client.push({ key: "app", label: T.friendAppVersion || "App version", value: app });
-      const rsp = rspLabel(f.rspProtocol, T.friendRspNotAdvertised);
-      if (rsp)
-        client.push({ key: "rsp", label: "RSP", value: rsp });
-    }
-    return { name, ens, description, avatarUrl, punkId, userid, address, rows, links, client };
-  }
-  var safeText = (value, limit, cut) => {
-    if (typeof value !== "string")
-      return "";
-    const text = value.slice(0, 4e3).replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").replace(/[\s\u0000-\u001f\u007f]+/g, " ").trim();
-    if (text.length <= limit)
-      return text;
-    return cut ? Array.from(text).slice(0, limit - 1).join("") + "\u2026" : "";
-  };
-  function parseCGP1(text) {
-    const t = String(text || "").trim();
-    if (!t.startsWith("CGP1 "))
-      return null;
-    let j = null;
-    try {
-      j = JSON.parse(t.slice(5));
-    } catch (e) {
-      return null;
-    }
-    if (!j || j.type !== "carrier_group_message" || j.chat_type !== "group")
-      return null;
-    const origin = j.origin || {};
-    const senderId = origin.userid || origin.friendid || null;
-    const sender = origin.nickname || origin.user_info && origin.user_info.name || (senderId ? senderId.slice(0, 10) : "member");
-    const body = j.message && j.message.text || j.render && j.render.plain || "";
-    const agent = origin.agentnet || {};
-    const info = origin.user_info || {};
-    return {
-      sender,
-      senderId,
-      body: String(body),
-      ts: null,
-      strong: true,
-      file: cgpFile(j.message),
-      platform: safeText(agent.platform, 40),
-      os_version: safeText(agent.os_version, 40),
-      app_version: safeText(agent.app_version, 40),
-      description: safeText(info.description, 200, true)
-    };
-  }
-  function groupSenderLines(grp, T = {}) {
-    T = T || {};
-    const client = friendCardView({ platform: grp.platform, osVersion: grp.os_version, appVersion: grp.app_version }, null, T).client;
-    const values = Object.fromEntries(client.map((row) => [row.key, row.value]));
-    const platform = values.platform === "Browser" ? T.groupBrowser || "Browser" : values.platform === "Agent" ? T.groupAgent || "Agent" : values.platform;
-    return { app: [platform, values.app, values.os].filter(Boolean).join(" \xB7 "), description: grp.description || "" };
-  }
   var PROOF_KEY = { eth: "proof.eth", sol: "proof.sol" };
   var HEAD = "Beagle wallet binding";
   var LINE2 = "I bind this wallet to my Beagle identity.";
@@ -3300,6 +3803,168 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     const action = friend ? "chat" : address ? isGroup ? "join" : "add" : null;
     return { userid, address, isGroup, friend, action };
   }
+  function addressOfUserid(address, userid) {
+    const a = String(address || "").trim();
+    const u = String(userid || "").trim();
+    if (!a || !u || !isCarrierAddress(a))
+      return "";
+    let ab, ub;
+    try {
+      ab = base58Decode(a);
+      ub = base58Decode(u);
+    } catch (e) {
+      return "";
+    }
+    if (ub.length !== 32)
+      return "";
+    for (let i = 0; i < 32; i++)
+      if (ab[i] !== ub[i])
+        return "";
+    return a;
+  }
+  function rememberGroupAddress(book, userid, address) {
+    const ok = addressOfUserid(address, userid);
+    const cur = book || {};
+    if (!ok || cur[userid] === ok)
+      return cur;
+    return { ...cur, [userid]: ok };
+  }
+  function groupSenderAddress(book, userid, relayed) {
+    return addressOfUserid(relayed, userid) || addressOfUserid((book || {})[userid], userid);
+  }
+  var BOOK_KEY = "beagle.groupAddresses";
+  function loadGroupAddressBook() {
+    try {
+      return JSON.parse(localStorage.getItem(BOOK_KEY) || "{}") || {};
+    } catch (e) {
+      return {};
+    }
+  }
+  function saveGroupAddress(userid, address) {
+    try {
+      const book = loadGroupAddressBook();
+      const next = rememberGroupAddress(book, userid, address);
+      if (next !== book)
+        localStorage.setItem(BOOK_KEY, JSON.stringify(next));
+    } catch (e) {
+    }
+  }
+  var PLATFORM = { ios: "iOS", android: "Android", darwin: "macOS", macos: "macOS", linux: "Linux", win32: "Windows", windows: "Windows", js: "Browser", browser: "Browser", web: "Browser", agent: "Agent" };
+  var clean2 = (v) => typeof v === "string" && v.trim() ? v.trim() : "";
+  function platformLabel(p) {
+    const v = clean2(p);
+    if (!v)
+      return "";
+    return Object.prototype.hasOwnProperty.call(PLATFORM, v.toLowerCase()) ? PLATFORM[v.toLowerCase()] : v;
+  }
+  function osVersionLabel(v) {
+    const s = clean2(v);
+    return !s || /^[a-z]+-?$/i.test(s) ? "" : s;
+  }
+  function rspLabel(protocol, notAdvertised2) {
+    if (typeof protocol !== "string")
+      return "";
+    return protocol ? protocol.toUpperCase() : notAdvertised2 || "Not advertised";
+  }
+  var LINK_BASE = { twitter: "https://x.com/", linkedin: "https://www.linkedin.com/in/", github: "https://github.com/" };
+  var shortDate = (ms) => {
+    try {
+      return new Date(ms).toLocaleString(void 0, { dateStyle: "medium", timeStyle: "short" });
+    } catch (e) {
+      return new Date(ms).toLocaleString();
+    }
+  };
+  function friendCardView(friend, prof, T = {}, fmtDate2 = shortDate) {
+    const f = friend || {};
+    const p = prof || {};
+    const name = clean2(p.displayName) || clean2(f.alias) || clean2(f.name);
+    const ens = clean2(p.ens) || clean2(f.ensClaim) || clean2(f.ens);
+    const description = clean2(p.description) || clean2(f.description);
+    const avatarUrl = clean2(p.avatarUrl) || clean2(f.avatarUrl) || clean2(f.pushedAvatarUrl);
+    const punkId = p.punkId != null ? p.punkId : f.punkId != null ? f.punkId : null;
+    const userid = f.userId || f.id || "";
+    const address = clean2(f.address) || clean2(p.address);
+    const rows = [];
+    if (friend) {
+      const status = f.online ? T.statusOnline || "Online" : (T.statusOffline || "Offline") + (f.lastSessionAt ? " \xB7 " + (T.lastSeen || "last seen") + " " + fmtDate2(f.lastSessionAt) : "");
+      rows.push({ key: "status", label: T.status || "Status", value: status, online: !!f.online });
+    }
+    if (clean2(p.eth))
+      rows.push({ key: "eth", label: "ethereum", value: p.eth, copy: true, head: 8 });
+    if (clean2(p.sol))
+      rows.push({ key: "sol", label: "solana", value: p.sol, copy: true, head: 8 });
+    if (userid)
+      rows.push({ key: "userid", label: T.userId || "user id", value: userid, copy: true, head: 10 });
+    if (address && address !== userid)
+      rows.push({ key: "address", label: T.addr || "address", value: address, copy: true, head: 8 });
+    const links = Object.entries(p.links || {}).filter(([, h]) => clean2(h)).map(([k, h]) => ({ key: k, label: k, href: (LINK_BASE[k] || "") + h }));
+    const site = clean2(f.profileUrl);
+    if (site && !links.some((l) => l.href === site))
+      links.push({ key: "website", label: T.website || "website", href: site });
+    const client = [];
+    if (friend) {
+      const plat = platformLabel(f.platform);
+      if (plat)
+        client.push({ key: "platform", label: T.friendPlatform || "Platform", value: plat });
+      const os = osVersionLabel(f.osVersion);
+      if (os)
+        client.push({ key: "os", label: T.friendOsVersion || "OS version", value: os });
+      const app = clean2(f.appVersion);
+      if (app)
+        client.push({ key: "app", label: T.friendAppVersion || "App version", value: app });
+      const rsp = rspLabel(f.rspProtocol, T.friendRspNotAdvertised);
+      if (rsp)
+        client.push({ key: "rsp", label: "RSP", value: rsp });
+    }
+    return { name, ens, description, avatarUrl, punkId, userid, address, rows, links, client };
+  }
+  var safeText = (value, limit, cut) => {
+    if (typeof value !== "string")
+      return "";
+    const text = value.slice(0, 4e3).replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").replace(/[\s\u0000-\u001f\u007f]+/g, " ").trim();
+    if (text.length <= limit)
+      return text;
+    return cut ? Array.from(text).slice(0, limit - 1).join("") + "\u2026" : "";
+  };
+  function parseCGP1(text) {
+    const t = String(text || "").trim();
+    if (!t.startsWith("CGP1 "))
+      return null;
+    let j = null;
+    try {
+      j = JSON.parse(t.slice(5));
+    } catch (e) {
+      return null;
+    }
+    if (!j || j.type !== "carrier_group_message" || j.chat_type !== "group")
+      return null;
+    const origin = j.origin || {};
+    const senderId = origin.userid || origin.friendid || null;
+    const sender = origin.nickname || origin.user_info && origin.user_info.name || (senderId ? senderId.slice(0, 10) : "member");
+    const body = j.message && j.message.text || j.render && j.render.plain || "";
+    const agent = origin.agentnet || {};
+    const info = origin.user_info || {};
+    return {
+      sender,
+      senderId,
+      senderAddress: typeof origin.address === "string" ? origin.address : null,
+      body: String(body),
+      ts: null,
+      strong: true,
+      file: cgpFile(j.message),
+      platform: safeText(agent.platform, 40),
+      os_version: safeText(agent.os_version, 40),
+      app_version: safeText(agent.app_version, 40),
+      description: safeText(info.description, 200, true)
+    };
+  }
+  function groupSenderLines(grp, T = {}) {
+    T = T || {};
+    const client = friendCardView({ platform: grp.platform, osVersion: grp.os_version, appVersion: grp.app_version }, null, T).client;
+    const values = Object.fromEntries(client.map((row) => [row.key, row.value]));
+    const platform = values.platform === "Browser" ? T.groupBrowser || "Browser" : values.platform === "Agent" ? T.groupAgent || "Agent" : values.platform;
+    return { app: [platform, values.app, values.os].filter(Boolean).join(" \xB7 "), description: grp.description || "" };
+  }
   function cleanName(name) {
     return String(name == null ? "" : name).replace(/[\u0000-\u001f\u007f]+/g, "").trim();
   }
@@ -3397,15 +4062,15 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
   function useEnsRecord(userid) {
     const [rec, setRec] = React.useState(() => verifier.peek(userid));
     React.useEffect(() => {
-      let live = true;
+      let live2 = true;
       setRec(verifier.peek(userid));
       if (userid)
         verifier.lookup(userid).then((r) => {
-          if (live)
+          if (live2)
             setRec(r);
         });
       return () => {
-        live = false;
+        live2 = false;
       };
     }, [userid]);
     return rec;
@@ -3442,231 +4107,6 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
   function DkVerifiedName({ userid, name, fallback, T, style, markSize }) {
     const v = useEnsVerdict(userid, name);
     return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("span", { style, title: v.claimed ? v.claimed + " \u2192 " + v.label : void 0 }, v.label || fallback), /* @__PURE__ */ React.createElement(DkEnsMark, { verdict: v, T, size: markSize }));
-  }
-  var AT = "[@\uFF20]";
-  var WORD = "\\p{L}\\p{N}_";
-  function escapeRe(s) {
-    return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  }
-  function clean2(s) {
-    return String(s == null ? "" : s).replace(/[\u0000-\u001f\u007f]+/g, "").trim();
-  }
-  function myMentionNames(me) {
-    const out = [];
-    const add = (s) => {
-      const v = clean2(s);
-      if (v && !out.some((x) => x.toLowerCase() === v.toLowerCase()))
-        out.push(v);
-    };
-    const ens = clean2(me && me.ens);
-    if (ens) {
-      add(/\.beagles\.eth$/i.test(ens) ? ens : ens + ".beagles.eth");
-      add(ens.replace(/\.beagles\.eth$/i, ""));
-    }
-    add(me && me.name);
-    return out;
-  }
-  function groupMessageBody(text) {
-    const t = String(text == null ? "" : text);
-    if (t.startsWith("CGP1 ")) {
-      try {
-        const j = JSON.parse(t.slice(5));
-        const msg = j && j.message || {};
-        const o = j && j.origin || {};
-        const body = typeof msg.text === "string" ? msg.text : j.render && j.render.plain || "";
-        return {
-          body: stripGroupTs(body).body.trim(),
-          sender: clean2(o.nickname || o.user_info && o.user_info.name || "") || null,
-          senderId: o.userid || o.friendid || null
-        };
-      } catch (e) {
-      }
-    }
-    const relay = parseGroupRelay(t);
-    return relay ? { body: relay.body, sender: clean2(relay.sender), senderId: null } : { body: stripGroupTs(t).body.trim(), sender: null, senderId: null };
-  }
-  function looksLikeGroupText(text) {
-    const t = String(text == null ? "" : text);
-    if (t.startsWith("CGP1 "))
-      return true;
-    const { body, ts } = stripGroupTs(t);
-    return !!ts && !!splitGroupSender(body.trim());
-  }
-  function mentionsName(body, names) {
-    const text = String(body == null ? "" : body);
-    if (!/[@＠]/.test(text))
-      return false;
-    for (const n of names || []) {
-      const name = clean2(n);
-      if (!name)
-        continue;
-      const re = new RegExp(
-        `(^|[^${WORD}.@\uFF20])${AT}${escapeRe(name)}(?:\\.beagles\\.eth)?(?=$|[^${WORD}\\-.]|\\.(?![${WORD}]))`,
-        "iu"
-      );
-      if (re.test(text))
-        return true;
-    }
-    return false;
-  }
-  function messageMentionsMe(text, names) {
-    if (!names || !names.length)
-      return false;
-    return mentionsName(groupMessageBody(text).body, names);
-  }
-  function mentionQuery(value, caret) {
-    const v = String(value == null ? "" : value);
-    const end = caret == null ? v.length : Math.min(caret, v.length);
-    const head = v.slice(0, end);
-    const m = /(^|\s)([@＠])([^\s@＠]*)$/u.exec(head);
-    if (!m)
-      return null;
-    return { start: end - m[3].length - 1, end, query: m[3] };
-  }
-  function applyMention(value, q, name) {
-    const v = String(value == null ? "" : value);
-    const ins = "@" + clean2(name) + " ";
-    const rest = v.slice(q.end).replace(/^\s+/, "");
-    return { value: v.slice(0, q.start) + ins + rest, caret: q.start + ins.length };
-  }
-  function memberCandidates(rows, { myUserId = "", myNames = [], roster = null } = {}) {
-    const mine = new Set(myNames.map((n) => n.toLowerCase()));
-    const seen = /* @__PURE__ */ new Map();
-    for (let i = (rows || []).length - 1; i >= 0; i--) {
-      const r = rows[i];
-      if (!r || r.day || r.from === "me" || r.dir === "out")
-        continue;
-      let sender = null, senderId = null;
-      if (r.file && r.origin) {
-        sender = clean2(r.origin.nickname) || null;
-        senderId = r.origin.userid || null;
-      } else if (typeof r.text === "string") {
-        ({ sender, senderId } = groupMessageBody(r.text));
-      }
-      if (!sender && !senderId)
-        continue;
-      if (senderId && senderId === myUserId)
-        continue;
-      if (sender && mine.has(sender.toLowerCase()))
-        continue;
-      const key = senderId || "name:" + sender.toLowerCase();
-      if (!seen.has(key))
-        seen.set(key, { key, sender: sender || senderId.slice(0, 10), senderId });
-    }
-    const listed = rosterMembers(roster).filter((m) => !mine.has(m.name.toLowerCase()));
-    if (!listed.length)
-      return [...seen.values()];
-    const seenList = [...seen.values()];
-    const used = /* @__PURE__ */ new Set();
-    const fromRoster = (m) => {
-      const hit = seenList.find((c) => !used.has(c.key) && c.sender && sameMemberName(m.name, c.sender));
-      if (hit)
-        used.add(hit.key);
-      return { key: "member:" + m.index, sender: hit ? hit.sender : m.name, senderId: hit ? hit.senderId : null, online: m.online };
-    };
-    const online = listed.filter((m) => m.online).map(fromRoster);
-    const offline = listed.filter((m) => !m.online).map(fromRoster);
-    const rest = seenList.filter((c) => !used.has(c.key));
-    return [...online, ...rest, ...offline];
-  }
-  function sameMemberName(listed, seen) {
-    const a = listed.toLowerCase(), b = seen.toLowerCase();
-    if (a === b)
-      return true;
-    return a.endsWith("\u2026") && a.length > 4 && b.startsWith(a.slice(0, -1));
-  }
-  var LIST_HEAD_RE = /^Members (\d+)\s*[\u2013-]\s*(\d+) of (\d+) \((\d+) online\)[ \t]*$/;
-  var LIST_LINE_RE = /^-[ \t]+(\d+):[ \t](.*?)([ \t]\(online\))?[ \t]*$/;
-  function parseMemberList(text) {
-    const t = String(text == null ? "" : text).replace(/\0+$/, "").replace(/\r\n?/g, "\n").trim();
-    if (!t.startsWith("Members ") || stripGroupTs(t).ts)
-      return null;
-    const lines = t.split("\n");
-    const h = LIST_HEAD_RE.exec(lines[0].trim());
-    if (!h)
-      return null;
-    const first = +h[1], last = +h[2], total = +h[3], online = +h[4];
-    if (first < 1 || last < first || last > total)
-      return null;
-    const members = [];
-    for (const line of lines.slice(1)) {
-      const m = LIST_LINE_RE.exec(line.trim());
-      if (!m)
-        continue;
-      const name = clean2(m[2]);
-      if (!name || name === "(no name)")
-        continue;
-      members.push({ index: +m[1], name, online: !!m[3] });
-    }
-    return members.length ? { first, last, total, online, members } : null;
-  }
-  function mergeRoster(prev, rows) {
-    let roster = prev && prev.members ? { total: prev.total || 0, members: { ...prev.members } } : null;
-    for (const r of rows || []) {
-      if (!r || r.day || r.file || r.from === "me" || r.dir === "out" || typeof r.text !== "string")
-        continue;
-      const page = parseMemberList(r.text);
-      if (!page)
-        continue;
-      const whole = page.first === 1 && page.last === page.total;
-      roster = { total: page.total, members: whole || !roster ? {} : roster.members };
-      for (const m of page.members)
-        roster.members[m.index] = { name: m.name, online: m.online };
-    }
-    return roster;
-  }
-  function rosterMembers(roster) {
-    if (!roster || !roster.members)
-      return [];
-    return Object.entries(roster.members).map(([k, v]) => ({ index: +k, name: clean2(v && v.name), online: !!(v && v.online) })).filter((m) => Number.isFinite(m.index) && m.name).sort((a, b) => a.index - b.index);
-  }
-  function mentionInsertName(member, record) {
-    const reg = record && typeof record.name === "string" ? clean2(record.name) : "";
-    if (reg)
-      return reg.replace(/\.beagles\.eth$/i, "");
-    return clean2(member && member.sender);
-  }
-  function filterCandidates(cands, query) {
-    const q = String(query || "").toLowerCase();
-    if (!q)
-      return cands;
-    return cands.filter((c) => [c.insert, c.sender].some((s) => String(s || "").toLowerCase().includes(q)));
-  }
-  function knownMemberNames(rows, roster) {
-    const names = /* @__PURE__ */ new Set();
-    for (const m of rosterMembers(roster)) {
-      if (!m.name.endsWith("\u2026"))
-        names.add(m.name.toLowerCase());
-    }
-    for (const r of rows || []) {
-      if (!r || r.day || r.from === "me" || r.dir === "out")
-        continue;
-      if (r.file && r.origin && r.origin.nickname) {
-        names.add(clean2(r.origin.nickname).toLowerCase());
-        continue;
-      }
-      if (typeof r.text !== "string")
-        continue;
-      const { sender } = groupMessageBody(r.text);
-      if (sender)
-        names.add(sender.toLowerCase());
-    }
-    names.delete("");
-    return names;
-  }
-  function parseGroupLine(text, known) {
-    const relay = parseGroupRelay(text);
-    if (relay)
-      return relay;
-    if (!known || !known.size)
-      return null;
-    const t = String(text == null ? "" : text).trim();
-    if (t.startsWith("CGP1 "))
-      return null;
-    const split = splitGroupSender(stripGroupTs(t).body.trim());
-    if (!split || !known.has(clean2(split.sender).toLowerCase()))
-      return null;
-    return { sender: split.sender, body: split.body.trim(), ts: null };
   }
   var dkAudioCtx = null;
   function dkAudio() {
@@ -3785,6 +4225,9 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
   }
   function useIncomingAlerts({ T, peers, requests, loaded, activeId, sound = true, flash = true, muted, isProtocol }) {
     const prev = React.useRef(null);
+    const progressSeen = React.useRef(/* @__PURE__ */ new Map());
+    const live2 = React.useRef({});
+    live2.current = { T, activeId, sound, flash };
     const mutedRef = React.useRef(/* @__PURE__ */ new Set());
     mutedRef.current = new Set(muted || []);
     React.useEffect(() => dkUnlockAudioOnGesture(), []);
@@ -3816,13 +4259,23 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
           continue;
         const dir = p.lastDir || (String(p.lastMsg || "").startsWith("you: ") ? "out" : "in");
         const quiet = typeof isProtocol === "function" && lastIsProtocol(p, isProtocol);
-        byId.set(p.id, { ts: p.lastTs || 0, dir, quiet });
+        const progress = quiet ? null : lastProgress(p);
+        byId.set(p.id, { ts: p.lastTs || 0, dir, quiet, run: progress && progressRun(progress) });
       }
       const reqIds = new Set((requests || []).map((r) => r.id));
       const was = prev.current;
       prev.current = { byId, reqIds };
-      if (!was)
+      const seenOf = (id) => {
+        if (!progressSeen.current.has(id))
+          progressSeen.current.set(id, /* @__PURE__ */ new Map());
+        return progressSeen.current.get(id);
+      };
+      if (!was) {
+        for (const [id, cur] of byId)
+          if (cur.run)
+            noteRun(seenOf(id), cur.run, cur.ts);
         return;
+      }
       let msgs = 0, elsewhere = 0, reqs = 0, loud = 0, loudElsewhere = 0;
       for (const [id, cur] of byId) {
         if (cur.dir !== "in" || !cur.ts)
@@ -3830,8 +4283,27 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
         if (cur.quiet)
           continue;
         const old = was.byId.get(id);
-        if (old ? cur.ts <= old.ts : Date.now() - cur.ts > 3e4)
+        if (old ? cur.ts <= old.ts : Date.now() - cur.ts > 3e4) {
+          if (cur.run)
+            noteRun(seenOf(id), cur.run, cur.ts);
           continue;
+        }
+        if (cur.run && old) {
+          const seen = seenOf(id);
+          shouldAnnounce(historyPager(dkGet, id), old.ts, cur.ts, seen, typeof isProtocol === "function" ? isProtocol : void 0).then((yes) => {
+            noteRun(seen, cur.run, cur.ts);
+            if (!yes)
+              return;
+            const now = live2.current, looking2 = dkLooking();
+            if (now.sound && !mutedRef.current.has(id) && !(looking2 && id === now.activeId))
+              dkChime("message");
+            if (now.flash && !looking2)
+              dkFlashStart(now.T && now.T.alertMsg || "New message", 1);
+          });
+          continue;
+        }
+        if (cur.run)
+          noteRun(seenOf(id), cur.run, cur.ts);
         msgs += 1;
         if (id !== activeId)
           elsewhere += 1;
@@ -3936,6 +4408,8 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     const prev = React.useRef(null);
     const groups = React.useRef(/* @__PURE__ */ new Set());
     const inFlight = React.useRef(/* @__PURE__ */ new Set());
+    const readUpTo = React.useRef(/* @__PURE__ */ new Map());
+    const progressSeen = React.useRef(/* @__PURE__ */ new Map());
     const Tref = React.useRef(T);
     Tref.current = T;
     const soundRef = React.useRef(sound);
@@ -3966,6 +4440,12 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
         now.set(p.id, p.lastTs || 0);
         if (looksLikeGroupText(p.lastMsg))
           groups.current.add(p.id);
+        const progress = was ? null : lastProgress(p);
+        if (progress) {
+          const seen = /* @__PURE__ */ new Map();
+          noteRun(seen, progressRun(progress), p.lastTs || 0);
+          progressSeen.current.set(p.id, seen);
+        }
       }
       prev.current = now;
       if (!was || !mwNames.length)
@@ -3979,21 +4459,22 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
           continue;
         if (p.lastDir === "out")
           continue;
-        if (inFlight.current.has(p.id))
+        if (inFlight.current.has(p.id)) {
+          now.set(p.id, since);
           continue;
+        }
         inFlight.current.add(p.id);
-        dkGet("/api/chat-history?peer=" + encodeURIComponent(p.id) + "&limit=60").then((d) => {
-          const rows = (d && d.chats && d.chats[p.id] || []).filter((m) => m && m.dir !== "out" && (m.ts || 0) > since);
-          const hits = rows.filter((m) => !m.file && messageMentionsMe(m.text, mwNames));
-          if (!hits.length)
+        if (!progressSeen.current.has(p.id))
+          progressSeen.current.set(p.id, /* @__PURE__ */ new Map());
+        mentionSince(historyPager(dkGet, p.id), Math.max(since, readUpTo.current.get(p.id) || 0), progressSeen.current.get(p.id), mwNames).then(({ hit, upTo }) => {
+          readUpTo.current.set(p.id, upTo);
+          if (!hit)
             return;
-          const last = hits[hits.length - 1];
           const reading = p.id === activeId && typeof document !== "undefined" && document.visibilityState === "visible" && document.hasFocus();
           if (!reading)
-            flagMention(p.id, last.ts);
-          const g = groupMessageBody(last.text);
+            flagMention(p.id, hit.ts);
           if (!reading)
-            mwNotify(Tref.current, p.alias || "", g.sender, g.body, p.id);
+            mwNotify(Tref.current, p.alias || "", hit.sender, hit.body, p.id);
           if (soundRef.current && !reading && mutedRef.current.has(p.id))
             dkChime("message");
         }).catch(() => {
@@ -4635,7 +5116,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     );
   }
   function DkGreetingMsg({ m, peer, T }) {
-    return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", justifyContent: "flex-start", alignItems: "flex-end", gap: 8, margin: "3px 0 10px" } }, /* @__PURE__ */ React.createElement(DkAvatar, { peer, size: 24, radius: 6, dot: false }), /* @__PURE__ */ React.createElement("div", { style: {
+    return /* @__PURE__ */ React.createElement("div", { "data-anchor": m.id || void 0, style: { display: "flex", justifyContent: "flex-start", alignItems: "flex-end", gap: 8, margin: "3px 0 10px" } }, /* @__PURE__ */ React.createElement(DkAvatar, { peer, size: 24, radius: 6, dot: false }), /* @__PURE__ */ React.createElement("div", { style: {
       maxWidth: "75%",
       padding: "8px 12px",
       borderRadius: 12,
@@ -5067,6 +5548,103 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     }
     return html || dkHtmlEscape(src);
   }
+  var activeWma = null;
+  function DkAudio({ name, src, T }) {
+    const wma = isWma(name);
+    const [wav, setWav] = React.useState(null);
+    const [error, setError] = React.useState(null);
+    const [loading, setLoading] = React.useState(false);
+    const audio = React.useRef(null);
+    const session = React.useRef(null);
+    React.useEffect(() => () => {
+      if (session.current)
+        session.current();
+    }, [src]);
+    function start() {
+      if (loading)
+        return;
+      if (activeWma)
+        activeWma();
+      let worker, objectUrl, live2 = true;
+      const release = () => {
+        if (!live2)
+          return;
+        live2 = false;
+        if (worker)
+          worker.terminate();
+        if (objectUrl)
+          URL.revokeObjectURL(objectUrl);
+        setWav(null);
+        setLoading(false);
+        if (activeWma === release)
+          activeWma = null;
+        if (session.current === release)
+          session.current = null;
+      };
+      activeWma = session.current = release;
+      setError(null);
+      setLoading(true);
+      try {
+        worker = new Worker("/vendor/beaglewma/worker.mjs", { type: "module" });
+        worker.onmessage = ({ data }) => {
+          worker.terminate();
+          worker = null;
+          if (!live2)
+            return;
+          setLoading(false);
+          if (data.code !== 0 || !data.wav) {
+            setError(wmaErrorKey(data.code));
+            return;
+          }
+          objectUrl = URL.createObjectURL(new Blob([data.wav], { type: "audio/wav" }));
+          setWav(objectUrl);
+        };
+        worker.onerror = () => {
+          if (live2) {
+            worker.terminate();
+            worker = null;
+            setLoading(false);
+            setError("wmaError");
+          }
+        };
+        fetch(src).then((response) => {
+          if (!response.ok)
+            throw new Error("fetch");
+          return response.arrayBuffer();
+        }).then((bytes) => {
+          if (live2 && worker)
+            worker.postMessage({ bytes }, [bytes]);
+        }).catch(() => {
+          if (live2 && worker) {
+            worker.terminate();
+            worker = null;
+            setLoading(false);
+            setError("wmaError");
+          }
+        });
+      } catch {
+        setLoading(false);
+        setError("wmaError");
+      }
+    }
+    React.useEffect(() => {
+      if (wav && audio.current)
+        audio.current.play().catch(() => {
+        });
+    }, [wav]);
+    if (!wma)
+      return /* @__PURE__ */ React.createElement("audio", { src, controls: true, style: { width: "100%", maxWidth: "100%" } });
+    return /* @__PURE__ */ React.createElement("div", { style: { width: "100%", maxWidth: "100%" } }, /* @__PURE__ */ React.createElement("div", { style: { position: "relative" } }, /* @__PURE__ */ React.createElement("audio", { ref: audio, src: wav || void 0, controls: true, style: { width: "100%", maxWidth: "100%" } }), !wav && /* @__PURE__ */ React.createElement(
+      "button",
+      {
+        type: "button",
+        onClick: start,
+        "aria-label": T && T.wmaPlay || "Play",
+        disabled: loading,
+        style: { position: "absolute", left: 0, top: 0, width: 54, height: "100%", opacity: 0, cursor: "pointer" }
+      }
+    )), error && /* @__PURE__ */ React.createElement("span", { role: "status", style: { fontSize: 12, color: "var(--text)" } }, T && T[error] || (error === "wmaTooLong" ? "This audio is too long to play." : "This audio cannot be played.")));
+  }
   function dkGroupParse(text, known) {
     const cgp = parseCGP1(text);
     if (cgp)
@@ -5079,14 +5657,47 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
   function DkGroupSender({ grp, T, avatar, noNameLookup }) {
     const lookupName = noNameLookup && !grp.senderId ? null : grp.sender;
     const [open, setOpen] = React.useState(false);
+    const [up, setUp] = React.useState(false);
+    const toggle = (e) => {
+      const box = e.currentTarget.getBoundingClientRect();
+      setUp(window.innerHeight - box.bottom < 340 && box.top > 340);
+      setOpen((v) => !v);
+    };
     const [busy, setBusy] = React.useState(false);
     const [done, setDone] = React.useState(null);
     const [showProf, setShowProf] = React.useState(false);
     const seed = grp.senderId || grp.sender;
     const lines = groupSenderLines(grp, T);
+    const relayed = React.useMemo(() => grp.senderId ? groupSenderAddress(loadGroupAddressBook(), grp.senderId, grp.senderAddress) : "", [grp.senderId, grp.senderAddress]);
+    React.useEffect(() => {
+      if (relayed && grp.senderAddress)
+        saveGroupAddress(grp.senderId, relayed);
+    }, [relayed, grp.senderId, grp.senderAddress]);
+    const [addr, setAddr] = React.useState(void 0);
+    React.useEffect(() => {
+      setAddr(relayed || void 0);
+    }, [relayed, grp.senderId]);
+    React.useEffect(() => {
+      if (!open || !grp.senderId || addr !== void 0 || relayed)
+        return;
+      let dead = false;
+      fetch(`/api/ens-profile?userid=${encodeURIComponent(grp.senderId)}`).then((r) => r.json()).then((d) => {
+        var _a;
+        if (!dead)
+          setAddr(addressOfUserid((_a = d == null ? void 0 : d.profile) == null ? void 0 : _a.address, grp.senderId));
+      }).catch(() => {
+        if (!dead)
+          setAddr("");
+      });
+      return () => {
+        dead = true;
+      };
+    }, [open, grp.senderId, addr, relayed]);
     const addFriend = () => {
+      if (!addressOfUserid(addr, grp.senderId))
+        return;
       setBusy(true);
-      fetch("/api/add", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address: grp.senderId }) }).then((r) => r.json()).then((r) => setDone(r.ok ? T && T.addSent || "request sent" : r.error || "failed")).catch((e) => setDone(String(e && e.message || e))).finally(() => setBusy(false));
+      fetch("/api/add", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address: addr }) }).then((r) => r.json()).then((r) => setDone(r.ok ? T && T.addSent || "request sent" : r.error || "failed")).catch((e) => setDone(String(e && e.message || e))).finally(() => setBusy(false));
     };
     return /* @__PURE__ */ React.createElement("span", { style: {
       position: "relative",
@@ -5098,7 +5709,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     } }, /* @__PURE__ */ React.createElement(
       "button",
       {
-        onClick: () => setOpen((v) => !v),
+        onClick: toggle,
         title: grp.sender,
         style: { display: "inline-flex", alignItems: "center", gap: 5, background: "none", border: "none", padding: 0, cursor: "pointer" }
       },
@@ -5106,7 +5717,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     ), open && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("span", { onClick: () => setOpen(false), style: { position: "fixed", inset: 0, zIndex: 40 } }), /* @__PURE__ */ React.createElement("span", { style: {
       position: "absolute",
       left: 0,
-      top: avatar ? 28 : 20,
+      [up ? "bottom" : "top"]: avatar ? 28 : 20,
       zIndex: 50,
       width: 240,
       padding: 12,
@@ -5117,11 +5728,12 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       display: "flex",
       flexDirection: "column",
       gap: 8
-    } }, /* @__PURE__ */ React.createElement("span", { style: { display: "flex", alignItems: "center", gap: 8 } }, /* @__PURE__ */ React.createElement(DkEnsAvatar, { userid: grp.senderId, name: lookupName, fallbackSeed: seed, size: 34, radius: 8 }), /* @__PURE__ */ React.createElement(DkVerifiedName, { userid: grp.senderId, name: grp.sender, T, style: { fontFamily: "var(--mono)", fontSize: 12.5, fontWeight: 700, color: "var(--text)", wordBreak: "break-all" } })), grp.senderId ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(Mono, { size: 10.5, dim: true, copy: grp.senderId, title: grp.senderId }, shortKey2(grp.senderId, 12, 8)), lines.app && /* @__PURE__ */ React.createElement("span", { "data-testid": "group-sender-app", style: { fontFamily: "var(--ui)", fontSize: 11.5, color: "var(--dim)", lineHeight: 1.45, overflowWrap: "anywhere" } }, lines.app), lines.description && /* @__PURE__ */ React.createElement("span", { "data-testid": "group-sender-description", style: { fontFamily: "var(--ui)", fontSize: 11.5, color: "var(--dim)", lineHeight: 1.45, overflowWrap: "anywhere" } }, lines.description), /* @__PURE__ */ React.createElement(
+    } }, /* @__PURE__ */ React.createElement("span", { style: { display: "flex", alignItems: "center", gap: 8 } }, /* @__PURE__ */ React.createElement(DkEnsAvatar, { userid: grp.senderId, name: lookupName, fallbackSeed: seed, size: 34, radius: 8 }), /* @__PURE__ */ React.createElement(DkVerifiedName, { userid: grp.senderId, name: grp.sender, T, style: { fontFamily: "var(--mono)", fontSize: 12.5, fontWeight: 700, color: "var(--text)", wordBreak: "break-all" } })), grp.senderId ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(Mono, { size: 10.5, dim: true, copy: grp.senderId, title: grp.senderId }, shortKey2(grp.senderId, 12, 8)), lines.app && /* @__PURE__ */ React.createElement("span", { "data-testid": "group-sender-app", style: { fontFamily: "var(--ui)", fontSize: 11.5, color: "var(--dim)", lineHeight: 1.45, overflowWrap: "anywhere" } }, lines.app), lines.description && /* @__PURE__ */ React.createElement("span", { "data-testid": "group-sender-description", style: { fontFamily: "var(--ui)", fontSize: 11.5, color: "var(--dim)", lineHeight: 1.45, overflowWrap: "anywhere" } }, lines.description), addressOfUserid(addr, grp.senderId) && /* @__PURE__ */ React.createElement(
       "button",
       {
         onClick: addFriend,
         disabled: busy || !!done,
+        "data-testid": "group-sender-add",
         style: {
           padding: "6px 10px",
           borderRadius: 8,
@@ -5135,7 +5747,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
         }
       },
       done || (T && T.add || "Add friend")
-    ), /* @__PURE__ */ React.createElement(
+    ), addr === "" && !done && /* @__PURE__ */ React.createElement("span", { "data-testid": "group-sender-no-address", style: { fontFamily: "var(--ui)", fontSize: 11.5, color: "var(--dim)", lineHeight: 1.45 } }, T && T.groupSenderNoAddr || "Their address isn't known. Ask them for their contact card."), /* @__PURE__ */ React.createElement(
       "button",
       {
         onClick: () => {
@@ -5588,14 +6200,14 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     const mine = m.from === "me";
     const nativeMedia = !m.file ? nativeMediaFromText(m.text) : null;
     const grp = isGroup && m.dir !== "out" && !m.file && !nativeMedia ? dkGroupParse(m.text, knownMembers) : null;
-    const fileSender = !mine && m.file && m.origin && (m.origin.userid || m.origin.nickname) ? { sender: m.origin.nickname || (m.origin.userid || "").slice(0, 10), senderId: m.origin.userid || null } : null;
-    const mediaSender = nativeMedia && nativeMedia.sender ? parseCGP1(m.text) || { sender: nativeMedia.sender, senderId: nativeMedia.senderId || null } : null;
+    const fileSender = !mine && m.file && m.origin && (m.origin.userid || m.origin.nickname) ? { sender: m.origin.nickname || (m.origin.userid || "").slice(0, 10), senderId: m.origin.userid || null, senderAddress: m.origin.address || null } : null;
+    const mediaSender = nativeMedia && nativeMedia.sender ? parseCGP1(m.text) || { sender: nativeMedia.sender, senderId: nativeMedia.senderId || null, senderAddress: nativeMedia.senderAddress || null } : null;
     const grpSender = grp || fileSender || mediaSender;
-    const msgSrc = stripFence((grp ? grp.body : m.text) || "");
+    const msgSrc = stripFence((m.progress ? readableText(m) : grp ? readableText({ text: grp.body }) : readableText(m)) || "");
     const payCard = !m.file && !nativeMedia ? parse(msgSrc) : null;
     const shownSrc = hasFence2(msgSrc) ? sentence(msgSrc) : msgSrc;
     const read = window.ChatComponents ? window.ChatComponents.readMessage(shownSrc || "") : { text: shownSrc, form: null, interaction: null };
-    const cardButtons = !mine && !m.file && !grp && !nativeMedia && isOwnCard(m.text) ? parseButtons(m.text) : [];
+    const cardButtons = !mine && !m.file && !grp && !nativeMedia && isOwnCard(m.text) ? parseButtons(readableText(m)) : [];
     const [tappedCard, setTappedCard] = React.useState(null);
     const cardPick = cardChosen != null ? cardChosen : tappedCard;
     const submitted = read.form && answered ? answered.get(read.form.custom_id) : null;
@@ -5607,7 +6219,9 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     return /* @__PURE__ */ React.createElement(
       "div",
       {
-        onClick: selMode ? () => onToggleSel(m.id) : void 0,
+        onClick: selMode ? () => onToggleSel(rowKey(m)) : void 0,
+        "data-anchor": rowKey(m) || void 0,
+        "data-moving": m.progress ? "1" : void 0,
         "data-mention": mentionsMe ? "1" : void 0,
         style: {
           display: "flex",
@@ -5704,7 +6318,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
           style: mediaBtnStyle
         },
         /* @__PURE__ */ React.createElement(Icon, { name: "maximize", size: 16, stroke: 2, color: "#fff" })
-      ))), rtcFile.media === "audio" && /* @__PURE__ */ React.createElement("audio", { src: rtcFile.url, controls: true, style: { width: "100%" } }), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, padding: "0 2px" } }, /* @__PURE__ */ React.createElement("span", { style: { flex: 1, minWidth: 0, fontFamily: "var(--mono)", fontSize: 11, color: "var(--faint)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, rtcFile.name), /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 11, color: "var(--faint)", flexShrink: 0 } }, dkFileSize(rtcFile.size)), /* @__PURE__ */ React.createElement("a", { href: rtcFile.url, download: rtcFile.name, title: "download", style: { display: "inline-flex", flexShrink: 0 } }, /* @__PURE__ */ React.createElement(Icon, { name: "download", size: 15, stroke: 2, color: "var(--accent)" })))) : m.file ? /* @__PURE__ */ React.createElement(
+      ))), rtcFile.media === "audio" && /* @__PURE__ */ React.createElement(DkAudio, { name: rtcFile.name, src: rtcFile.url, T }), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, padding: "0 2px" } }, /* @__PURE__ */ React.createElement("span", { style: { flex: 1, minWidth: 0, fontFamily: "var(--mono)", fontSize: 11, color: "var(--faint)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, rtcFile.name), /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 11, color: "var(--faint)", flexShrink: 0 } }, dkFileSize(rtcFile.size)), /* @__PURE__ */ React.createElement("a", { href: rtcFile.url, download: rtcFile.name, title: "download", style: { display: "inline-flex", flexShrink: 0 } }, /* @__PURE__ */ React.createElement(Icon, { name: "download", size: 15, stroke: 2, color: "var(--accent)" })))) : m.file ? /* @__PURE__ */ React.createElement(
         React.Fragment,
         null,
         fileSender && /* @__PURE__ */ React.createElement(DkGroupSender, { grp: fileSender, T }),
@@ -5774,7 +6388,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
               style: mediaBtnStyle
             },
             /* @__PURE__ */ React.createElement(Icon, { name: "maximize", size: 16, stroke: 2, color: "#fff" })
-          ))), m.file.media === "audio" && m.file.voice && /* @__PURE__ */ React.createElement("span", { style: { display: "inline-flex", alignItems: "center", gap: 6, padding: "0 2px", fontFamily: "var(--ui)", fontSize: 12, color: "var(--dim)" } }, /* @__PURE__ */ React.createElement(Icon, { name: "mic", size: 14, stroke: 2, color: "var(--accent)" }), T && T.voiceMessage || "Voice message", m.file.durationMs ? " \xB7 " + formatDuration(m.file.durationMs) : ""), m.file.media === "audio" && /* @__PURE__ */ React.createElement("audio", { src: dkFileUrl(m.file.name), controls: true, style: { width: "100%" } }), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, padding: "0 2px" } }, /* @__PURE__ */ React.createElement("span", { style: { flex: 1, minWidth: 0, fontFamily: "var(--mono)", fontSize: 11, color: "var(--faint)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, m.file.name), /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 11, color: "var(--faint)", flexShrink: 0 } }, m.file.size), onReveal && /* @__PURE__ */ React.createElement(
+          ))), m.file.media === "audio" && m.file.voice && /* @__PURE__ */ React.createElement("span", { style: { display: "inline-flex", alignItems: "center", gap: 6, padding: "0 2px", fontFamily: "var(--ui)", fontSize: 12, color: "var(--dim)" } }, /* @__PURE__ */ React.createElement(Icon, { name: "mic", size: 14, stroke: 2, color: "var(--accent)" }), T && T.voiceMessage || "Voice message", m.file.durationMs ? " \xB7 " + formatDuration(m.file.durationMs) : ""), m.file.media === "audio" && /* @__PURE__ */ React.createElement(DkAudio, { name: m.file.name, src: dkFileUrl(m.file.name), T }), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, padding: "0 2px" } }, /* @__PURE__ */ React.createElement("span", { style: { flex: 1, minWidth: 0, fontFamily: "var(--mono)", fontSize: 11, color: "var(--faint)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, m.file.name), /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 11, color: "var(--faint)", flexShrink: 0 } }, m.file.size), onReveal && /* @__PURE__ */ React.createElement(
             "button",
             {
               title: T.revealInFinder || "Show in file manager",
@@ -5928,7 +6542,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
             }
           }
         }
-      ) : nativeMedia.kind === "audio" ? /* @__PURE__ */ React.createElement("audio", { controls: true, src: nativeMedia.url, style: { maxWidth: "100%" } }) : nativeMedia.kind === "video" ? /* @__PURE__ */ React.createElement("video", { controls: true, src: nativeMedia.url, style: { maxWidth: "100%", borderRadius: 12, border: "1px solid var(--line)" } }) : /* @__PURE__ */ React.createElement(
+      ) : nativeMedia.kind === "audio" ? /* @__PURE__ */ React.createElement(DkAudio, { name: nativeMedia.name, src: nativeMedia.url, T }) : nativeMedia.kind === "video" ? /* @__PURE__ */ React.createElement("video", { controls: true, src: nativeMedia.url, style: { maxWidth: "100%", borderRadius: 12, border: "1px solid var(--line)" } }) : /* @__PURE__ */ React.createElement(
         "a",
         {
           href: nativeMedia.url,
@@ -5976,7 +6590,18 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
           lineHeight: 1.4,
           letterSpacing: -0.1,
           wordBreak: "break-word"
-        } }, /* @__PURE__ */ React.createElement(MarkdownText, { text: read.text, onNameCard })));
+        } }, /* @__PURE__ */ React.createElement(MarkdownText, { text: read.text, onNameCard }), m.progress && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 7, minWidth: 130 } }, /* @__PURE__ */ React.createElement(
+          "div",
+          {
+            role: "progressbar",
+            "aria-label": T.progress || "Progress",
+            "aria-valuemin": 0,
+            "aria-valuemax": m.progress.total,
+            "aria-valuenow": m.progress.done,
+            style: { height: 4, borderRadius: 4, background: "var(--line)", overflow: "hidden" }
+          },
+          /* @__PURE__ */ React.createElement("div", { style: { height: "100%", width: 100 * m.progress.done / m.progress.total + "%", background: "var(--accent)" } })
+        ), /* @__PURE__ */ React.createElement("div", { style: { marginTop: 3, color: "var(--dim)", fontSize: 11 } }, m.progress.done, " ", T.progressOf || "of", " ", m.progress.total))));
       })(), read.form && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 6 } }, /* @__PURE__ */ React.createElement(DkChatForm, { form: read.form, submitted, peer, onSubmit: onFormSubmit })), cardButtons.length > 0 && /* @__PURE__ */ React.createElement(
         DkCardButtons,
         {
@@ -6166,29 +6791,21 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
         return next;
       });
     };
-    const cardChosen = React.useMemo(() => cardAnswers(thread, (r) => r.id || r, cardTaps), [thread, cardTaps]);
+    const cardChosen = React.useMemo(() => cardAnswers(thread.map((m) => m && m.from !== "me" && typeof m.text === "string" && m.text.includes("[progress key=") ? { ...m, text: readableText(m) } : m), (r) => r.id || r, cardTaps), [thread, cardTaps]);
     const scrollToBottom = () => {
       const el = scrollRef.current;
       if (el)
         el.scrollTop = el.scrollHeight;
     };
+    const anchorRef = React.useRef(null);
+    const anchorPeerRef = React.useRef(peer.id);
     const updateFollowScroll = () => {
       const el = scrollRef.current;
       if (!el)
         return;
       followScrollRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+      anchorRef.current = followScrollRef.current ? null : captureAnchor(el);
     };
-    React.useLayoutEffect(() => {
-      const el = scrollRef.current;
-      const pre = prependRef.current;
-      if (pre && el && el.scrollHeight !== pre.h) {
-        el.scrollTop = pre.top + (el.scrollHeight - pre.h);
-        prependRef.current = null;
-        return;
-      }
-      if (followScrollRef.current)
-        scrollToBottom();
-    }, [peer.id, thread]);
     React.useEffect(() => {
       prependRef.current = null;
       setEarlierBusy(false);
@@ -6197,8 +6814,10 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       const el = scrollRef.current;
       if (!onLoadEarlier || earlierBusy)
         return;
-      if (el)
+      if (el) {
         prependRef.current = { h: el.scrollHeight, top: el.scrollTop };
+        anchorRef.current = captureAnchor(el);
+      }
       followScrollRef.current = false;
       setEarlierBusy(true);
       Promise.resolve(onLoadEarlier()).finally(() => setEarlierBusy(false));
@@ -6307,12 +6926,23 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
         window.alert(msg);
       }).finally(() => clearBusy(id));
     };
-    const doDelete = (ids) => {
-      ids = ids.filter(Boolean);
-      if (!ids.length)
+    const doDelete = async (keys) => {
+      const plan = deletePlan(thread, keys, { hidden, known: knownMembers });
+      let ids = plan.ids;
+      if (!ids.length && !plan.runs.length)
         return;
-      if (!window.confirm(ids.length === 1 ? T.delete1 || "Delete this message and its file?" : (T.deleteN || "Delete {n} selected?").replace("{n}", ids.length)))
+      if (!window.confirm(plan.count === 1 ? T.delete1 || "Delete this message and its file?" : (T.deleteN || "Delete {n} selected?").replace("{n}", plan.count)))
         return;
+      if (plan.runs.length) {
+        try {
+          ids = await allRunIds(historyPager(dkGet, peer.id), plan, { known: knownMembers });
+        } catch (e) {
+          showFlash("err", T.progressDeleteFailed || "Could not load the full run. Try again.");
+          return;
+        }
+        if (!ids.length)
+          return;
+      }
       setHidden((h) => {
         const n = new Set(h);
         ids.forEach((i) => n.add(i));
@@ -6351,21 +6981,34 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       }
     }, [rosterKey, isGroup, roster]);
     const knownMembers = React.useMemo(() => isGroup ? knownMemberNames(threadProp || [], roster) : null, [isGroup, threadProp, roster]);
+    const shown = React.useMemo(() => collapseProtocol(foldProgress(thread, { hidden, known: knownMembers, keepPlain: true }), isProtocol || (() => false), lang).filter((m) => m.day || m.protocol || !hidden.has(m.id)), [thread, hidden, knownMembers, isProtocol, lang]);
+    React.useLayoutEffect(() => {
+      const el = scrollRef.current;
+      if (!el)
+        return;
+      const same = anchorPeerRef.current === peer.id;
+      anchorPeerRef.current = peer.id;
+      const follow = !same || followScrollRef.current;
+      const how = settleScroll(el, { follow, anchor: same ? anchorRef.current : null, prepend: same ? prependRef.current : null });
+      if (how === "prepend")
+        prependRef.current = null;
+      anchorRef.current = follow ? null : captureAnchor(el);
+    }, [peer.id, thread, hidden]);
     const members = React.useMemo(() => isGroup ? memberCandidates(threadProp || [], { myUserId: mentionUserId(), myNames: mentionNames(), roster }) : [], [isGroup, threadProp, roster]);
     React.useEffect(() => {
       if (!mq)
         return void 0;
-      let live = true;
+      let live2 = true;
       for (const mm of members) {
         if (mm.senderId && ensVerifier.peek(mm.senderId) === void 0) {
           ensVerifier.lookup(mm.senderId).then(() => {
-            if (live)
+            if (live2)
               bumpEns((n) => n + 1);
           });
         }
       }
       return () => {
-        live = false;
+        live2 = false;
       };
     }, [!!mq, members]);
     const mCands = mq ? filterCandidates(members.map((mm) => ({ ...mm, insert: mentionInsertName(mm, mm.senderId ? ensVerifier.peek(mm.senderId) : null) })), mq.query).slice(0, 200) : [];
@@ -6714,7 +7357,7 @@ ${peer.address}`
         fontSize: 12.5,
         color: "var(--text)"
       } }, /* @__PURE__ */ React.createElement(Icon, { name: "alert", size: 13, stroke: 2.2, color: "var(--danger)" }), /* @__PURE__ */ React.createElement("span", { style: { flex: 1, minWidth: 0 } }, dkNotFriendText(T, peer) + (T.notFriendSep || ". ") + (T.notFriendUnreachable || "Messages can't reach them.") + (T.notFriendJoin != null ? T.notFriendJoin : " "), /* @__PURE__ */ React.createElement("span", { style: { color: "var(--dim)" } }, T.notFriendAsk || "Ask them to add you as a friend again.")), onShareMe && /* @__PURE__ */ React.createElement(Btn, { size: "sm", icon: "share", onClick: onShareMe }, T.notFriendShare || "Share my address")),
-      /* @__PURE__ */ React.createElement("div", { ref: scrollRef, onScroll: updateFollowScroll, style: { flex: 1, overflow: "auto", padding: phone ? "12px 10px" : "18px 22px", WebkitOverflowScrolling: "touch" } }, /* @__PURE__ */ React.createElement("div", { style: { maxWidth: 1200, margin: "0 auto" } }, hasEarlier && /* @__PURE__ */ React.createElement("div", { style: { display: "flex", justifyContent: "center", margin: "4px 0 10px" } }, /* @__PURE__ */ React.createElement(Btn, { size: "sm", onClick: loadEarlier, disabled: earlierBusy }, earlierBusy ? T.loadingEarlier || "Loading\u2026" : T.loadEarlier || "Load earlier messages")), collapseProtocol(thread, isProtocol || (() => false), lang).filter((m) => m.day || m.protocol || !hidden.has(m.id)).map((m, i) => m.day ? /* @__PURE__ */ React.createElement("div", { key: i, style: { display: "flex", justifyContent: "center", margin: "14px 0" } }, /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 10.5, fontWeight: 600, color: "var(--faint)", background: "var(--chip)", padding: "3px 10px", borderRadius: 999 } }, m.day)) : m.protocol ? /* @__PURE__ */ React.createElement("div", { key: m.id || i, style: { display: "flex", justifyContent: "center", margin: "4px 0" } }, /* @__PURE__ */ React.createElement("span", { title: m.text, style: {
+      /* @__PURE__ */ React.createElement("div", { ref: scrollRef, onScroll: updateFollowScroll, style: { flex: 1, overflow: "auto", padding: phone ? "12px 10px" : "18px 22px", WebkitOverflowScrolling: "touch" } }, /* @__PURE__ */ React.createElement("div", { style: { maxWidth: 1200, margin: "0 auto" } }, hasEarlier && /* @__PURE__ */ React.createElement("div", { style: { display: "flex", justifyContent: "center", margin: "4px 0 10px" } }, /* @__PURE__ */ React.createElement(Btn, { size: "sm", onClick: loadEarlier, disabled: earlierBusy }, earlierBusy ? T.loadingEarlier || "Loading\u2026" : T.loadEarlier || "Load earlier messages")), shown.map((m, i) => m.day ? /* @__PURE__ */ React.createElement("div", { key: i, style: { display: "flex", justifyContent: "center", margin: "14px 0" } }, /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 10.5, fontWeight: 600, color: "var(--faint)", background: "var(--chip)", padding: "3px 10px", borderRadius: 999 } }, m.day)) : m.protocol ? /* @__PURE__ */ React.createElement("div", { key: m.id || i, "data-anchor": m.id, style: { display: "flex", justifyContent: "center", margin: "4px 0" } }, /* @__PURE__ */ React.createElement("span", { title: m.text, style: {
         fontFamily: "var(--mono)",
         fontSize: 10.5,
         color: "var(--faint)",
@@ -6725,7 +7368,7 @@ ${peer.address}`
       } }, m.line)) : /* @__PURE__ */ React.createElement(
         Msg,
         {
-          key: m.id || i,
+          key: rowKey(m) || i,
           m,
           peer,
           peers,
@@ -6756,11 +7399,11 @@ ${peer.address}`
           },
           busy: m.id ? fileBusy[m.id] : void 0,
           selMode,
-          selected: sel.has(m.id),
+          selected: sel.has(rowKey(m)),
           onToggleSel: toggleSel
         }
       )))),
-      selMode && /* @__PURE__ */ React.createElement("div", { style: { flexShrink: 0, borderTop: "1px solid var(--line)", padding: "10px 16px", background: "var(--panel)", display: "flex", alignItems: "center", gap: 10 } }, /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 12, color: "var(--faint)" } }, sel.size, " ", T.selected || "selected"), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }), /* @__PURE__ */ React.createElement(Btn, { size: "sm", onClick: () => {
+      selMode && /* @__PURE__ */ React.createElement("div", { style: { flexShrink: 0, borderTop: "1px solid var(--line)", padding: "10px 16px", background: "var(--panel)", display: "flex", alignItems: "center", gap: 10 } }, /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 12, color: "var(--faint)" } }, selectedMessages(shown, sel, hidden).length, " ", T.selected || "selected"), /* @__PURE__ */ React.createElement("div", { style: { flex: 1 } }), /* @__PURE__ */ React.createElement(Btn, { size: "sm", onClick: () => {
         setSelMode(false);
         setSel(/* @__PURE__ */ new Set());
       } }, T.cancel || "Cancel"), /* @__PURE__ */ React.createElement(Btn, { size: "sm", tone: "danger", icon: "trash", onClick: () => doDelete([...sel]) }, T.delete || "Delete")),
@@ -7137,7 +7780,7 @@ ${peer.address}`
     React.useEffect(() => {
       if (!userid)
         return void 0;
-      let live = true;
+      let live2 = true;
       const load = (force) => {
         const c = dkPlusCache.get(userid);
         if (c && !force && Date.now() - c.at < DK_PLUS_FRESH_MS) {
@@ -7148,7 +7791,7 @@ ${peer.address}`
           const prev = dkPlusCache.get(userid);
           const next = s || (prev ? prev.status : null);
           dkPlusCache.set(userid, { at: Date.now(), status: next });
-          if (live)
+          if (live2)
             setStatus(next);
         });
       };
@@ -7160,7 +7803,7 @@ ${peer.address}`
       document.addEventListener("visibilitychange", onFront);
       window.addEventListener("focus", onFront);
       return () => {
-        live = false;
+        live2 = false;
         document.removeEventListener("visibilitychange", onFront);
         window.removeEventListener("focus", onFront);
       };
@@ -7562,7 +8205,7 @@ ${peer.address}`
     const kvRow = (label, value, head = 8) => /* @__PURE__ */ React.createElement("div", { style: rowS, key: label }, /* @__PURE__ */ React.createElement("span", { style: lbl }, label), /* @__PURE__ */ React.createElement("span", { title: value, style: { flex: 1, minWidth: 0, fontFamily: "var(--mono)", fontSize: 11.5, color: "var(--dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, shortKey2(value, head, 6)), /* @__PURE__ */ React.createElement(CopyBtn, { value, copiedText: T.copied, copyFailedText: T.copyFailed, copyTitle: T.copy }));
     const add = () => {
       setAddState("busy");
-      fetch("/api/add", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address: view.address }) }).then((r) => r.json()).then((r) => setAddState(r.ok !== false ? "sent" : r.error || T.addFailed || "failed")).catch((e) => setAddState(String(e && e.message || e)));
+      fetch("/api/add", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address: view.address }) }).then((r) => r.json()).then((r) => setAddState(r.ok !== false ? "sent" : r.code === "address_unknown" && T.addressUnknown || r.error || T.addFailed || "failed")).catch((e) => setAddState(String(e && e.message || e)));
     };
     return /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column" } }, /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 12.5, color: "var(--faint)", paddingBottom: 10, lineHeight: 1.5 } }, view.friend ? T.cardIsFriend || "Already in your chats." : T.cardNoEns || "No beagles.eth name registered."), card && card.description && /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 12.5, color: "var(--dim)", paddingBottom: 10, lineHeight: 1.5 } }, card.description), view.userid && kvRow(T.userId || "user id", view.userid, 10), view.address && kvRow(T.addr || "address", view.address), !isMe && view.action && /* @__PURE__ */ React.createElement("div", { style: { ...rowS, justifyContent: "flex-end", gap: 8 } }, view.action === "chat" ? onMessage && /* @__PURE__ */ React.createElement("button", { onClick: onMessage, style: cta }, T.openChat || "Open chat") : addState === "sent" ? /* @__PURE__ */ React.createElement(Tag, { tone: "accent" }, T.dirSent || "requested") : addState && addState !== "busy" ? /* @__PURE__ */ React.createElement("span", { title: addState, style: { fontFamily: "var(--ui)", fontSize: 11.5, color: "var(--warn, #f59e0b)" } }, T.addFailed || "failed") : /* @__PURE__ */ React.createElement("button", { onClick: add, disabled: addState === "busy", style: { ...cta, opacity: addState === "busy" ? 0.6 : 1 } }, addState === "busy" ? "\u2026" : view.action === "join" ? T.joinGroup || "Join group" : T.dirAdd || "Add")));
   }
@@ -7586,11 +8229,16 @@ ${peer.address}`
     const recommendTo = (p) => {
       const prof2 = st.prof || {};
       const fc = friend ? friendCardView(friend, st.prof, T) : null;
+      const recAddress = fc && fc.address || prof2.address || "";
+      if (!recAddress) {
+        setRecState((s) => ({ ...s, [p.id]: T.pubRecNoAddr || "address unknown" }));
+        return;
+      }
       const text = dkEncodeBeagleContact({
         name: fc && fc.name || prof2.displayName || fallbackName || "",
         ens: fc && fc.ens || prof2.ens || "",
         userid,
-        address: fc && fc.address || prof2.address || "",
+        address: recAddress,
         avatar: fc && fc.avatarUrl || prof2.avatarUrl || "",
         description: fc && fc.description || prof2.description || ""
       });
@@ -7599,7 +8247,7 @@ ${peer.address}`
     };
     const addFriend = (address) => {
       setAddState("busy");
-      fetch("/api/add", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address }) }).then((r) => r.json()).then((r) => setAddState(r.ok !== false ? "sent" : r.error || T.addFailed || "failed")).catch((e) => setAddState(String(e && e.message || e)));
+      fetch("/api/add", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address }) }).then((r) => r.json()).then((r) => setAddState(r.ok !== false ? "sent" : r.code === "address_unknown" && T.addressUnknown || r.error || T.addFailed || "failed")).catch((e) => setAddState(String(e && e.message || e)));
     };
     React.useEffect(() => {
       let dead = false;
@@ -7649,6 +8297,15 @@ ${peer.address}`
         {
           onClick: openRecommend,
           style: { ...cta, border: "1px solid var(--line)", background: "transparent", color: "var(--text)" }
+        },
+        T.pubRecommend || "Recommend"
+      ), !isMe && isFriend && !cardAddress && !st.loading && /* @__PURE__ */ React.createElement(
+        "button",
+        {
+          disabled: true,
+          "data-testid": "recommend-no-address",
+          title: T.pubRecNoAddr || "",
+          style: { ...cta, border: "1px solid var(--line)", background: "transparent", color: "var(--faint)", cursor: "not-allowed", opacity: 0.6 }
         },
         T.pubRecommend || "Recommend"
       ), isFriend && onMessage && /* @__PURE__ */ React.createElement(
@@ -8964,8 +9621,8 @@ ${peer.address}`
     }
   }
   function dkStaticCallTurn() {
-    const live = dkTurnOnly(DK_LIVE_ICE_SERVERS);
-    return live.length ? live : dkTurnOnly(DK_FALLBACK_ICE_SERVERS);
+    const live2 = dkTurnOnly(DK_LIVE_ICE_SERVERS);
+    return live2.length ? live2 : dkTurnOnly(DK_FALLBACK_ICE_SERVERS);
   }
   var dkCallTurnSource = /* @__PURE__ */ (() => {
     let current = [];
@@ -10432,6 +11089,7 @@ ${peer.address}`
     webm: "video/webm",
     mov: "video/quicktime",
     m4v: "video/mp4",
+    wma: "audio/x-ms-wma",
     mp3: "audio/mpeg",
     m4a: "audio/mp4",
     wav: "audio/wav",
@@ -10857,6 +11515,7 @@ ${peer.address}`
       addSending: "sending friend-request\u2026",
       addSent: "friend-request sent \u2014 delivered when they\u2019re online; appears here once they accept",
       addFailed: "could not send",
+      addressUnknown: "Their address isn't known yet. Ask them for their contact card or address, or their beagles.eth name.",
       requests: "Friend requests",
       accept: "accept",
       reject: "reject",
@@ -10885,6 +11544,7 @@ ${peer.address}`
       friendsSettings: "Friends",
       autoAcceptLabel: "Auto-accept friend requests",
       autoAcceptSub: "Off: requests wait in the sidebar for your approval.",
+      groupSenderNoAddr: "Their address isn't known, so they can't be added from here. Ask them for their contact card or beagles.eth name.",
       groupSenderUnknown: "The group relays only this display name. Register Beagle as a group agent (/agent add <beagle address> in the group) to receive full member identities you can add as friends.",
       assistantSub: "Local \xB7 APP",
       loadEarlier: "Load earlier messages",
@@ -10976,6 +11636,7 @@ ${peer.address}`
       nameCard: "name card",
       pubMessage: "Message",
       pubRecommend: "Recommend",
+      pubRecNoAddr: "Can't recommend yet: their address isn't known.",
       pubRecTitle: "send this card to\u2026",
       pubRecSent: "sent \u2713",
       updTitle: "Update available",
@@ -11033,6 +11694,9 @@ ${peer.address}`
       verDaemon: "daemon",
       verChannel: "channel",
       verInstalledHint: "installed on disk \u2014 restart the daemon so it can report what it is actually running",
+      progress: "Progress",
+      progressOf: "of",
+      progressDeleteFailed: "Could not load the full run. Try again.",
       copy: "Copy",
       copied: "Copied",
       copyFailed: "Copy failed",
@@ -11052,6 +11716,9 @@ ${peer.address}`
       mute: "mute",
       unmute: "unmute",
       speaker: "speaker",
+      wmaError: "This audio cannot be played.",
+      wmaTooLong: "This audio is too long to play.",
+      wmaPlay: "Play",
       toVideo: "video",
       audioOnly: "audio",
       endCall: "end",
@@ -11122,6 +11789,7 @@ ${peer.address}`
       addSending: "\u6B63\u5728\u53D1\u9001\u597D\u53CB\u8BF7\u6C42\u2026",
       addSent: "\u597D\u53CB\u8BF7\u6C42\u5DF2\u53D1\u9001 \u2014 \u5BF9\u65B9\u4E0A\u7EBF\u540E\u9001\u8FBE\uFF0C\u63A5\u53D7\u540E\u51FA\u73B0\u5728\u5217\u8868",
       addFailed: "\u53D1\u9001\u5931\u8D25",
+      addressUnknown: "\u8FD8\u4E0D\u77E5\u9053\u5BF9\u65B9\u7684\u5730\u5740\u3002\u8BF7\u5411\u5BF9\u65B9\u8981\u540D\u7247\u6216\u5730\u5740\uFF0C\u6216\u8005 beagles.eth \u540D\u5B57\u3002",
       requests: "\u597D\u53CB\u8BF7\u6C42",
       accept: "\u63A5\u53D7",
       reject: "\u62D2\u7EDD",
@@ -11150,6 +11818,7 @@ ${peer.address}`
       friendsSettings: "\u597D\u53CB",
       autoAcceptLabel: "\u81EA\u52A8\u63A5\u53D7\u597D\u53CB\u8BF7\u6C42",
       autoAcceptSub: "\u5173\u95ED\u540E\uFF0C\u597D\u53CB\u8BF7\u6C42\u4F1A\u7B49\u5F85\u4F60\u5728\u4FA7\u8FB9\u680F\u624B\u52A8\u786E\u8BA4\u3002",
+      groupSenderNoAddr: "\u8FD8\u4E0D\u77E5\u9053\u5BF9\u65B9\u7684\u5730\u5740,\u65E0\u6CD5\u5728\u8FD9\u91CC\u6DFB\u52A0\u3002\u8BF7\u5411\u5BF9\u65B9\u8981\u540D\u7247\u6216 beagles.eth \u540D\u5B57\u3002",
       groupSenderUnknown: "\u7FA4\u670D\u52A1\u53EA\u8F6C\u53D1\u4E86\u663E\u793A\u540D\uFF0C\u62FF\u4E0D\u5230\u8BE5\u6210\u5458\u7684\u5B8C\u6574\u8EAB\u4EFD\u3002\u5728\u7FA4\u91CC\u6267\u884C /agent add <beagle \u5730\u5740> \u628A Beagle \u6CE8\u518C\u4E3A\u7FA4 agent \u540E\uFF0C\u5373\u53EF\u6536\u5230\u5B8C\u6574\u8EAB\u4EFD\u5E76\u4E00\u952E\u52A0\u597D\u53CB\u3002",
       assistantSub: "\u672C\u673A \xB7 APP",
       loadEarlier: "\u52A0\u8F7D\u66F4\u65E9\u7684\u6D88\u606F",
@@ -11241,6 +11910,7 @@ ${peer.address}`
       nameCard: "\u540D\u7247",
       pubMessage: "\u53D1\u6D88\u606F",
       pubRecommend: "\u63A8\u8350",
+      pubRecNoAddr: "\u6682\u65F6\u65E0\u6CD5\u63A8\u8350\uFF1A\u8FD8\u4E0D\u77E5\u9053\u5BF9\u65B9\u7684\u5730\u5740\u3002",
       pubRecTitle: "\u628A\u540D\u7247\u53D1\u9001\u7ED9\u2026",
       pubRecSent: "\u5DF2\u53D1\u9001 \u2713",
       updTitle: "\u53D1\u73B0\u65B0\u7248\u672C",
@@ -11298,6 +11968,9 @@ ${peer.address}`
       verDaemon: "\u5B88\u62A4\u8FDB\u7A0B",
       verChannel: "\u901A\u9053",
       verInstalledHint: "\u8FD9\u662F\u78C1\u76D8\u4E0A\u5DF2\u5B89\u88C5\u7684\u7248\u672C\uFF1B\u91CD\u542F\u5B88\u62A4\u8FDB\u7A0B\u540E\u624D\u80FD\u663E\u793A\u5B83\u771F\u6B63\u8FD0\u884C\u7684\u7248\u672C",
+      progress: "\u8FDB\u5EA6",
+      progressOf: "/",
+      progressDeleteFailed: "\u65E0\u6CD5\u52A0\u8F7D\u5B8C\u6574\u8FDB\u5EA6\uFF0C\u8BF7\u91CD\u8BD5\u3002",
       copy: "\u590D\u5236",
       copied: "\u5DF2\u590D\u5236",
       copyFailed: "\u590D\u5236\u5931\u8D25",
@@ -11319,6 +11992,9 @@ ${peer.address}`
       mute: "\u9759\u97F3",
       unmute: "\u53D6\u6D88\u9759\u97F3",
       speaker: "\u626C\u58F0\u5668",
+      wmaError: "\u65E0\u6CD5\u64AD\u653E\u6B64\u97F3\u9891\u3002",
+      wmaTooLong: "\u97F3\u9891\u592A\u957F\uFF0C\u65E0\u6CD5\u64AD\u653E\u3002",
+      wmaPlay: "\u64AD\u653E",
       toVideo: "\u89C6\u9891",
       audioOnly: "\u8BED\u97F3",
       endCall: "\u6302\u65AD",
@@ -11666,7 +12342,7 @@ ${peer.address}`
     const mutedIds = Array.isArray(t.alertMuted) ? t.alertMuted : [];
     const onToggleMute = (id) => setTweak("alertMuted", mutedIds.includes(id) ? mutedIds.filter((x) => x !== id) : mutedIds.concat(id));
     const isProtocol = React.useMemo(() => protocolTest(hostIsProtocolMessage), []);
-    const protocolFix = useProtocolTails(peers, isProtocol, !!hostIsProtocolMessage);
+    const protocolFix = useProtocolTails(peers, isProtocol, true);
     useIncomingAlerts({
       T,
       peers,
@@ -11688,8 +12364,22 @@ ${peer.address}`
       sound: t.alertSound !== false,
       flash: t.alertFlash !== false,
       setAlert: (which, on) => setTweak(which === "sound" ? "alertSound" : "alertFlash", on),
+      // /address on|off: kept here like /sound, and by the backend (it puts it
+      // on the wire). Hidden until switched on.
+      addressShare: t.shareAddressGroups === true,
+      setAddressShare: (on) => setTweak("shareAddressGroups", on),
       onReloadFriends: () => data.refresh()
     });
+    React.useEffect(() => {
+      if (typeof t.shareAddressGroups !== "boolean")
+        return;
+      fetch("/api/address-sharing", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ groups: t.shareAddressGroups })
+      }).catch(() => {
+      });
+    }, [t.shareAddressGroups]);
     const callCtl = useCallController(me.userId, (peerId, video, direction) => {
       const text = `WebRTC ${video ? "video" : "audio"} call: ${direction}`;
       dkApi.logLocal(peerId, direction === "outgoing" ? "out" : "in", text).then(() => {
@@ -11835,6 +12525,8 @@ ${peer.address}`
         return Promise.resolve({ ok: false, error: T.needProfile || "set your name first" });
       }
       return dkApi.add(address.trim()).then(async (r) => {
+        if (r && r.code === "address_unknown")
+          r = { ...r, error: T.addressUnknown || r.error };
         if (r && r.ok !== false && hint && hint.userid && hint.name) {
           try {
             await dkApi.alias(hint.userid, hint.name);

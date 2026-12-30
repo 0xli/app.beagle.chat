@@ -1,0 +1,4 @@
+This decoder uses FFmpeg n7.1.1, licensed under the GNU Lesser General Public License, version 2.1 or later
+(LICENSE.LGPL-2.1.txt). FFmpeg was built from unmodified source, https://github.com/FFmpeg/FFmpeg/tree/n7.1.1, with
+source/build-wasm.sh; the few lines around it are in source/src. The decoder is a separate module (beaglewma.mjs,
+beaglewma.wasm): build it yourself with that script and put your files in their place.
