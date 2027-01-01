@@ -1466,6 +1466,7 @@
       text: m.text,
       file: m.file ? {
         name: m.file.name,
+        displayName: m.file.displayName || m.file.name,
         size: dkFileSize(m.file.size),
         dir: m.dir,
         media: dkFileMediaKind(m.file.name),
@@ -1730,6 +1731,82 @@
     DK_ME_FALLBACK,
     dkCopy
   });
+  var CALL_END_STATES = /* @__PURE__ */ new Set(["noAnswer", "unreachable", "failed", "busy", "declined", "elsewhere"]);
+  var CALL_END_LINGER_MS = 3500;
+  var EN = {
+    calling: "calling\u2026",
+    remoteRinging: "ringing\u2026",
+    connecting: "connecting\u2026",
+    reconnecting: "reconnecting\u2026",
+    noAnswer: "No answer",
+    cantReach: "Can't reach {name}",
+    callFailed: "Call failed",
+    busy: "Busy",
+    declined: "Declined",
+    answeredElsewhere: "Answered elsewhere"
+  };
+  function str(T, key) {
+    return T && T[key] || EN[key];
+  }
+  function callStateLabel(state, T, name) {
+    switch (state) {
+      case "ringing":
+        return str(T, "calling");
+      case "remoteRinging":
+      case "remoteOnline":
+        return str(T, "remoteRinging");
+      case "connecting":
+        return str(T, "connecting");
+      case "disconnected":
+        return str(T, "reconnecting");
+      case "noAnswer":
+        return str(T, "noAnswer");
+      case "unreachable":
+        return str(T, "cantReach").replace("{name}", name || "");
+      case "failed":
+        return str(T, "callFailed");
+      case "busy":
+        return str(T, "busy");
+      case "declined":
+        return str(T, "declined");
+      case "elsewhere":
+        return str(T, "answeredElsewhere");
+      default:
+        return state || "";
+    }
+  }
+  function callStateTone(state) {
+    if (state === "connected")
+      return "ok";
+    if (CALL_END_STATES.has(state))
+      return "danger";
+    return "warn";
+  }
+  function endStateFor(reason, error) {
+    if (reason === "noAnswer" || reason === "unreachable" || reason === "busy" || reason === "declined")
+      return reason;
+    if (reason === "failed")
+      return "failed";
+    if (error)
+      return error.sendFailed ? "unreachable" : "failed";
+    return null;
+  }
+  function parseCallRow(text) {
+    const m = /^WebRTC (audio|video) call: (incoming|outgoing|missed|called|failed)$/.exec(String(text || ""));
+    return m ? { kind: m[1], direction: m[2] } : null;
+  }
+  function missedCallText(kind, T) {
+    const video = kind === "video";
+    return {
+      label: T && (video ? T.missedVideoCall : T.missedAudioCall) || (video ? "Missed video call" : "Missed voice call"),
+      action: T && T.callBack || "Call back"
+    };
+  }
+  function pushedCallText(direction, name, T) {
+    if (direction === "failed")
+      return T && T.couldntConnect || "Couldn't connect";
+    return (T && T.personCalled || "{name} called").replace("{name}", name || "");
+  }
   var isInbound = (m) => !!m && m.dir !== "out" && m.from !== "me" && m.kind !== "friend-request";
   var runOf = (m, known2) => {
     const p = messageProgress(m, known2);
@@ -4266,6 +4343,48 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
   function claimsBeaglesName(name) {
     return /\.beagles\.eth$/i.test(cleanName(name));
   }
+  var BASE58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+  function carrierBytes(value) {
+    if (typeof value !== "string" || !value || value.length > 60)
+      return null;
+    const bytes = [0];
+    for (const char of value) {
+      let carry = BASE58.indexOf(char);
+      if (carry < 0)
+        return null;
+      for (let i = 0; i < bytes.length; i++) {
+        carry += bytes[i] * 58;
+        bytes[i] = carry & 255;
+        carry = Math.floor(carry / 256);
+      }
+      while (carry) {
+        bytes.push(carry & 255);
+        carry = Math.floor(carry / 256);
+      }
+    }
+    let zeros = 0;
+    while (zeros < value.length && value[zeros] === "1")
+      zeros++;
+    if (bytes.length === 1 && bytes[0] === 0)
+      bytes.pop();
+    return [...new Array(zeros).fill(0), ...bytes.reverse()];
+  }
+  function nameOwnedBy(record, userid) {
+    const texts = record == null ? void 0 : record.texts;
+    const owner = texts == null ? void 0 : texts.carrierUserId;
+    if (owner != null)
+      return typeof userid === "string" && !!userid && owner === userid;
+    const address = carrierBytes(texts == null ? void 0 : texts.carrierAddress);
+    const key = carrierBytes(userid);
+    if (!address || address.length !== 38 || !key || key.length !== 32)
+      return false;
+    let a = 0, b = 0;
+    for (let i = 0; i < 36; i += 2) {
+      a ^= address[i];
+      b ^= address[i + 1];
+    }
+    return a === address[36] && b === address[37] && key.every((byte, i) => byte === address[i]);
+  }
   function ensVerdict(shown, record) {
     const label = cleanName(shown);
     const out = { label, mark: false, hint: null, claimed: null };
@@ -4315,8 +4434,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
           return void 0;
         if (!j || typeof j.name !== "string" || !j.name)
           return null;
-        const owner = j.texts && j.texts.carrierUserId;
-        if (owner && owner !== userid)
+        if (!nameOwnedBy(j, userid))
           return null;
         return { name: j.name, displayName: j.texts && j.texts.displayName || null };
       } catch (e) {
@@ -4886,7 +5004,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
   var NONZERO_RE = /[1-9]/;
   var HTTP_RE = /^https?:/i;
   var SCHEME = "solana:";
-  var BASE58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+  var BASE582 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
   var MD_LINK_SRC = "\\[([^\\]\\n]*)\\]\\([" + WS + "]*(solana:[^" + WS + "()<>\"'`]+)[" + WS + "]*\\)";
   var BARE_LINK_SRC = "solana:[^" + WS + "()<>\\[\\]\"'`]+";
   function javaTrim(s) {
@@ -5097,7 +5215,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     let leadingZeros = 0;
     let leading = true;
     for (let i = 0; i < s.length; i++) {
-      let carry = BASE58.indexOf(s.charAt(i));
+      let carry = BASE582.indexOf(s.charAt(i));
       if (carry < 0)
         return false;
       if (leading && carry === 0)
@@ -5489,7 +5607,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
       textOverflow: "ellipsis",
       flex: 1,
       minWidth: 0
-    } }, mentioned && /* @__PURE__ */ React.createElement("span", { style: { color: "var(--danger)", fontWeight: 700, marginRight: 4 } }, T && T.mentionYou || "[@ you]"), dkRowPreview(row.preview, T)))), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4, flexShrink: 0 } }, /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 10.5, color: "var(--faint)" } }, row.lastTime), peer.app ? null : row.unread ? /* @__PURE__ */ React.createElement(Unread, { n: row.unread }) : peer.pending ? /* @__PURE__ */ React.createElement(Icon, { name: "clock", size: 11, stroke: 2.2, color: "var(--warn, #d29922)", title: "friend request pending" }) : /* @__PURE__ */ React.createElement(StatusDot, { online: peer.online })));
+    } }, mentioned && /* @__PURE__ */ React.createElement("span", { style: { color: "var(--danger)", fontWeight: 700, marginRight: 4 } }, T && T.mentionYou || "[@ you]"), dkRowPreview(row.preview, T, row.alias || row.name || shortKey2(row.userId || "", 8, 4))))), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4, flexShrink: 0 } }, /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 10.5, color: "var(--faint)" } }, row.lastTime), peer.app ? null : row.unread ? /* @__PURE__ */ React.createElement(Unread, { n: row.unread }) : peer.pending ? /* @__PURE__ */ React.createElement(Icon, { name: "clock", size: 11, stroke: 2.2, color: "var(--warn, #d29922)", title: "friend request pending" }) : /* @__PURE__ */ React.createElement(StatusDot, { online: peer.online })));
   }
   function dkActivityTs(p, isProtocol, fix) {
     const row = rosterRow(p, isProtocol || (() => false), fix);
@@ -5618,10 +5736,6 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     }
     return null;
   }
-  function dkCallFromText(text) {
-    const m = /^WebRTC (audio|video) call: (incoming|outgoing)$/.exec(String(text || ""));
-    return m ? { kind: m[1], direction: m[2] } : null;
-  }
   function dkHtmlEscape(s) {
     return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
@@ -5706,7 +5820,12 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     const link = "\n\n[Open name card](https://app.beagle.chat/#/chat?address=" + encodeURIComponent(p.address || "") + ")";
     return head + bio + link + "\n\n```beagle-contact\n" + JSON.stringify(j) + "\n```\n";
   }
-  function dkRowPreview(text, T) {
+  function dkRowPreview(text, T, name) {
+    const callRow = parseCallRow(text);
+    if (callRow && callRow.direction === "missed")
+      return missedCallText(callRow.kind, T).label;
+    if (callRow && ["called", "failed"].includes(callRow.direction))
+      return pushedCallText(callRow.direction, name, T);
     const card = dkContactPreview(text);
     if (card)
       return card;
@@ -6521,7 +6640,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
     const cardPick = cardChosen != null ? cardChosen : tappedCard;
     const submitted = read.form && answered ? answered.get(read.form.custom_id) : null;
     const rtcFile = !mine && !m.file ? dkRtcFileFromText(peer.userId || peer.id, m.text) : null;
-    const callRec = !m.file ? dkCallFromText(m.text) : null;
+    const callRec = !m.file ? parseCallRow(m.text) : null;
     const mentionsMe = isGroup && !mine && !m.file && typeof m.text === "string" && messageMentionsMe(m.text, mentionNames());
     const copyText = !m.file && !nativeMedia && !rtcFile && !callRec && typeof read.text === "string" && read.text.trim() ? read.text : "";
     const [copied, setCopied] = React.useState(false);
@@ -6559,7 +6678,17 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
         justifyContent: "center"
       } }, selected && /* @__PURE__ */ React.createElement(Icon, { name: "check", size: 12, stroke: 3, color: "#fff" })),
       !mine && (grpSender ? /* @__PURE__ */ React.createElement(DkGroupSender, { grp: grpSender, T, avatar: true, noNameLookup: !!payCard }) : /* @__PURE__ */ React.createElement(DkAvatar, { peer, size: 24, radius: 6, dot: false })),
-      /* @__PURE__ */ React.createElement("div", { style: { maxWidth: m.file && (m.file.media === "image" || m.file.media === "video") || rtcFile && (rtcFile.media === "image" || rtcFile.media === "video") ? "min(680px, 88%)" : "75%", display: "flex", flexDirection: "column", alignItems: mine ? "flex-end" : "flex-start" } }, callRec ? /* @__PURE__ */ React.createElement(
+      /* @__PURE__ */ React.createElement("div", { style: { maxWidth: m.file && (m.file.media === "image" || m.file.media === "video") || rtcFile && (rtcFile.media === "image" || rtcFile.media === "video") ? "min(680px, 88%)" : "75%", display: "flex", flexDirection: "column", alignItems: mine ? "flex-end" : "flex-start" } }, callRec && ["missed", "called", "failed"].includes(callRec.direction) && !mine ? /* @__PURE__ */ React.createElement(
+        "button",
+        {
+          "data-testid": "missed-call",
+          onClick: () => onCall && onCall(peer.userId, callRec.kind === "video"),
+          style: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px 10px", maxWidth: "100%", padding: "9px 12px", borderRadius: 12, border: "1px solid var(--line)", background: "var(--bub-them)", color: "var(--text)", cursor: onCall ? "pointer" : "default", fontFamily: "var(--mono)", fontSize: 12.5, textAlign: "left" }
+        },
+        /* @__PURE__ */ React.createElement(Icon, { name: callRec.kind === "video" ? "video" : "phone", size: 17, stroke: 2, color: "var(--danger)" }),
+        /* @__PURE__ */ React.createElement("span", { style: { color: "var(--danger)" } }, callRec.direction === "missed" ? missedCallText(callRec.kind, T).label : pushedCallText(callRec.direction, peer.alias || peer.name || shortKey2(peer.userId || "", 8, 4), T)),
+        onCall && !peer.app && /* @__PURE__ */ React.createElement("span", { style: { color: "var(--accent)", fontWeight: 700 } }, missedCallText(callRec.kind, T).action)
+      ) : callRec ? /* @__PURE__ */ React.createElement(
         "button",
         {
           onClick: () => onCall && onCall(peer.userId, callRec.kind === "video"),
@@ -6697,7 +6826,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
               style: mediaBtnStyle
             },
             /* @__PURE__ */ React.createElement(Icon, { name: "maximize", size: 16, stroke: 2, color: "#fff" })
-          ))), m.file.media === "audio" && m.file.voice && /* @__PURE__ */ React.createElement("span", { style: { display: "inline-flex", alignItems: "center", gap: 6, padding: "0 2px", fontFamily: "var(--ui)", fontSize: 12, color: "var(--dim)" } }, /* @__PURE__ */ React.createElement(Icon, { name: "mic", size: 14, stroke: 2, color: "var(--accent)" }), T && T.voiceMessage || "Voice message", m.file.durationMs ? " \xB7 " + formatDuration(m.file.durationMs) : ""), m.file.media === "audio" && /* @__PURE__ */ React.createElement(DkAudio, { name: m.file.name, src: dkFileUrl(m.file.name), T }), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, padding: "0 2px" } }, /* @__PURE__ */ React.createElement("span", { style: { flex: 1, minWidth: 0, fontFamily: "var(--mono)", fontSize: 11, color: "var(--faint)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, m.file.name), /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 11, color: "var(--faint)", flexShrink: 0 } }, m.file.size), onReveal && /* @__PURE__ */ React.createElement(
+          ))), m.file.media === "audio" && m.file.voice && /* @__PURE__ */ React.createElement("span", { style: { display: "inline-flex", alignItems: "center", gap: 6, padding: "0 2px", fontFamily: "var(--ui)", fontSize: 12, color: "var(--dim)" } }, /* @__PURE__ */ React.createElement(Icon, { name: "mic", size: 14, stroke: 2, color: "var(--accent)" }), T && T.voiceMessage || "Voice message", m.file.durationMs ? " \xB7 " + formatDuration(m.file.durationMs) : ""), m.file.media === "audio" && /* @__PURE__ */ React.createElement(DkAudio, { name: m.file.name, src: dkFileUrl(m.file.name), T }), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, padding: "0 2px" } }, /* @__PURE__ */ React.createElement("span", { style: { flex: 1, minWidth: 0, fontFamily: "var(--mono)", fontSize: 11, color: "var(--faint)", overflowWrap: "anywhere" }, title: m.file.displayName || m.file.name }, m.file.displayName || m.file.name), /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "var(--mono)", fontSize: 11, color: "var(--faint)", flexShrink: 0 } }, m.file.size), onReveal && /* @__PURE__ */ React.createElement(
             "button",
             {
               title: T.revealInFinder || "Show in file manager",
@@ -6725,7 +6854,7 @@ ${lines}`, { assistant: { kind: "adopt", rows: fresh } }));
             cursor: mine ? "default" : "pointer"
           };
           const icon = /* @__PURE__ */ React.createElement("div", { style: { width: 34, height: 34, borderRadius: 7, flexShrink: 0, background: mine ? "rgba(255,255,255,0.16)" : "var(--chip)", display: "flex", alignItems: "center", justifyContent: "center", color: mine ? "#fff" : "var(--accent)" } }, /* @__PURE__ */ React.createElement(Icon, { name: m.file.media === "image" ? "image" : m.file.media === "video" ? "video" : m.file.media === "audio" ? "play" : "file", size: 18, stroke: 1.9 }));
-          const meta = /* @__PURE__ */ React.createElement("div", { style: { minWidth: 0, flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--mono)", fontSize: 12.5, fontWeight: 600, color: mine ? "#fff" : "var(--text)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, m.file.name), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--mono)", fontSize: 11, color: mine ? "rgba(255,255,255,0.7)" : "var(--faint)", marginTop: 1 } }, busy === "cancel" ? `${m.file.size} \xB7 ${T.cancelling || "Cancelling\u2026"}` : busy === "retry" ? `${m.file.size} \xB7 ${T.retrying || "Retrying\u2026"}` : groupFile && m.file.status === "sent" ? m.file.size : groupState ? `${m.file.size} \xB7 ${groupState}` : m.file.status === "queued" ? `${m.file.size} \xB7 ${mine ? T.fileWaitsHere || "waits on this computer until they are online" : T.queued || "queued"}` : m.file.status === "sending" ? `${m.file.size} \xB7 ${dkPct(m.file.pct)}${m.file.kbps ? " \xB7 " + dkSpeed(m.file.kbps) : ""}` : m.file.status === "failed" && m.failReason === "not_friend" ? `${m.file.size} \xB7 ${dkNotFriendText(T, peer)}` : m.file.status === "failed" && m.failReason === "source_changed" ? `${m.file.size} \xB7 ${T.fileSourceChanged || "not sent: the file was moved or changed \xB7 retry"}` : m.file.status === "failed" && m.failReason === "express_refused" ? `${m.file.size} \xB7 ${refusalText(m.failCode, m.failWhy, lang)}` : m.file.status === "failed" ? `${m.file.size} \xB7 failed` : m.file.status === "cancelled" ? `${m.file.size} \xB7 ${T.cancelled || "cancelled"}` : waitingAtNode(m) ? `${m.file.size} \xB7 ${T.fileOnExpress || "offline \xB7 stored on Express"}` : mine ? `${m.file.size} \xB7 sent` : `${m.file.size} \xB7 ${T.open || "open"}`));
+          const meta = /* @__PURE__ */ React.createElement("div", { style: { minWidth: 0, flex: 1 } }, /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--mono)", fontSize: 12.5, fontWeight: 600, color: mine ? "#fff" : "var(--text)", overflowWrap: "anywhere" }, title: m.file.displayName || m.file.name }, m.file.displayName || m.file.name), /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--mono)", fontSize: 11, color: mine ? "rgba(255,255,255,0.7)" : "var(--faint)", marginTop: 1 } }, busy === "cancel" ? `${m.file.size} \xB7 ${T.cancelling || "Cancelling\u2026"}` : busy === "retry" ? `${m.file.size} \xB7 ${T.retrying || "Retrying\u2026"}` : groupFile && m.file.status === "sent" ? m.file.size : groupState ? `${m.file.size} \xB7 ${groupState}` : m.file.status === "queued" ? `${m.file.size} \xB7 ${mine ? T.fileWaitsHere || "waits on this computer until they are online" : T.queued || "queued"}` : m.file.status === "sending" ? `${m.file.size} \xB7 ${dkPct(m.file.pct)}${m.file.kbps ? " \xB7 " + dkSpeed(m.file.kbps) : ""}` : m.file.status === "failed" && m.failReason === "not_friend" ? `${m.file.size} \xB7 ${dkNotFriendText(T, peer)}` : m.file.status === "failed" && m.failReason === "source_changed" ? `${m.file.size} \xB7 ${T.fileSourceChanged || "not sent: the file was moved or changed \xB7 retry"}` : m.file.status === "failed" && m.failReason === "express_refused" ? `${m.file.size} \xB7 ${refusalText(m.failCode, m.failWhy, lang)}` : m.file.status === "failed" ? `${m.file.size} \xB7 failed` : m.file.status === "cancelled" ? `${m.file.size} \xB7 ${T.cancelled || "cancelled"}` : waitingAtNode(m) ? `${m.file.size} \xB7 ${T.fileOnExpress || "offline \xB7 stored on Express"}` : mine ? `${m.file.size} \xB7 sent` : `${m.file.size} \xB7 ${T.open || "open"}`));
           if (mine) {
             const btnBusy = !!busy;
             return /* @__PURE__ */ React.createElement(
@@ -8542,7 +8671,9 @@ ${peer.address}`
   function DkPublicProfile({ T, userid, fallbackName, onClose, isFriend, isMe, onMessage, card, friend }) {
     const view = card ? nameCardView(card, friend ? [friend] : []) : null;
     const [st, setSt] = React.useState({ loading: true });
-    const ensV = useEnsVerdict(userid, st.prof && st.prof.ens || friend && (friend.ensClaim || friend.ens) || "");
+    const prof = st.prof;
+    const fv = isFriend && friend ? friendCardView(friend, prof, T) : null;
+    const ensV = useEnsVerdict(userid, (fv ? fv.ens : prof && prof.ens) || "");
     const [addState, setAddState] = React.useState(null);
     const [recOpen, setRecOpen] = React.useState(false);
     const [recPeers, setRecPeers] = React.useState(null);
@@ -8593,15 +8724,13 @@ ${peer.address}`
         dead = true;
       };
     }, [userid]);
-    const prof = st.prof;
-    const fv = isFriend && friend ? friendCardView(friend, prof, T) : null;
     const pv = prof || {};
     const LINK_BASE2 = { twitter: "https://x.com/", linkedin: "https://www.linkedin.com/in/", github: "https://github.com/" };
     const links = fv ? fv.links.map((l) => [l.label, l.href, true]) : prof ? Object.entries(prof.links || {}) : [];
     const cardAddress = fv ? fv.address : pv.address;
     const lbl = { width: 110, flexShrink: 0, fontFamily: "var(--mono)", fontSize: 11, fontWeight: 600, color: "var(--faint)", textTransform: "uppercase", letterSpacing: 0.5 };
     const rowS = { display: "flex", alignItems: "center", gap: 10, padding: "10px 0", borderTop: "1px solid var(--line)" };
-    return /* @__PURE__ */ React.createElement("div", { onClick: onClose, style: { position: "fixed", inset: 0, zIndex: 90, background: "color-mix(in oklab, #000, transparent 38%)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 } }, /* @__PURE__ */ React.createElement("div", { onClick: (e) => e.stopPropagation(), style: { width: 420, maxWidth: "94vw", maxHeight: "calc(100dvh - 48px)", overflowY: "auto", background: "var(--panel)", border: "1px solid var(--line)", borderRadius: 16, padding: "20px 22px", display: "flex", flexDirection: "column", gap: 14 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 14 } }, prof && prof.avatarUrl ? /* @__PURE__ */ React.createElement(DkImgAvatar, { url: prof.avatarUrl, seed: userid, size: 56, radius: 14 }) : prof && prof.punkId != null ? /* @__PURE__ */ React.createElement(DkPunkAvatar, { id: prof.punkId, size: 56, radius: 14, fallbackSeed: userid }) : fv && fv.avatarUrl ? /* @__PURE__ */ React.createElement(DkImgAvatar, { url: fv.avatarUrl, seed: userid, size: 56, radius: 14 }) : friend ? /* @__PURE__ */ React.createElement(DkAvatar, { peer: friend, size: 56, radius: 14, dot: false }) : card && card.avatar ? /* @__PURE__ */ React.createElement(DkImgAvatar, { url: card.avatar, seed: userid, size: 56, radius: 14 }) : /* @__PURE__ */ React.createElement(DkIdenticon, { seed: userid, size: 56, radius: 14 }), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 17, fontWeight: 700, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, fv && fv.name || prof && prof.displayName || fallbackName || shortKey2(userid, 10, 6)), (fv ? fv.ens : prof && prof.ens) && /* @__PURE__ */ React.createElement("div", { "data-testid": "friend-card-ens", style: { display: "flex", alignItems: "center", gap: 5, fontFamily: "var(--mono)", fontSize: 12, color: "var(--accent)", marginTop: 2 } }, fv ? fv.ens : prof.ens, /* @__PURE__ */ React.createElement(DkEnsMark, { verdict: ensV, T }))), /* @__PURE__ */ React.createElement(Btn, { icon: "x", size: "sm", onClick: onClose })), st.loading && !fv ? /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 12.5, color: "var(--faint)" } }, T.dirLoading || "loading\u2026") : !prof && !fv && view ? /* @__PURE__ */ React.createElement(DkNameCardNoProfile, { T, view, card, onMessage, isMe }) : !prof && !fv ? /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 12.5, color: "var(--faint)" } }, T.pubNone || "No public profile \u2014 this user has not registered a beagles.eth name.") : /* @__PURE__ */ React.createElement("div", { "data-testid": fv ? "friend-card" : void 0, style: { display: "flex", flexDirection: "column" } }, (fv ? fv.description : pv.description) && /* @__PURE__ */ React.createElement("div", { "data-testid": "friend-card-bio", style: { fontFamily: "var(--ui)", fontSize: 12.5, color: "var(--dim)", paddingBottom: 12, lineHeight: 1.5, overflowWrap: "anywhere" } }, fv ? fv.description : pv.description), links.length > 0 && // Label keeps its column; pills wrap inside their OWN container so
+    return /* @__PURE__ */ React.createElement("div", { onClick: onClose, style: { position: "fixed", inset: 0, zIndex: 90, background: "color-mix(in oklab, #000, transparent 38%)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 } }, /* @__PURE__ */ React.createElement("div", { onClick: (e) => e.stopPropagation(), style: { width: 420, maxWidth: "94vw", maxHeight: "calc(100dvh - 48px)", overflowY: "auto", background: "var(--panel)", border: "1px solid var(--line)", borderRadius: 16, padding: "20px 22px", display: "flex", flexDirection: "column", gap: 14 } }, /* @__PURE__ */ React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 14 } }, prof && prof.avatarUrl ? /* @__PURE__ */ React.createElement(DkImgAvatar, { url: prof.avatarUrl, seed: userid, size: 56, radius: 14 }) : prof && prof.punkId != null ? /* @__PURE__ */ React.createElement(DkPunkAvatar, { id: prof.punkId, size: 56, radius: 14, fallbackSeed: userid }) : fv && fv.avatarUrl ? /* @__PURE__ */ React.createElement(DkImgAvatar, { url: fv.avatarUrl, seed: userid, size: 56, radius: 14 }) : friend ? /* @__PURE__ */ React.createElement(DkAvatar, { peer: friend, size: 56, radius: 14, dot: false }) : card && card.avatar ? /* @__PURE__ */ React.createElement(DkImgAvatar, { url: card.avatar, seed: userid, size: 56, radius: 14 }) : /* @__PURE__ */ React.createElement(DkIdenticon, { seed: userid, size: 56, radius: 14 }), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0 } }, /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 17, fontWeight: 700, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, fv && fv.name || prof && prof.displayName || fallbackName || shortKey2(userid, 10, 6)), (fv ? fv.ens : prof && prof.ens) && /* @__PURE__ */ React.createElement("div", { "data-testid": "friend-card-ens", style: { display: "flex", alignItems: "center", gap: 5, fontFamily: "var(--mono)", fontSize: 12, color: "var(--accent)", marginTop: 2 } }, ensV.label, /* @__PURE__ */ React.createElement(DkEnsMark, { verdict: ensV, T }))), /* @__PURE__ */ React.createElement(Btn, { icon: "x", size: "sm", onClick: onClose })), st.loading && !fv ? /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 12.5, color: "var(--faint)" } }, T.dirLoading || "loading\u2026") : !prof && !fv && view ? /* @__PURE__ */ React.createElement(DkNameCardNoProfile, { T, view, card, onMessage, isMe }) : !prof && !fv ? /* @__PURE__ */ React.createElement("div", { style: { fontFamily: "var(--ui)", fontSize: 12.5, color: "var(--faint)" } }, T.pubNone || "No public profile \u2014 this user has not registered a beagles.eth name.") : /* @__PURE__ */ React.createElement("div", { "data-testid": fv ? "friend-card" : void 0, style: { display: "flex", flexDirection: "column" } }, (fv ? fv.description : pv.description) && /* @__PURE__ */ React.createElement("div", { "data-testid": "friend-card-bio", style: { fontFamily: "var(--ui)", fontSize: 12.5, color: "var(--dim)", paddingBottom: 12, lineHeight: 1.5, overflowWrap: "anywhere" } }, fv ? fv.description : pv.description), links.length > 0 && // Label keeps its column; pills wrap inside their OWN container so
     // an overflowing pill lands under the first pill, never under the label.
     /* @__PURE__ */ React.createElement("div", { style: { ...rowS, alignItems: "flex-start" } }, /* @__PURE__ */ React.createElement("span", { style: { ...lbl, paddingTop: 5 } }, T.linksCard || "links"), /* @__PURE__ */ React.createElement("div", { style: { flex: 1, minWidth: 0, display: "flex", gap: 8, flexWrap: "wrap" } }, links.map(([k, h, full]) => /* @__PURE__ */ React.createElement(
       "a",
@@ -10194,66 +10323,6 @@ ${peer.address}`
     };
   }
   Object.assign(window, { dkRtcSignalBus, makeDaemonSignaling });
-  var CALL_END_STATES = /* @__PURE__ */ new Set(["noAnswer", "unreachable", "failed", "busy", "declined", "elsewhere"]);
-  var CALL_END_LINGER_MS = 3500;
-  var EN = {
-    calling: "calling\u2026",
-    remoteRinging: "ringing\u2026",
-    connecting: "connecting\u2026",
-    reconnecting: "reconnecting\u2026",
-    noAnswer: "No answer",
-    cantReach: "Can't reach {name}",
-    callFailed: "Call failed",
-    busy: "Busy",
-    declined: "Declined",
-    answeredElsewhere: "Answered elsewhere"
-  };
-  function str(T, key) {
-    return T && T[key] || EN[key];
-  }
-  function callStateLabel(state, T, name) {
-    switch (state) {
-      case "ringing":
-        return str(T, "calling");
-      case "remoteRinging":
-      case "remoteOnline":
-        return str(T, "remoteRinging");
-      case "connecting":
-        return str(T, "connecting");
-      case "disconnected":
-        return str(T, "reconnecting");
-      case "noAnswer":
-        return str(T, "noAnswer");
-      case "unreachable":
-        return str(T, "cantReach").replace("{name}", name || "");
-      case "failed":
-        return str(T, "callFailed");
-      case "busy":
-        return str(T, "busy");
-      case "declined":
-        return str(T, "declined");
-      case "elsewhere":
-        return str(T, "answeredElsewhere");
-      default:
-        return state || "";
-    }
-  }
-  function callStateTone(state) {
-    if (state === "connected")
-      return "ok";
-    if (CALL_END_STATES.has(state))
-      return "danger";
-    return "warn";
-  }
-  function endStateFor(reason, error) {
-    if (reason === "noAnswer" || reason === "unreachable" || reason === "busy" || reason === "declined")
-      return reason;
-    if (reason === "failed")
-      return "failed";
-    if (error)
-      return error.sendFailed ? "unreachable" : "failed";
-    return null;
-  }
   function useCallController(selfId, onCallLog) {
     const [incoming, setIncoming] = React.useState(null);
     const [active, setActive] = React.useState(null);
@@ -10341,11 +10410,24 @@ ${peer.address}`
             return;
           }
           const wasRinging = incomingRef.current && sameCall(incomingRef.current.callId, info.callId);
+          const id = String(info.callId).toLowerCase();
+          offered.current.set(id, info.callId);
+          if (offered.current.size > 50)
+            offered.current.delete(offered.current.keys().next().value);
+          if (answering.current === id)
+            return;
+          incomingRef.current = info;
           setIncoming(info);
-          if (!wasRinging && onCallLogRef.current)
+          if (!wasRinging && !hostLogged.current.has(id) && onCallLogRef.current)
             onCallLogRef.current(info.peerId, !!info.video, "incoming");
         });
-        engine.on("stateChanged", (info, state) => setActive((a) => a && !a.ended && a.callId === info.callId ? { ...a, state } : a));
+        engine.on("stateChanged", (info, state) => {
+          if (state === "connected" && info.peerId && hostLogged.current.has(String(info.callId).toLowerCase())) {
+            dkRtcSignalBus().send(info.peerId, JSON.stringify({ dkRtc: 1, kind: "call-connected", callId: info.callId })).catch(() => {
+            });
+          }
+          setActive((a) => a && !a.ended && a.callId === info.callId ? { ...a, state } : a);
+        });
         engine.on("localStream", (id, s) => {
           setLocalStream(s);
           try {
@@ -10451,10 +10533,15 @@ ${peer.address}`
       };
     }, []);
     const preAccepted = React.useRef(/* @__PURE__ */ new Map());
+    const hostLogged = React.useRef(/* @__PURE__ */ new Set());
+    const offered = React.useRef(/* @__PURE__ */ new Map());
+    const answering = React.useRef(null);
     const silence = React.useCallback((callId) => {
       const inc = incomingRef.current;
-      if (inc && sameCall(inc.callId, callId))
+      if (inc && sameCall(inc.callId, callId)) {
+        incomingRef.current = null;
         setIncoming(null);
+      }
       const a = activeRef.current;
       if (a && sameCall(a.callId, callId))
         return;
@@ -10490,7 +10577,7 @@ ${peer.address}`
         if (inc && sameCall(inc.callId, env.callId))
           return;
         const via = env.via === "rsp-doorbell" || env.via === "rsp" ? env.via : "doorbell";
-        setIncoming({
+        const ring = {
           callId: env.callId,
           peerId: userid,
           video: !!env.video,
@@ -10498,8 +10585,14 @@ ${peer.address}`
           ringOnly: true,
           via,
           callName: env.callName || env.name
-        });
-        if (onCallLogRef.current)
+        };
+        incomingRef.current = ring;
+        setIncoming(ring);
+        if (env.hostLog === true) {
+          hostLogged.current.add(String(env.callId).toLowerCase());
+          if (hostLogged.current.size > 50)
+            hostLogged.current.delete(hostLogged.current.values().next().value);
+        } else if (onCallLogRef.current)
           onCallLogRef.current(userid, !!env.video, "incoming");
         if (via !== "doorbell")
           return;
@@ -10548,13 +10641,27 @@ ${peer.address}`
       if (!pending)
         return;
       broadcastClaim(pending, "accepted");
+      const pendingId = String(pending.callId).toLowerCase();
+      if (pending.ringOnly)
+        answering.current = pendingId;
+      incomingRef.current = null;
       setIncoming(null);
       setActive({ callId: pending.callId, peerId: pending.peerId, video: pending.video, direction: "incoming", state: "connecting" });
       const bus = dkRtcSignalBus();
       bus.claim(pending.callId, pending.peerId, "accepted").then((c) => {
+        if (answering.current === pendingId)
+          answering.current = null;
         if (!c.won) {
           showElsewhere(pending);
           return null;
+        }
+        const offerId = pending.ringOnly ? offered.current.get(pendingId) : null;
+        if (offerId) {
+          return waitEngine().then((eng) => {
+            if (!eng)
+              throw new Error("Calls unavailable (engine not ready)");
+            return eng.accept(offerId);
+          });
         }
         if (pending.ringOnly) {
           preAccepted.current.set(String(pending.callId).toLowerCase(), Date.now());
@@ -10576,17 +10683,28 @@ ${peer.address}`
     }, [waitEngine, endWithReason, broadcastClaim, showElsewhere]);
     const reject = React.useCallback(() => {
       const inc = incomingRef.current;
+      incomingRef.current = null;
       setIncoming(null);
       if (!inc)
         return;
       broadcastClaim(inc, "rejected");
+      const id = String(inc.callId).toLowerCase();
+      if (inc.ringOnly)
+        answering.current = id;
       const bus = dkRtcSignalBus();
       bus.claim(inc.callId, inc.peerId, "rejected").then((c) => {
+        if (answering.current === id)
+          answering.current = null;
         if (!c.won) {
           silence(inc.callId);
           return;
         }
         if (inc.ringOnly) {
+          const offerId = offered.current.get(String(inc.callId).toLowerCase());
+          if (offerId && engineRef.current) {
+            engineRef.current.reject(offerId);
+            return;
+          }
           bus.send(inc.peerId, window.PeerWebRTC.encodeSignal({ type: "action", action: "reject", callId: inc.callId })).catch(() => {
           });
           return;
@@ -12063,6 +12181,11 @@ ${peer.address}`
       busy: "Busy",
       declined: "Declined",
       answeredElsewhere: "Answered elsewhere",
+      personCalled: "{name} called",
+      couldntConnect: "Couldn't connect",
+      missedAudioCall: "Missed voice call",
+      missedVideoCall: "Missed video call",
+      callBack: "Call back",
       joinGroup: "Join group",
       cardIsFriend: "Already in your chats.",
       cardNoEns: "No beagles.eth name registered.",
@@ -12339,6 +12462,11 @@ ${peer.address}`
       busy: "\u5BF9\u65B9\u5FD9",
       declined: "\u5BF9\u65B9\u5DF2\u62D2\u7EDD",
       answeredElsewhere: "\u5DF2\u5728\u5176\u4ED6\u8BBE\u5907\u63A5\u542C",
+      personCalled: "{name} \u6765\u7535",
+      couldntConnect: "\u65E0\u6CD5\u8FDE\u63A5",
+      missedAudioCall: "\u672A\u63A5\u8BED\u97F3\u901A\u8BDD",
+      missedVideoCall: "\u672A\u63A5\u89C6\u9891\u901A\u8BDD",
+      callBack: "\u56DE\u62E8",
       joinGroup: "\u52A0\u5165\u7FA4",
       cardIsFriend: "\u5DF2\u5728\u4F60\u7684\u4F1A\u8BDD\u91CC\u3002",
       cardNoEns: "\u5BF9\u65B9\u8FD8\u6CA1\u6709\u6CE8\u518C beagles.eth \u540D\u5B57\u3002",
